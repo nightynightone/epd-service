@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Поручение экспедитору — подготовка XML</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 820px; margin: 2rem auto; padding: 0 1rem; background: #f7f7f8; }
+  h1 { font-size: 1.4rem; }
+  fieldset { border: 1px solid #ddd; border-radius: 8px; margin-bottom: 1.2rem; background: #fff; }
+  legend { font-weight: 600; padding: 0 0.5rem; }
+  label { display: block; margin: 0.6rem 0 0.2rem; font-size: 0.9rem; }
+  input, select, textarea { width: 100%; padding: 0.45rem; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+  .row { display: flex; gap: 1rem; }
+  .row > div { flex: 1; }
+  button { background: #2F5496; color: #fff; border: none; padding: 0.7rem 1.4rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
+  button:hover { background: #1e3a6e; }
+  .status { margin-top: 1rem; padding: 0.8rem; border-radius: 6px; display: none; }
+  .ok { background: #e6f4ea; color: #137333; }
+  .err { background: #fce8e6; color: #c5221f; }
+  small { color: #666; }
+</style>
+</head>
+<body>
+<h1>Поручение экспедитору</h1>
+<p><small>Заполните данные и скачайте XML для загрузки в Контур.</small></p>
+
+<form id="form">
+  <fieldset>
+    <legend>Документ</legend>
+    <div class="row">
+      <div>
+        <label>Номер поручения</label>
+        <input name="number" required placeholder="ПЭ-001">
+      </div>
+      <div>
+        <label>Дата</label>
+        <input name="date" type="date" required>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Заказчик</legend>
+    <label>Наименование / ФИО</label>
+    <input name="customer_name" required placeholder="ООО «...» или ИП Фамилия Имя Отчество">
+    <div class="row">
+      <div><label>ИНН</label><input name="customer_inn"></div>
+      <div><label>КПП</label><input name="customer_kpp"></div>
+      <div>
+        <label>Тип</label>
+        <select name="customer_type">
+          <option value="org">Организация</option>
+          <option value="ip">ИП</option>
+        </select>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Экспедитор</legend>
+    <label>Наименование</label>
+    <input name="forwarder_name" required>
+    <div class="row">
+      <div><label>ИНН</label><input name="forwarder_inn"></div>
+      <div><label>КПП</label><input name="forwarder_kpp"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Грузоотправитель</legend>
+    <label>Наименование / ФИО <small>(если совпадает с заказчиком — можно оставить пустым)</small></label>
+    <input name="shipper_name">
+    <div class="row">
+      <div><label>ИНН</label><input name="shipper_inn"></div>
+      <div>
+        <label>Тип</label>
+        <select name="shipper_type">
+          <option value="org">Организация</option>
+          <option value="ip">ИП</option>
+        </select>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Грузополучатель</legend>
+    <label>Наименование / ФИО</label>
+    <input name="consignee_name" required>
+    <div class="row">
+      <div><label>ИНН</label><input name="consignee_inn"></div>
+      <div><label>КПП</label><input name="consignee_kpp"></div>
+      <div>
+        <label>Тип</label>
+        <select name="consignee_type">
+          <option value="org">Организация</option>
+          <option value="ip">ИП</option>
+        </select>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Маршрут</legend>
+    <label>Адрес погрузки</label>
+    <input name="loading_address" required>
+    <label>Адрес выгрузки</label>
+    <input name="unloading_address" required>
+    <div class="row">
+      <div><label>Дата погрузки</label><input name="loading_date" type="date"></div>
+      <div><label>Дата выгрузки</label><input name="unloading_date" type="date"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Груз</legend>
+    <label>Наименование</label>
+    <input name="cargo_name" required>
+    <div class="row">
+      <div><label>Мест</label><input name="places" type="number" value="1" min="1"></div>
+      <div><label>Вес брутто, кг</label><input name="weight_gross" type="number" step="0.01"></div>
+      <div><label>Вес нетто, кг</label><input name="weight_net" type="number" step="0.01"></div>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Договор</legend>
+    <div class="row">
+      <div><label>Номер</label><input name="contract_number"></div>
+      <div><label>Дата</label><input name="contract_date" type="date"></div>
+    </div>
+  </fieldset>
+
+  <button type="submit">Скачать XML</button>
+</form>
+
+<div id="status" class="status"></div>
+
+<script>
+const API = "";
+
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const status = document.getElementById("status");
+  status.style.display = "block";
+  status.className = "status";
+  status.textContent = "Отправка...";
+
+  const fd = new FormData(e.target);
+  const data = Object.fromEntries(fd.entries());
+
+  const isIp = (t) => t === "ip";
+  const party = (prefix) => ({
+    name: data[prefix + "_name"] || "Не указано",
+    inn: data[prefix + "_inn"] || null,
+    kpp: data[prefix + "_kpp"] || null,
+    is_individual: isIp(data[prefix + "_type"]),
+  });
+
+  const payload = {
+    number: data.number,
+    date: data.date,
+    customer: party("customer"),
+    forwarder: party("forwarder"),
+    shipper: party("shipper"),
+    consignee: party("consignee"),
+    loading_address: data.loading_address,
+    unloading_address: data.unloading_address,
+    loading_date: data.loading_date || null,
+    unloading_date: data.unloading_date || null,
+    cargo_items: [{
+      name: data.cargo_name,
+      places: parseInt(data.places || "1"),
+      weight_gross: parseFloat(data.weight_gross) || null,
+      weight_net: parseFloat(data.weight_net) || null,
+    }],
+    contract_number: data.contract_number || null,
+    contract_date: data.contract_date || null,
+  };
+
+  try {
+    const r1 = await fetch(API + "/shipments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    if (!r1.ok) throw new Error(await r1.text());
+    const created = await r1.json();
+    const id = created.id;
+
+    status.textContent = "Генерация XML...";
+    const r2 = await fetch(API + "/shipments/" + encodeURIComponent(id) + "/documents/pe1", { method: "POST" });
+    if (!r2.ok) throw new Error(await r2.text());
+
+    const blob = await r2.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = (id || "poruchenie") + ".xml";
+    a.click();
+    URL.revokeObjectURL(url);
+
+    status.className = "status ok";
+    status.textContent = "Готово. XML скачан.";
+  } catch (err) {
+    status.className = "status err";
+    status.textContent = "Ошибка: " + err.message;
+  }
+});
+</script>
+</body>
+</html>
