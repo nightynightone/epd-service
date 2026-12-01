@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Excel → XML (Поручение экспедитору)</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; background: #f7f7f8; }
+  h1 { font-size: 1.4rem; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 1.5rem; }
+  input[type="file"] { margin: 1rem 0; }
+  button { background: #2F5496; color: #fff; border: none; padding: 0.7rem 1.4rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
+  button:disabled { opacity: 0.6; cursor: not-allowed; }
+  .status { margin-top: 1rem; padding: 0.8rem; border-radius: 6px; display: none; }
+  .ok { background: #e6f4ea; color: #137333; }
+  .err { background: #fce8e6; color: #c5221f; }
+  small { color: #666; }
+  code { background: #eee; padding: 0.1rem 0.3rem; border-radius: 3px; }
+</style>
+</head>
+<body>
+<h1>Excel → XML</h1>
+<p><small>Загрузите заполненный Excel (лист «1. Поручение») и скачайте XML для Контура.</small></p>
+
+<div class="card">
+  <form id="form">
+    <label>Файл Excel (.xlsx)</label><br>
+    <input type="file" name="file" accept=".xlsx,.xlsm" required>
+    <br>
+    <button type="submit" id="btn">Скачать XML</button>
+  </form>
+  <div id="status" class="status"></div>
+</div>
+
+<p style="margin-top:2rem"><small>
+  Сервер: <code id="api-url">http://127.0.0.1:8000</code><br>
+  Если сервер запущен на другом адресе — поменяйте его в поле ниже.
+</small></p>
+<label>Адрес API</label>
+<input id="api" value="http://127.0.0.1:8000" style="width:100%;padding:0.4rem;margin-top:0.3rem">
+
+<script>
+const form = document.getElementById("form");
+const status = document.getElementById("status");
+const btn = document.getElementById("btn");
+const apiInput = document.getElementById("api");
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const file = form.file.files[0];
+  if (!file) return;
+
+  const API = apiInput.value.replace(/\/$/, "");
+  status.style.display = "block";
+  status.className = "status";
+  status.textContent = "Загрузка...";
+  btn.disabled = true;
+
+  try {
+    const fd = new FormData();
+    fd.append("file", file);
+
+    const r1 = await fetch(API + "/shipments/from-excel", { method: "POST", body: fd });
+    if (!r1.ok) throw new Error(await r1.text());
+    const created = await r1.json();
+    const id = created.id;
+
+    status.textContent = "Генерация XML...";
+    const r2 = await fetch(API + "/shipments/" + encodeURIComponent(id) + "/documents/pe1", { method: "POST" });
+    if (!r2.ok) throw new Error(await r2.text());
+
+    const blob = await r2.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = (id || "poruchenie") + ".xml";
+    a.click();
+    URL.revokeObjectURL(url);
+
+    status.className = "status ok";
+    status.textContent = "Готово. XML скачан. ID: " + id;
+  } catch (err) {
+    status.className = "status err";
+    status.textContent = "Ошибка: " + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+apiInput.addEventListener("input", () => {
+  document.getElementById("api-url").textContent = apiInput.value;
+});
+</script>
+</body>
+</html>
