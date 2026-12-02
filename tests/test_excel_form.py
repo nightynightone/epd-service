@@ -112,3 +112,4 @@ def test_page_does_not_hardcode_localhost_as_the_api_value():
     assert "window.location.origin" in html
     assert "normalizeApiBase" in html
     assert "formatHttpError" in html
+    assert 'accept=".xls,.xlsx,.xlsm"' in html

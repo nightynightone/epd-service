@@ -1,5 +1,6 @@
 fastapi
 uvicorn
 openpyxl
+xlrd==2.0.2
 pydantic
 python-multipart

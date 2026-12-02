@@ -1,3 +1,4 @@
 -r epd_service/requirements.txt
 pytest
 httpx
+xlwt
