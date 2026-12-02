@@ -38,9 +38,10 @@ def root():
 @app.get("/excel")
 def excel_page():
     candidates = [
-        os.path.join(os.path.dirname(__file__), "..", "..", "excel_to_xml.html"),
-        os.path.join(os.getcwd(), "excel_to_xml.html"),
         "/app/excel_to_xml.html",
+        os.path.join(os.getcwd(), "excel_to_xml.html"),
+        os.path.join(os.path.dirname(__file__), "..", "..", "excel_to_xml.html"),
+        os.path.join(os.path.dirname(__file__), "..", "excel_to_xml.html"),
     ]
     for path in candidates:
         if os.path.exists(path):
