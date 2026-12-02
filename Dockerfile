@@ -10,4 +10,4 @@ COPY excel_to_xml.html form.html ./
 
 EXPOSE 8000
 
-CMD ["uvicorn", "epd_service.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "epd_service.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]

@@ -14,6 +14,11 @@ def _prettify(elem):
 
 def generate_ezz(card: ShipmentCard, carrier_box_id: str = "2BM-PLACEHOLDER-PEREVOZCHIK") -> str:
     """Генерирует XML ЭЗЗ (Титул 1) из карточки. Структура по эталону Shaul."""
+    doc_date = card.date or datetime.now().date()
+    number = card.number or "Без номера"
+    forwarder_name = "ООО «Тройка Экспедишн»"
+    if card.forwarder is not None and card.forwarder.name:
+        forwarder_name = card.forwarder.name
     file_id = (
         f"ON_ZAKZVGO_{carrier_box_id}_"
         f"2BM-7813242538-781301001-201811270234049747424_0_"
@@ -29,12 +34,12 @@ def generate_ezz(card: ShipmentCard, carrier_box_id: str = "2BM-PLACEHOLDER-PERE
         "Функция": "Заказ",
         "ДатИнфГО": datetime.now().strftime("%d.%m.%Y"),
         "ВрИнфГО": datetime.now().strftime("%H:%M:%S"),
-        "НаимЭкСубСост": card.forwarder.name or "ООО «Тройка Экспедишн»"
+        "НаимЭкСубСост": forwarder_name
     })
     sod = SubElement(doc, "СодИнфГО", {
         "СодОпер": "Предоставление заказа и заявки на перевозку груза автомобильным транспортом",
-        "НомЗак": card.number,
-        "ДатаЗак": card.date.strftime("%d.%m.%Y"),
+        "НомЗак": number,
+        "ДатаЗак": doc_date.strftime("%d.%m.%Y"),
         "УкНормПрвз": "Отсутствуют",
         "ПрвзПищПрод": "Отсутствуют"
     })

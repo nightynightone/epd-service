@@ -10,7 +10,7 @@
   input[type="file"] { margin: 1rem 0; }
   button { background: #2F5496; color: #fff; border: none; padding: 0.7rem 1.4rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
   button:disabled { opacity: 0.6; cursor: not-allowed; }
-  .status { margin-top: 1rem; padding: 0.8rem; border-radius: 6px; display: none; }
+  .status { margin-top: 1rem; padding: 0.8rem; border-radius: 6px; display: none; white-space: pre-wrap; word-break: break-word; }
   .ok { background: #e6f4ea; color: #137333; }
   .err { background: #fce8e6; color: #c5221f; }
   small { color: #666; }
@@ -19,7 +19,7 @@
 </head>
 <body>
 <h1>Excel → XML</h1>
-<p><small>Загрузите заполненный Excel (лист «1. Поручение») и скачайте XML для Контура.</small></p>
+<p><small>Загрузите заполненный Excel (лист «1. Поручение» или «Договор-заявка Кипер-Транс») и скачайте XML для Контура.</small></p>
 
 <div class="card">
   <form id="form">
@@ -32,24 +32,116 @@
 </div>
 
 <p style="margin-top:2rem"><small>
-  Сервер: <code id="api-url">http://127.0.0.1:8000</code><br>
-  Если сервер запущен на другом адресе — поменяйте его в поле ниже.
+  Сервер: <code id="api-url"></code><br>
+  По умолчанию используется адрес этой страницы. Если API на другом хосте — укажите его ниже
+  (можно без https://, лишний /excel в конце будет убран).
 </small></p>
 <label>Адрес API</label>
-<input id="api" value="http://127.0.0.1:8000" style="width:100%;padding:0.4rem;margin-top:0.3rem">
+<input id="api" autocomplete="url" spellcheck="false" style="width:100%;padding:0.4rem;margin-top:0.3rem">
 
 <script>
+/* __PURE_START__ */
+function pageOrigin() {
+  try {
+    const origin = window.location && window.location.origin;
+    if (origin && origin !== "null" && window.location.protocol !== "file:") {
+      return origin;
+    }
+  } catch (e) {}
+  return "http://127.0.0.1:8000";
+}
+
+function normalizeApiBase(raw) {
+  let value = String(raw == null ? "" : raw).trim();
+  if (!value) return pageOrigin();
+
+  if (value.indexOf("//") === 0) {
+    value = "https:" + value;
+  } else if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) {
+    value = "https://" + value.replace(/^\/+/, "");
+  }
+
+  value = value.replace(/^([a-z][a-z0-9+.-]*):\/\//i, function (match, scheme) {
+    return scheme.toLowerCase() + "://";
+  });
+  value = value.replace(/\/+$/, "");
+  value = value.replace(/\/excel$/i, "");
+  value = value.replace(/\/+$/, "");
+  return value;
+}
+
+function detailFromBody(text) {
+  if (!text) return "";
+  const trimmed = String(text).trim();
+  if (!trimmed) return "";
+  try {
+    const data = JSON.parse(trimmed);
+    if (data && typeof data === "object" && data.detail != null) {
+      if (typeof data.detail === "string") return data.detail;
+      if (Array.isArray(data.detail)) {
+        return data.detail.map(function (item) {
+          if (item && typeof item.msg === "string") return item.msg;
+          return JSON.stringify(item);
+        }).join("; ");
+      }
+      return JSON.stringify(data.detail);
+    }
+  } catch (e) {}
+  return trimmed;
+}
+
+function formatHttpError(status, statusText, body) {
+  const detail = detailFromBody(body);
+  const text = statusText ? " " + statusText : "";
+  return "HTTP " + status + text + (detail ? ": " + detail : "");
+}
+
+function errorFromThrown(err) {
+  const raw = err && err.message ? err.message : String(err);
+  const network = (typeof TypeError !== "undefined" && err instanceof TypeError)
+    || /load failed|failed to fetch|networkerror/i.test(raw);
+  if (network) {
+    return "Не удалось выполнить запрос (" + raw + "). "
+      + "Проверьте адрес API. Страница открыта с " + pageOrigin()
+      + ". Адрес API должен открываться по той же схеме (https), без /excel в конце.";
+  }
+  return raw;
+}
+/* __PURE_END__ */
+
 const form = document.getElementById("form");
 const status = document.getElementById("status");
 const btn = document.getElementById("btn");
 const apiInput = document.getElementById("api");
+const apiUrlLabel = document.getElementById("api-url");
+
+function showApi(value) {
+  apiUrlLabel.textContent = value;
+}
+
+const initialApi = pageOrigin();
+apiInput.value = initialApi;
+showApi(initialApi);
+
+async function errorFromResponse(response) {
+  let body = "";
+  try {
+    body = await response.text();
+  } catch (e) {
+    body = "";
+  }
+  return formatHttpError(response.status, response.statusText, body);
+}
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   const file = form.file.files[0];
   if (!file) return;
 
-  const API = apiInput.value.replace(/\/$/, "");
+  const API = normalizeApiBase(apiInput.value);
+  apiInput.value = API;
+  showApi(API);
+
   status.style.display = "block";
   status.className = "status";
   status.textContent = "Загрузка...";
@@ -59,14 +151,24 @@ form.addEventListener("submit", async (e) => {
     const fd = new FormData();
     fd.append("file", file);
 
-    const r1 = await fetch(API + "/shipments/from-excel", { method: "POST", body: fd });
-    if (!r1.ok) throw new Error(await r1.text());
+    let r1;
+    try {
+      r1 = await fetch(API + "/shipments/from-excel", { method: "POST", body: fd });
+    } catch (err) {
+      throw new Error(errorFromThrown(err));
+    }
+    if (!r1.ok) throw new Error(await errorFromResponse(r1));
     const created = await r1.json();
     const id = created.id;
 
     status.textContent = "Генерация XML...";
-    const r2 = await fetch(API + "/shipments/" + encodeURIComponent(id) + "/documents/pe1", { method: "POST" });
-    if (!r2.ok) throw new Error(await r2.text());
+    let r2;
+    try {
+      r2 = await fetch(API + "/shipments/" + encodeURIComponent(id) + "/documents/pe1", { method: "POST" });
+    } catch (err) {
+      throw new Error(errorFromThrown(err));
+    }
+    if (!r2.ok) throw new Error(await errorFromResponse(r2));
 
     const blob = await r2.blob();
     const url = URL.createObjectURL(blob);
@@ -80,14 +182,20 @@ form.addEventListener("submit", async (e) => {
     status.textContent = "Готово. XML скачан. ID: " + id;
   } catch (err) {
     status.className = "status err";
-    status.textContent = "Ошибка: " + err.message;
+    status.textContent = "Ошибка: " + (err && err.message ? err.message : err);
   } finally {
     btn.disabled = false;
   }
 });
 
 apiInput.addEventListener("input", () => {
-  document.getElementById("api-url").textContent = apiInput.value;
+  showApi(apiInput.value.trim() || pageOrigin());
+});
+
+apiInput.addEventListener("change", () => {
+  const normalized = normalizeApiBase(apiInput.value);
+  apiInput.value = normalized;
+  showApi(normalized);
 });
 </script>
 </body>

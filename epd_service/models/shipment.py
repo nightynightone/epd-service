@@ -25,6 +25,8 @@ class CargoItem(BaseModel):
     weight_gross: Optional[float] = None
     volume: Optional[float] = None
     country_code: str = "643"
+    packaging: Optional[str] = None
+    dimensions: Optional[str] = None
 
 
 class ShipmentCard(BaseModel):
@@ -43,3 +45,27 @@ class ShipmentCard(BaseModel):
     contract_number: Optional[str] = None
     contract_date: Optional[date_type] = None
     vehicle_type: str = "1"
+    # Filled only by the Кипер-Транс contract sheet. Absent on the old template.
+    carrier: Optional[Party] = None
+    route: Optional[str] = None
+    vehicle_count: Optional[int] = None
+    vehicle_note: Optional[str] = None
+    temperature_mode: Optional[str] = None
+    seal: Optional[str] = None
+    special_conditions: Optional[str] = None
+    loading_window: Optional[str] = None
+    unloading_window: Optional[str] = None
+    loading_method: Optional[str] = None
+    cargo_value: Optional[float] = None
+    insurance_policy: Optional[str] = None
+    accompanying_documents: Optional[str] = None
+    freight_rate: Optional[float] = None
+    payment_terms: Optional[str] = None
+    vehicle: Optional[str] = None
+    driver_name: Optional[str] = None
+    driver_passport: Optional[str] = None
+    driver_phone: Optional[str] = None
+    shipper_contact: Optional[str] = None
+    consignee_contact: Optional[str] = None
+    customer_signatory: Optional[str] = None
+    carrier_signatory: Optional[str] = None
