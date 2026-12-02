@@ -1,4 +1,5 @@
 from datetime import datetime
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -6,6 +7,8 @@ from fastapi.testclient import TestClient
 
 from epd_service.adapters.excel import REQUIRED_SHEET
 from epd_service.api.main import app, shipments
+
+KIPER_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "kiper_template.xlsx"
 
 
 @pytest.fixture()
@@ -78,9 +81,9 @@ def test_other_slash_redirect_keeps_forwarded_https(client):
 
 
 def test_missing_sheet_returns_400_json_with_cors(client, tmp_path):
-    path = tmp_path / "kiper.xlsm"
+    path = tmp_path / "notes.xlsx"
     wb = openpyxl.Workbook()
-    wb.active.title = "Договор-заявка Образец-линия"
+    wb.active.title = "Смета"
     wb.save(path)
     wb.close()
 
@@ -89,9 +92,9 @@ def test_missing_sheet_returns_400_json_with_cors(client, tmp_path):
             "/shipments/from-excel",
             files={
                 "file": (
-                    "kiper.xlsm",
+                    "notes.xlsx",
                     handle,
-                    "application/vnd.ms-excel.sheet.macroEnabled.12",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 )
             },
             headers={"Origin": "https://epd-service-production.up.railway.app"},
@@ -103,6 +106,7 @@ def test_missing_sheet_returns_400_json_with_cors(client, tmp_path):
     detail = response.json()["detail"]
     assert "1. Поручение" in detail
     assert "Договор-заявка Образец-линия" in detail
+    assert "Смета" in detail
     assert "Internal Server Error" not in detail
 
 
@@ -167,6 +171,57 @@ def test_slash_in_number_still_downloads_xml(client, tmp_path):
     xml = client.post(f"/shipments/{shipment_id}/documents/pe1")
     assert xml.status_code == 200
     assert "б/н" in xml.content.decode("utf-8")
+
+
+def test_kiper_upload_generates_pe1_ezz_and_etrn(client):
+    payload = KIPER_FIXTURE.read_bytes()
+    created = client.post(
+        "/shipments/from-excel",
+        files={"file": ("kiper.xlsx", payload, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        headers={"Origin": "https://epd-service-production.up.railway.app"},
+    )
+    assert created.status_code == 200, created.text
+    assert created.headers["access-control-allow-origin"] == "*"
+    body = created.json()
+    assert body["number"] == "1000004"
+    shipment_id = body["id"]
+    assert shipment_id == "1000004"
+
+    stored = client.get(f"/shipments/{shipment_id}").json()
+    assert stored["loading_date"] == "2025-03-24"
+    assert stored["cargo_items"][0]["weight_gross"] == 12000
+    assert stored["cargo_items"][0]["weight_net"] is None
+    assert stored["carrier"]["inn"] == "000000000258"
+    assert stored["contract_number"] is None
+
+    pe1 = client.post(f"/shipments/{shipment_id}/documents/pe1")
+    assert pe1.status_code == 200
+    pe1_xml = pe1.content.decode("utf-8")
+    assert "1000004" in pe1_xml
+    assert "Образец-отправка" in pe1_xml
+    assert "Образец-завод" in pe1_xml
+    assert "Учебный" in pe1_xml
+    assert "Генераторы" in pe1_xml
+    assert "Образец-линия" in pe1_xml
+
+    ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
+    assert ezz.status_code == 200
+    ezz_xml = ezz.content.decode("windows-1251")
+    assert "1000004" in ezz_xml
+    assert "Образец-линия" in ezz_xml
+
+    etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
+    assert etrn.status_code == 200
+    etrn_xml = etrn.content.decode("windows-1251")
+    assert "1000004" in etrn_xml
+    assert "Образец-линия" in etrn_xml
+
+    as_xlsm = client.post(
+        "/shipments/from-excel",
+        files={"file": ("kiper.xlsm", payload, "application/vnd.ms-excel.sheet.macroEnabled.12")},
+    )
+    assert as_xlsm.status_code == 200
+    assert as_xlsm.json()["number"] == "1000004"
 
 
 def test_bad_extension_and_corrupt_workbook_are_400_json(client, tmp_path):

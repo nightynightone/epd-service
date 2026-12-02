@@ -13,6 +13,8 @@ def prettify(elem):
 
 
 def _party_to_xml(parent, party: Party, tag: str):
+    if party is None or not party.name:
+        party = Party(name="Не указано")
     wrapper = SubElement(parent, tag)
     idsv = SubElement(wrapper, "ИдСв")
 
@@ -36,9 +38,11 @@ def _party_to_xml(parent, party: Party, tag: str):
 
 
 def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EXPEDITOR", client_box_id: str = "2BM-PLACEHOLDER-CLIENT") -> str:
+    doc_date = card.date or datetime.now().date()
+    number = card.number or "Без номера"
     file_id = (
         f"ON_POREXPKLT_{expeditor_box_id}_{client_box_id}_0_"
-        f"{card.date.strftime('%Y%m%d')}_{uuid.uuid4()}"
+        f"{doc_date.strftime('%Y%m%d')}_{uuid.uuid4()}"
     )
     root = Element("Файл", {
         "ИдФайл": file_id,
@@ -49,21 +53,21 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
     doc = SubElement(root, "Документ", {
         "КНД": "1110486",
         "НаимДок": "электронное поручение экспедитору, информация клиента",
-        "ДатИнфКлнт": card.date.strftime("%d.%m.%Y"),
+        "ДатИнфКлнт": doc_date.strftime("%d.%m.%Y"),
         "ВрИнфКлнт": datetime.now().strftime("%H:%M:%S")
     })
 
     sod = SubElement(doc, "СодИнфКлнт", {
         "СодОпер": "представление электронного поручения экспедитору",
-        "НомДок": card.number,
-        "ДатаДок": card.date.strftime("%d.%m.%Y"),
+        "НомДок": number,
+        "ДатаДок": doc_date.strftime("%d.%m.%Y"),
         "ДокГруз": "0"
     })
 
     svgruz = SubElement(sod, "СвГруз", {
         "ПрУведСторон": "0",
-        "ДатОтгрС": (card.loading_date or card.date).strftime("%d.%m.%Y"),
-        "ДатОтгрПо": (card.loading_date or card.date).strftime("%d.%m.%Y"),
+        "ДатОтгрС": (card.loading_date or doc_date).strftime("%d.%m.%Y"),
+        "ДатОтгрПо": (card.loading_date or doc_date).strftime("%d.%m.%Y"),
         "ПрзПрвз": "0"
     })
 
@@ -73,8 +77,8 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
 
     for item in card.cargo_items:
         op = SubElement(svgruz, "ОпГруз", {
-            "НаимГруз": item.name,
-            "КолМестГр": str(item.places),
+            "НаимГруз": item.name or "Груз",
+            "КолМестГр": str(item.places or 1),
             "ПрзОпаснГруз": "0",
             "ПрзИзъятВещ": "0",
             "УказОбъем": "1" if item.volume else "0",
@@ -98,7 +102,7 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
     SubElement(adr, "АдрИнф", {
         "КодСтр": "643",
         "НаимСтр": "Россия",
-        "АдрТекст": card.loading_address
+        "АдрТекст": card.loading_address or ""
     })
 
     adr_nazn = SubElement(svgruz, "АдрПунктНазн")
@@ -107,7 +111,7 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
     SubElement(adr2, "АдрИнф", {
         "КодСтр": "643",
         "НаимСтр": "Россия",
-        "АдрТекст": card.unloading_address
+        "АдрТекст": card.unloading_address or ""
     })
 
     _party_to_xml(sod, card.customer, "СвКлнт")
@@ -117,7 +121,7 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
         dog = SubElement(sod, "ДогТрЭксп", {
             "РеквНаимДок": "Договор транспортной экспедиции",
             "РеквНомерДок": card.contract_number,
-            "РеквДатаДок": (card.contract_date or card.date).strftime("%d.%m.%Y")
+            "РеквДатаДок": (card.contract_date or doc_date).strftime("%d.%m.%Y")
         })
         rek1 = SubElement(dog, "РеквИдРекСост")
         if card.customer.is_individual:
