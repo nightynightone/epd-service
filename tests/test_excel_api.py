@@ -1,0 +1,232 @@
+from datetime import datetime
+
+import openpyxl
+import pytest
+from fastapi.testclient import TestClient
+
+from epd_service.adapters.excel import REQUIRED_SHEET
+from epd_service.api.main import app, shipments
+
+
+@pytest.fixture()
+def client():
+    shipments.clear()
+    with TestClient(app) as test_client:
+        yield test_client
+    shipments.clear()
+
+
+def _order_workbook(path, number="ПЭ-001"):
+    wb = openpyxl.Workbook()
+    sh = wb.active
+    sh.title = REQUIRED_SHEET
+    sh.cell(4, 2).value = number
+    sh.cell(5, 2).value = datetime(2024, 5, 6)
+    sh.cell(8, 2).value = "ООО Заказчик"
+    sh.cell(9, 2).value = "7701234567"
+    sh.cell(10, 2).value = "770101001"
+    sh.cell(14, 2).value = "ООО Экспедитор"
+    sh.cell(15, 2).value = "7801234567"
+    sh.cell(16, 2).value = "780101001"
+    sh.cell(30, 2).value = "Москва, склад"
+    sh.cell(31, 2).value = "Тула, склад"
+    sh.cell(32, 2).value = datetime(2024, 5, 7)
+    sh.cell(36, 2).value = "Оборудование"
+    sh.cell(37, 2).value = 4
+    sh.cell(38, 2).value = 250.5
+    sh.cell(43, 2).value = "ТЭ-9"
+    sh.cell(44, 2).value = datetime(2024, 4, 1)
+    wb.save(path)
+    wb.close()
+    return path
+
+
+def test_excel_page_is_served_without_slash_redirect(client):
+    direct = client.get("/excel", follow_redirects=False)
+    assert direct.status_code == 200
+    assert "text/html" in direct.headers["content-type"]
+    assert "normalizeApiBase" in direct.text
+    assert "window.location.origin" in direct.text
+    assert 'value="http://127.0.0.1:8000"' not in direct.text
+
+    slashed = client.get(
+        "/excel/",
+        follow_redirects=False,
+        headers={
+            "x-forwarded-proto": "https",
+            "host": "epd-service-production.up.railway.app",
+        },
+    )
+    assert slashed.status_code == 200
+    assert "location" not in {name.lower() for name in slashed.headers}
+    assert "normalizeApiBase" in slashed.text
+
+
+def test_other_slash_redirect_keeps_forwarded_https(client):
+    response = client.get(
+        "/openapi.json/",
+        follow_redirects=False,
+        headers={
+            "x-forwarded-proto": "https",
+            "host": "epd-service-production.up.railway.app",
+        },
+    )
+    assert response.status_code in (307, 308)
+    location = response.headers["location"]
+    assert location.startswith("https://epd-service-production.up.railway.app/"), location
+    assert not location.startswith("http://"), location
+
+
+def test_missing_sheet_returns_400_json_with_cors(client, tmp_path):
+    path = tmp_path / "kiper.xlsm"
+    wb = openpyxl.Workbook()
+    wb.active.title = "Договор-заявка Кипер-Транс"
+    wb.save(path)
+    wb.close()
+
+    with path.open("rb") as handle:
+        response = client.post(
+            "/shipments/from-excel",
+            files={
+                "file": (
+                    "kiper.xlsm",
+                    handle,
+                    "application/vnd.ms-excel.sheet.macroEnabled.12",
+                )
+            },
+            headers={"Origin": "https://epd-service-production.up.railway.app"},
+        )
+
+    assert response.status_code == 400
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["access-control-allow-origin"] == "*"
+    detail = response.json()["detail"]
+    assert "1. Поручение" in detail
+    assert "Договор-заявка Кипер-Транс" in detail
+    assert "Internal Server Error" not in detail
+
+
+def test_excel_to_xml_generation(client, tmp_path):
+    path = _order_workbook(tmp_path / "order.xlsx", number="ПЭ 001")
+    with path.open("rb") as handle:
+        created = client.post(
+            "/shipments/from-excel",
+            files={
+                "file": (
+                    "order.xlsx",
+                    handle,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            headers={"Origin": "https://example.com"},
+        )
+
+    assert created.status_code == 200
+    assert created.headers["access-control-allow-origin"] == "*"
+    body = created.json()
+    assert body["status"] == "created"
+    assert body["number"] == "ПЭ 001"
+    shipment_id = body["id"]
+    assert shipment_id == "ПЭ-001"
+
+    stored = client.get(f"/shipments/{shipment_id}")
+    assert stored.status_code == 200
+    stored_body = stored.json()
+    assert stored_body["date"] == "2024-05-06"
+    assert stored_body["loading_date"] == "2024-05-07"
+    assert stored_body["loading_address"] == "Москва, склад"
+    assert stored_body["cargo_items"][0]["name"] == "Оборудование"
+    assert stored_body["cargo_items"][0]["places"] == 4
+    assert stored_body["cargo_items"][0]["weight_gross"] == 250.5
+
+    xml = client.post(f"/shipments/{shipment_id}/documents/pe1")
+    assert xml.status_code == 200
+    assert "xml" in xml.headers["content-type"]
+    assert "attachment" in xml.headers["content-disposition"]
+    text = xml.content.decode("utf-8")
+    assert "ПЭ 001" in text
+    assert "Москва, склад" in text
+    assert "Оборудование" in text
+    assert "ООО Заказчик" in text
+    assert "7701234567" in text
+    disposition = xml.headers["content-disposition"]
+    disposition.encode("latin-1")
+    assert "filename*=UTF-8''" in disposition
+
+
+def test_slash_in_number_still_downloads_xml(client, tmp_path):
+    path = _order_workbook(tmp_path / "bn.xlsx", number="б/н")
+    with path.open("rb") as handle:
+        created = client.post(
+            "/shipments/from-excel",
+            files={"file": ("bn.xlsx", handle, "application/octet-stream")},
+        )
+    assert created.status_code == 200
+    shipment_id = created.json()["id"]
+    assert "/" not in shipment_id
+    xml = client.post(f"/shipments/{shipment_id}/documents/pe1")
+    assert xml.status_code == 200
+    assert "б/н" in xml.content.decode("utf-8")
+
+
+def test_bad_extension_and_corrupt_workbook_are_400_json(client, tmp_path):
+    rejected = client.post(
+        "/shipments/from-excel",
+        files={"file": ("notes.txt", b"hello", "text/plain")},
+        headers={"Origin": "https://example.com"},
+    )
+    assert rejected.status_code == 400
+    assert rejected.headers["content-type"].startswith("application/json")
+    assert rejected.headers["access-control-allow-origin"] == "*"
+    assert "xlsx" in rejected.json()["detail"]
+
+    broken = tmp_path / "broken.xlsx"
+    broken.write_bytes(b"not a zip")
+    with broken.open("rb") as handle:
+        response = client.post(
+            "/shipments/from-excel",
+            files={"file": ("broken.xlsx", handle, "application/octet-stream")},
+            headers={"Origin": "https://example.com"},
+        )
+    assert response.status_code == 400
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert "Excel" in response.json()["detail"]
+
+
+def test_not_found_is_json_with_cors(client):
+    response = client.post(
+        "/shipments/missing/documents/pe1",
+        headers={"Origin": "https://example.com"},
+    )
+    assert response.status_code == 404
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert response.json()["detail"] == "Shipment not found"
+
+
+def test_unhandled_error_is_json_with_cors(client, monkeypatch):
+    def explode(_path):
+        raise RuntimeError("serializer blew up")
+
+    monkeypatch.setattr("epd_service.api.main.excel_to_card", explode)
+    response = client.post(
+        "/shipments/from-excel",
+        files={"file": ("bad.xlsx", b"ignored", "application/octet-stream")},
+        headers={"Origin": "https://example.com"},
+    )
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert response.json()["detail"] == "Internal Server Error"
+
+
+def test_validation_error_stays_422_json(client):
+    response = client.post(
+        "/shipments",
+        json={"number": "x"},
+        headers={"Origin": "https://example.com"},
+    )
+    assert response.status_code == 422
+    assert response.headers["content-type"].startswith("application/json")
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert isinstance(response.json()["detail"], list)

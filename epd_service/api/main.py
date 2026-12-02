@@ -1,26 +1,74 @@
 from fastapi import FastAPI, HTTPException, UploadFile, File
-from fastapi.responses import Response, FileResponse
+from fastapi.responses import Response, FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from ..models.shipment import ShipmentCard
 from ..generators.pe1 import generate_pe1
 from ..generators.ezz import generate_ezz
 from ..generators.etrn import generate_etrn
-from ..adapters.excel import excel_to_card
+from ..adapters.excel import excel_to_card, ExcelTemplateError
+import logging
 import tempfile
 import os
+from urllib.parse import quote
+
+logger = logging.getLogger(__name__)
+
+
+class JsonErrorMiddleware:
+    """Turn unhandled errors into JSON while still inside CORSMiddleware.
+
+    FastAPI's handler for ``Exception`` is installed on ServerErrorMiddleware,
+    which sits outside CORS. The plain-text 500 that produces has no
+    Access-Control-Allow-Origin header, and Safari reports the upload as
+    ``TypeError: Load failed``.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        except Exception as exc:
+            response = _json_error(exc)
+            await response(scope, receive, send)
+
+
+def _json_error(exc: Exception) -> JSONResponse:
+    if isinstance(exc, StarletteHTTPException):
+        headers = dict(exc.headers) if exc.headers else None
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=headers)
+    if isinstance(exc, RequestValidationError):
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(exc.errors())})
+    logger.exception("Unhandled error")
+    return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
+
 
 app = FastAPI(
     title="EPD Service",
     description="Сервис подготовки электронных перевозочных документов по правилам ФНС (прототип)",
-    version="0.2.0"
+    version="0.2.1"
 )
 
+# Added first so it stays inside CORSMiddleware (last add_middleware is outermost).
+# Proxy headers are outermost: Railway terminates TLS and forwards http unless
+# X-Forwarded-Proto is trusted. A 307 Location of http://... becomes a 500 there.
+app.add_middleware(JsonErrorMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
 shipments: dict[str, ShipmentCard] = {}
 
@@ -35,8 +83,7 @@ def root():
     }
 
 
-@app.get("/excel")
-def excel_page():
+def _excel_page_response():
     candidates = [
         "/app/excel_to_xml.html",
         os.path.join(os.getcwd(), "excel_to_xml.html"),
@@ -49,9 +96,17 @@ def excel_page():
     raise HTTPException(status_code=404, detail="excel page not found")
 
 
+@app.get("/excel/", include_in_schema=False)
+@app.get("/excel")
+def excel_page():
+    # Both paths are real routes. A 307 from /excel/ to /excel is built with the
+    # internal http scheme behind Railway and the edge responds with 500.
+    return _excel_page_response()
+
+
 @app.post("/shipments", response_model=dict)
 def create_shipment(card: ShipmentCard):
-    shipment_id = card.number.replace(" ", "-")
+    shipment_id = _shipment_id(card.number)
     shipments[shipment_id] = card
     return {"id": shipment_id, "status": "created"}
 
@@ -65,25 +120,50 @@ def get_shipment(shipment_id: str):
 
 @app.post("/shipments/from-excel")
 async def create_from_excel(file: UploadFile = File(...)):
-    if not file.filename.endswith((".xlsx", ".xlsm")):
-        raise HTTPException(status_code=400, detail="Нужен файл .xlsx")
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp:
+    filename = (file.filename or "").lower()
+    if not filename.endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status_code=400, detail="Нужен файл .xlsx или .xlsm")
+    suffix = ".xlsm" if filename.endswith(".xlsm") else ".xlsx"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(await file.read())
         tmp_path = tmp.name
     try:
-        card = excel_to_card(tmp_path)
-        shipment_id = card.number.replace(" ", "-")
+        try:
+            card = excel_to_card(tmp_path)
+        except ExcelTemplateError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        shipment_id = _shipment_id(card.number)
         shipments[shipment_id] = card
         return {"id": shipment_id, "status": "created", "number": card.number}
     finally:
         os.unlink(tmp_path)
 
 
+def _shipment_id(number: str) -> str:
+    """One URL path segment. A slash in «б/н» otherwise 404s the XML route."""
+    text = (number or "").strip()
+    for char in (" ", "/", "\\"):
+        text = text.replace(char, "-")
+    return text or "bez-nomera"
+
+
+def _content_disposition(filename: str) -> str:
+    """Header value that stays latin-1 when the document number is Cyrillic.
+
+    Starlette encodes response headers as latin-1. ``filename=ПЭ-001.xml``
+    raised UnicodeEncodeError and the XML download became a 500.
+    """
+    cleaned = filename.replace("\r", "").replace("\n", "").replace('"', "")
+    ascii_name = cleaned.encode("ascii", "ignore").decode("ascii") or "document.xml"
+    utf8_name = quote(cleaned, safe="")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
+
+
 def _xml_response(xml_content: str, filename: str, encoding: str = "utf-8"):
     return Response(
         content=xml_content.encode(encoding),
         media_type="application/xml",
-        headers={"Content-Disposition": f"attachment; filename={filename}"}
+        headers={"Content-Disposition": _content_disposition(filename)}
     )
 
 
