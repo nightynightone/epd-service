@@ -1,4 +1,5 @@
 import openpyxl
+import re
 from datetime import date, datetime, timedelta
 from openpyxl.utils.datetime import from_excel
 from typing import Optional
@@ -19,7 +20,7 @@ _DATE_FORMATS = (
 
 
 class ExcelTemplateError(ValueError):
-    """Workbook cannot be read as a «1. Поручение» template."""
+    """Workbook is neither «1. Поручение» nor a Кипер-Транс contract."""
 
     def __init__(self, detail: str, sheets: Optional[list[str]] = None):
         super().__init__(detail)
@@ -122,12 +123,371 @@ def _parse_party(name: str, inn: str = "", is_ip: bool = False) -> Party:
     return party
 
 
-def _missing_sheet_message(sheet_name: str, available: list[str]) -> str:
+KIPER_SHEET = "Договор-заявка Кипер-Транс"
+
+_INN_RE = re.compile(r"ИНН\s*[:.]?\s*(\d{10}|\d{12})\b", re.IGNORECASE)
+_KPP_RE = re.compile(r"КПП\s*[:.]?\s*(\d{9})\b", re.IGNORECASE)
+_OGRNIP_RE = re.compile(r"ОГРНИП\s*[:.]?\s*(\d{15})\b", re.IGNORECASE)
+_OGRN_RE = re.compile(r"ОГРН\s*[:.]?\s*(\d{13})\b", re.IGNORECASE)
+_PHONE_RE = re.compile(r"тел(?:ефон)?\.?\s*[:.]?\s*(\+?\d[\d\-\s()]{5,}\d)", re.IGNORECASE)
+_ADDRESS_RE = re.compile(
+    r"(?:юридический\s+адрес|юр\.?\s*адрес|адрес)\s*[:.]?\s*(.+)",
+    re.IGNORECASE,
+)
+_NAME_CUT_RE = re.compile(
+    r"(?:,|\s)\s*(?:ИНН|КПП|ОГРНИП|ОГРН|тел(?:ефон)?\.?|юр\.?\s*адрес|юридический\s+адрес|адрес)\b",
+    re.IGNORECASE,
+)
+_DOC_NUMBER_RE = re.compile(r"№\s*([0-9A-Za-zА-Яа-яЁё\-/]+)")
+_OT_DATE_RE = re.compile(r"от\s+(\d{1,2}[./]\d{1,2}[./]\d{2,4})", re.IGNORECASE)
+_LEADING_DATE_RE = re.compile(r"(\d{1,2}[./]\d{1,2}[./]\d{2,4})")
+_WEIGHT_RE = re.compile(r"(\d[\d\s]*(?:[.,]\d+)?)\s*кг", re.IGNORECASE)
+_VOLUME_RE = re.compile(r"(\d[\d\s]*(?:[.,]\d+)?)\s*(?:м\s*\.?\s*куб|м3|м³|куб)", re.IGNORECASE)
+_POSTAL_ADDRESS_RE = re.compile(r"^(.+?),\s*(\d{6}\b.+)$")
+
+
+def _fold(text: str) -> str:
+    return re.sub(r"\s+", " ", text).casefold().replace("ё", "е").strip()
+
+
+def _unrecognized_workbook_message(available: list[str]) -> str:
     if available:
         listed = ", ".join(f"«{name}»" for name in available)
     else:
         listed = "нет листов"
-    return f"В файле нет листа «{sheet_name}». Доступные листы: {listed}"
+    return (
+        "В файле нет листа «1. Поручение» или «Договор-заявка Кипер-Транс». "
+        f"Доступные листы: {listed}"
+    )
+
+
+def _find_poruchenie(names: list[str]) -> Optional[str]:
+    for name in names:
+        if _fold(name) == _fold(REQUIRED_SHEET):
+            return name
+    return None
+
+
+def _is_kiper_sheet(name: str) -> bool:
+    title = _fold(name)
+    return "договор-заявка" in title and "кипер" in title
+
+
+def _find_kiper(names: list[str]) -> Optional[str]:
+    matches = [name for name in names if _is_kiper_sheet(name)]
+    if not matches:
+        return None
+    exact = [name for name in matches if _fold(name) == _fold(KIPER_SHEET)]
+    return exact[0] if exact else matches[0]
+
+
+def _party_from_requisites(text: str) -> Party:
+    raw = re.sub(r"\s+", " ", text or "").strip()
+    if not raw:
+        return Party(name="Не указано")
+
+    inn = _INN_RE.search(raw)
+    kpp = _KPP_RE.search(raw)
+    ogrnip = _OGRNIP_RE.search(raw)
+    ogrn = ogrnip or _OGRN_RE.search(raw)
+    phone = _PHONE_RE.search(raw)
+    address = None
+    address_match = _ADDRESS_RE.search(raw)
+    if address_match:
+        address = re.split(
+            r"(?:;|,)\s*(?:тел(?:ефон)?\.?|расчетн)",
+            address_match.group(1),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0].strip(" ;,")
+
+    name = _NAME_CUT_RE.split(raw, maxsplit=1)[0].strip(" ,;")
+    if not address:
+        postal = _POSTAL_ADDRESS_RE.match(name)
+        if postal:
+            name = postal.group(1).strip(" ,;")
+            address = postal.group(2).strip(" ;,")
+    if not name:
+        name = "Не указано"
+
+    is_ip = bool(re.match(r"(?:ип\b|индивидуальный\s+предприниматель\b)", name, re.IGNORECASE))
+    party = _parse_party(name, inn.group(1) if inn else "", is_ip=is_ip)
+    party.kpp = kpp.group(1) if kpp else None
+    party.ogrn = ogrn.group(1) if ogrn else None
+    party.address = address or None
+    party.phone = phone.group(1).strip() if phone else None
+    return party
+
+
+def _find_label(sh, needle: str, col: int, start: int = 1, end: int = 55) -> Optional[int]:
+    folded = _fold(needle)
+    last = min(end, sh.max_row or end)
+    for row in range(max(1, start), last + 1):
+        text = _cell(sh, row, col)
+        if len(_fold(text)) > 80:
+            continue
+        if folded in _fold(text):
+            return row
+    return None
+
+
+def _raw_right(sh, row: Optional[int], label_col: int):
+    if row is None:
+        return None
+    for col in range(label_col + 1, label_col + 4):
+        value = sh.cell(row=row, column=col).value
+        if _stringify(value):
+            return value
+    return None
+
+
+def _text_right(sh, row: Optional[int], label_col: int) -> str:
+    return _stringify(_raw_right(sh, row, label_col))
+
+
+def _split_schedule(value) -> tuple[Optional[date], Optional[str]]:
+    if value is None or value == "":
+        return None, None
+    if isinstance(value, (datetime, date)) and not isinstance(value, bool):
+        return _parse_date(value), None
+    text = _stringify(value)
+    match = _LEADING_DATE_RE.search(text)
+    if not match:
+        return _parse_date(text), None
+    parsed = _parse_date(match.group(1))
+    window = (text[:match.start()] + text[match.end():]).strip(" ,;-")
+    return parsed, window or None
+
+
+def _weight_and_volume(text: str) -> tuple[Optional[float], Optional[float]]:
+    weight = None
+    volume = None
+    weight_match = _WEIGHT_RE.search(text or "")
+    volume_match = _VOLUME_RE.search(text or "")
+    if weight_match:
+        weight = _parse_float(weight_match.group(1), default=None)
+    if volume_match:
+        volume = _parse_float(volume_match.group(1), default=None)
+    return weight, volume
+
+
+def _document_number(sh) -> str:
+    texts = []
+    for coord in ("L2", "A3"):
+        text = _stringify(sh[coord].value)
+        if text and not text.startswith("="):
+            texts.append(text)
+    for text in texts:
+        match = _DOC_NUMBER_RE.search(text)
+        if match:
+            return match.group(1).strip()
+    if texts:
+        return texts[-1]
+    return "Без номера"
+
+
+def _document_date(sh) -> date:
+    parsed = _parse_date(sh["A4"].value)
+    if parsed:
+        return parsed
+    for coord in ("L2", "A3"):
+        text = _stringify(sh[coord].value)
+        match = _OT_DATE_RE.search(text)
+        if match:
+            parsed = _parse_date(match.group(1))
+            if parsed:
+                return parsed
+    return date.today()
+
+
+def _apply_phone(party: Party, phone: str) -> None:
+    if phone:
+        party.phone = phone
+
+
+def _card_from_poruchenie(sh) -> ShipmentCard:
+    def val(row, col=2):
+        return _cell(sh, row, col)
+
+    def raw(row, col=2):
+        return sh.cell(row=row, column=col).value
+
+    number = val(4) or "Без номера"
+    doc_date = _parse_date(raw(5)) or date.today()
+
+    customer = _parse_party(val(8), val(9), is_ip=(val(11).lower() == "ип"))
+    customer.kpp = val(10) or None
+
+    forwarder = _parse_party(val(14), val(15), is_ip=False)
+    forwarder.kpp = val(16) or None
+
+    shipper_name = val(19) or val(8)
+    shipper = _parse_party(shipper_name, val(20) or val(9), is_ip=(val(21).lower() == "ип" or val(11).lower() == "ип"))
+
+    consignee = _parse_party(val(24), val(25), is_ip=(val(27).lower() == "ип"))
+    consignee.kpp = val(26) or None
+
+    loading_address = val(30) or "Адрес погрузки не указан"
+    unloading_address = val(31) or "Адрес выгрузки не указан"
+    loading_date = _parse_date(raw(32))
+    unloading_date = _parse_date(raw(33))
+
+    cargo_name = val(36) or "Груз"
+    places_number = _parse_float(val(37), default=None)
+    try:
+        places = int(places_number) if places_number is not None else 1
+    except (TypeError, ValueError):
+        places = 1
+    if places < 1:
+        places = 1
+    weight_gross = _parse_float(val(38), default=0.0) or 0.0
+    weight_net = _parse_float(val(39), default=None)
+    volume = _parse_float(val(40), default=None)
+
+    contract_number = val(43) or None
+    contract_date = _parse_date(raw(44))
+
+    return ShipmentCard(
+        number=number,
+        date=doc_date,
+        customer=customer,
+        forwarder=forwarder,
+        shipper=shipper,
+        consignee=consignee,
+        loading_address=loading_address,
+        unloading_address=unloading_address,
+        loading_date=loading_date,
+        unloading_date=unloading_date,
+        cargo_items=[CargoItem(name=cargo_name, places=places, weight_gross=weight_gross, weight_net=weight_net, volume=volume)],
+        contract_number=contract_number,
+        contract_date=contract_date,
+    )
+
+
+def _card_from_kiper(sh) -> ShipmentCard:
+    """Read «Договор-заявка Кипер-Транс».
+
+    Columns F–J of that sheet are a scratch area (prompts and pasted
+    payment details), not the contract, so they are ignored.
+    """
+    cargo_header = _find_label(sh, "параметры груза", 1) or 16
+    payment_header = _find_label(sh, "ставка", 1, start=cargo_header) or 24
+    transport_header = _find_label(sh, "транспорт", 1, start=payment_header) or 28
+    sign_header = _find_label(sh, "подписи", 1, start=transport_header) or 40
+    shipper_header = _find_label(sh, "грузоотправитель", 1, end=cargo_header) or 10
+
+    customer = _party_from_requisites(_text_right(sh, _find_label(sh, "заказчик", 1, end=sign_header - 1), 1))
+    forwarder = _party_from_requisites(_cell(sh, 2, 1))
+    if forwarder.name == "Не указано" and customer.name != "Не указано":
+        forwarder = customer.model_copy()
+
+    carrier = _party_from_requisites(_text_right(sh, _find_label(sh, "исполнитель", 3, end=sign_header - 1), 3))
+    if carrier.name == "Не указано":
+        carrier = None
+
+    shipper = _party_from_requisites(
+        _text_right(sh, _find_label(sh, "наименование", 1, start=shipper_header, end=cargo_header), 1)
+    )
+    _apply_phone(shipper, _text_right(sh, _find_label(sh, "телефон", 1, start=shipper_header, end=cargo_header), 1))
+    consignee = _party_from_requisites(
+        _text_right(sh, _find_label(sh, "наименование", 3, start=shipper_header, end=cargo_header), 3)
+    )
+    _apply_phone(consignee, _text_right(sh, _find_label(sh, "телефон", 3, start=shipper_header, end=cargo_header), 3))
+
+    loading_address = _text_right(sh, _find_label(sh, "адрес погрузки", 1, start=shipper_header, end=cargo_header), 1)
+    unloading_address = _text_right(sh, _find_label(sh, "адрес разгрузки", 3, start=shipper_header, end=cargo_header), 3)
+    loading_date, loading_window = _split_schedule(
+        _raw_right(sh, _find_label(sh, "дата", 1, start=shipper_header, end=cargo_header), 1)
+    )
+    unloading_date, unloading_window = _split_schedule(
+        _raw_right(sh, _find_label(sh, "дата", 3, start=shipper_header, end=cargo_header), 3)
+    )
+
+    cargo_name = _text_right(sh, _find_label(sh, "наименование", 1, start=cargo_header, end=payment_header), 1) or "Груз"
+    dimensions = _text_right(sh, _find_label(sh, "габарит", 3, start=cargo_header, end=payment_header), 3)
+    weight_text = _text_right(sh, _find_label(sh, "вес", 1, start=cargo_header, end=payment_header), 1)
+    weight_gross, volume = _weight_and_volume(weight_text)
+    packaging = _text_right(sh, _find_label(sh, "упаковк", 1, start=cargo_header, end=payment_header), 1) or None
+    places_raw = _raw_right(sh, _find_label(sh, "мест", 1, start=cargo_header, end=payment_header), 1)
+    if isinstance(places_raw, (int, float)) and not isinstance(places_raw, bool):
+        places = int(places_raw)
+    else:
+        places_number = _parse_float(_stringify(places_raw), default=None)
+        places = int(places_number) if places_number is not None else 1
+    if places < 1:
+        places = 1
+
+    vehicle_raw = _raw_right(sh, _find_label(sh, "тип тс", 1, end=cargo_header), 1)
+    vehicle_count = None
+    vehicle_note = None
+    if isinstance(vehicle_raw, (int, float)) and not isinstance(vehicle_raw, bool):
+        vehicle_count = int(vehicle_raw)
+    elif _stringify(vehicle_raw):
+        vehicle_note = _stringify(vehicle_raw)
+
+    rate_row = payment_header + 1
+    freight_rate = None
+    payment_terms = None
+    if rate_row <= (sh.max_row or rate_row):
+        freight_rate = _optional_number(sh.cell(row=rate_row, column=1).value)
+        payment_terms = _cell(sh, rate_row, 2) or None
+
+    return ShipmentCard(
+        number=_document_number(sh),
+        date=_document_date(sh),
+        customer=customer,
+        forwarder=forwarder,
+        shipper=shipper,
+        consignee=consignee,
+        carrier=carrier,
+        loading_address=loading_address or "Адрес погрузки не указан",
+        unloading_address=unloading_address or "Адрес выгрузки не указан",
+        loading_date=loading_date,
+        unloading_date=unloading_date,
+        loading_window=loading_window,
+        unloading_window=unloading_window,
+        cargo_items=[CargoItem(
+            name=cargo_name,
+            places=places,
+            weight_gross=weight_gross,
+            weight_net=None,
+            volume=volume,
+            packaging=packaging,
+            dimensions=dimensions or None,
+        )],
+        contract_number=None,
+        contract_date=None,
+        route=_text_right(sh, _find_label(sh, "маршрут", 3, end=cargo_header), 3) or None,
+        vehicle_count=vehicle_count,
+        vehicle_note=vehicle_note,
+        temperature_mode=_text_right(sh, _find_label(sh, "темпер", 1, end=cargo_header), 1) or None,
+        seal=_text_right(sh, _find_label(sh, "пломб", 1, end=cargo_header), 1) or None,
+        special_conditions=_text_right(sh, _find_label(sh, "особые условия", 1, end=cargo_header), 1) or None,
+        loading_method=_text_right(sh, _find_label(sh, "вид погрузки", 1, start=cargo_header, end=payment_header), 1) or None,
+        cargo_value=_optional_number(_raw_right(sh, _find_label(sh, "стоимость груза", 3, start=cargo_header, end=payment_header), 3)),
+        insurance_policy=_text_right(sh, _find_label(sh, "страхов", 1, start=cargo_header, end=payment_header), 1) or None,
+        accompanying_documents=_text_right(sh, _find_label(sh, "сопроводительн", 1, start=cargo_header, end=payment_header), 1) or None,
+        freight_rate=freight_rate,
+        payment_terms=payment_terms,
+        vehicle=_text_right(sh, _find_label(sh, "машина", 1, start=transport_header, end=sign_header), 1) or None,
+        driver_name=_text_right(sh, _find_label(sh, "водитель", 1, start=transport_header, end=sign_header), 1) or None,
+        driver_passport=_text_right(sh, _find_label(sh, "паспорт", 1, start=transport_header, end=sign_header), 1) or None,
+        driver_phone=_text_right(sh, _find_label(sh, "телефон", 1, start=transport_header, end=sign_header), 1) or None,
+        shipper_contact=_text_right(sh, _find_label(sh, "конт", 1, start=shipper_header, end=cargo_header), 1) or None,
+        consignee_contact=_text_right(sh, _find_label(sh, "конт", 3, start=shipper_header, end=cargo_header), 3) or None,
+        customer_signatory=_text_right(sh, _find_label(sh, "ф.и.о", 1, start=sign_header), 1) or None,
+        carrier_signatory=_text_right(sh, _find_label(sh, "ф.и.о", 3, start=sign_header), 3) or None,
+    )
+
+
+def _optional_number(value) -> Optional[float]:
+    if value is None or value is False or value == "":
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    return _parse_float(_stringify(value), default=None)
 
 
 def excel_to_card(excel_path: str) -> ShipmentCard:
@@ -137,66 +497,13 @@ def excel_to_card(excel_path: str) -> ShipmentCard:
         raise ExcelTemplateError(f"Не удалось прочитать файл Excel: {exc}") from exc
 
     try:
-        if REQUIRED_SHEET not in wb.sheetnames:
-            sheets = list(wb.sheetnames)
-            raise ExcelTemplateError(_missing_sheet_message(REQUIRED_SHEET, sheets), sheets=sheets)
-        sh = wb[REQUIRED_SHEET]
-
-        def val(row, col=2):
-            return _cell(sh, row, col)
-
-        def raw(row, col=2):
-            return sh.cell(row=row, column=col).value
-
-        number = val(4) or "Без номера"
-        doc_date = _parse_date(raw(5)) or date.today()
-
-        customer = _parse_party(val(8), val(9), is_ip=(val(11).lower() == "ип"))
-        customer.kpp = val(10) or None
-
-        forwarder = _parse_party(val(14), val(15), is_ip=False)
-        forwarder.kpp = val(16) or None
-
-        shipper_name = val(19) or val(8)
-        shipper = _parse_party(shipper_name, val(20) or val(9), is_ip=(val(21).lower() == "ип" or val(11).lower() == "ип"))
-
-        consignee = _parse_party(val(24), val(25), is_ip=(val(27).lower() == "ип"))
-        consignee.kpp = val(26) or None
-
-        loading_address = val(30) or "Адрес погрузки не указан"
-        unloading_address = val(31) or "Адрес выгрузки не указан"
-        loading_date = _parse_date(raw(32))
-        unloading_date = _parse_date(raw(33))
-
-        cargo_name = val(36) or "Груз"
-        places_number = _parse_float(val(37), default=None)
-        try:
-            places = int(places_number) if places_number is not None else 1
-        except (TypeError, ValueError):
-            places = 1
-        if places < 1:
-            places = 1
-        weight_gross = _parse_float(val(38), default=0.0) or 0.0
-        weight_net = _parse_float(val(39), default=None)
-        volume = _parse_float(val(40), default=None)
-
-        contract_number = val(43) or None
-        contract_date = _parse_date(raw(44))
-
-        return ShipmentCard(
-            number=number,
-            date=doc_date,
-            customer=customer,
-            forwarder=forwarder,
-            shipper=shipper,
-            consignee=consignee,
-            loading_address=loading_address,
-            unloading_address=unloading_address,
-            loading_date=loading_date,
-            unloading_date=unloading_date,
-            cargo_items=[CargoItem(name=cargo_name, places=places, weight_gross=weight_gross, weight_net=weight_net, volume=volume)],
-            contract_number=contract_number,
-            contract_date=contract_date,
-        )
+        names = list(wb.sheetnames)
+        poruchenie = _find_poruchenie(names)
+        if poruchenie:
+            return _card_from_poruchenie(wb[poruchenie])
+        kiper = _find_kiper(names)
+        if kiper:
+            return _card_from_kiper(wb[kiper])
+        raise ExcelTemplateError(_unrecognized_workbook_message(names), sheets=names)
     finally:
         wb.close()
