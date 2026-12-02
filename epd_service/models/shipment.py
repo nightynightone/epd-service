@@ -16,6 +16,16 @@ class Party(BaseModel):
     last_name: Optional[str] = None
     first_name: Optional[str] = None
     middle_name: Optional[str] = None
+    # Separate from the legal name: the person who signs, plus the EDO participant id.
+    edo_id: Optional[str] = None
+    email: Optional[str] = None
+    contact_person: Optional[str] = None
+    signer: Optional[str] = None
+    signer_position: Optional[str] = None
+    signer_basis: Optional[str] = None
+    postal_index: Optional[str] = None
+    region_code: Optional[str] = None
+    party_type: Optional[str] = None
 
 
 class CargoItem(BaseModel):
@@ -27,6 +37,13 @@ class CargoItem(BaseModel):
     country_code: str = "643"
     packaging: Optional[str] = None
     dimensions: Optional[str] = None
+    package_code: Optional[str] = None
+    marking: Optional[str] = None
+    condition: Optional[str] = None
+    hs_code: Optional[str] = None
+    currency_code: Optional[str] = None
+    food_flag: Optional[str] = None
+    sanitary_notes: Optional[str] = None
 
 
 class ShipmentCard(BaseModel):
@@ -45,7 +62,7 @@ class ShipmentCard(BaseModel):
     contract_number: Optional[str] = None
     contract_date: Optional[date_type] = None
     vehicle_type: str = "1"
-    # Filled only by the Кипер-Транс contract sheet. Absent on the old template.
+    # Filled by the Кипер-Транс contract and by EPD-SHEET v1. Absent on the old flat template.
     carrier: Optional[Party] = None
     route: Optional[str] = None
     vehicle_count: Optional[int] = None
@@ -69,3 +86,55 @@ class ShipmentCard(BaseModel):
     consignee_contact: Optional[str] = None
     customer_signatory: Optional[str] = None
     carrier_signatory: Optional[str] = None
+    # Filled by the EPD-SHEET v1 key-value sheet. Absent on the old templates.
+    schema_version: Optional[str] = None
+    template_version: Optional[str] = None
+    trn_number: Optional[str] = None
+    doc_func: Optional[str] = None
+    doc_city: Optional[str] = None
+    contract_name: Optional[str] = None
+    go_is_forwarder: Optional[bool] = None
+    loader_same_as_go: Optional[str] = None
+    owner_same_as_go: Optional[str] = None
+    notify_on_arrival: Optional[bool] = None
+    forwarder_takes_cargo: Optional[bool] = None
+    loading_time_from: Optional[str] = None
+    loading_time_to: Optional[str] = None
+    loading_date_to: Optional[date_type] = None
+    unloading_time_from: Optional[str] = None
+    unloading_time_to: Optional[str] = None
+    load_lat: Optional[float] = None
+    load_lon: Optional[float] = None
+    pickup_address: Optional[str] = None
+    pickup_datetime: Optional[str] = None
+    vehicle_make: Optional[str] = None
+    vehicle_body_type: Optional[str] = None
+    vehicle_plate: Optional[str] = None
+    trailer_plate: Optional[str] = None
+    trailer_type: Optional[str] = None
+    vehicle_ownership: Optional[str] = None
+    trailer_ownership: Optional[str] = None
+    vehicle_capacity_t: Optional[float] = None
+    vehicle_volume_m3: Optional[float] = None
+    vehicle_sts: Optional[str] = None
+    vehicle_kind: Optional[str] = None
+    driver_last_name: Optional[str] = None
+    driver_first_name: Optional[str] = None
+    driver_middle_name: Optional[str] = None
+    driver_passport_series: Optional[str] = None
+    driver_passport_number: Optional[str] = None
+    driver_passport_issued_by: Optional[str] = None
+    driver_passport_issued_date: Optional[date_type] = None
+    driver_license_series: Optional[str] = None
+    driver_license_number: Optional[str] = None
+    driver_license_date: Optional[date_type] = None
+    driver_waybill: Optional[str] = None
+    rate_vat_percent: Optional[float] = None
+    insurance_premium_percent: Optional[float] = None
+    insurance_premium_rub: Optional[float] = None
+    insurance_policy_date: Optional[date_type] = None
+    insurance_insurer: Optional[str] = None
+    warnings: List[str] = Field(default_factory=list)
+    # Sheet keys that were present, used to tell a later document which fields are still empty.
+    source_keys: dict[str, str] = Field(default_factory=dict, exclude=True)
+    key_labels: dict[str, str] = Field(default_factory=dict, exclude=True)

@@ -11,6 +11,7 @@ from ..generators.pe1 import generate_pe1
 from ..generators.ezz import generate_ezz
 from ..generators.etrn import generate_etrn
 from ..adapters.excel import excel_to_card, ExcelTemplateError
+from ..adapters.epd_sheet import ensure_document_ready
 import logging
 import tempfile
 import os
@@ -118,12 +119,35 @@ def get_shipment(shipment_id: str):
     return shipments[shipment_id]
 
 
+def _excel_suffix(filename: str) -> str:
+    # ``.xlsx`` also ends with ``.xls``, so the longer suffixes are checked first.
+    if filename.endswith(".xlsm"):
+        return ".xlsm"
+    if filename.endswith(".xlsx"):
+        return ".xlsx"
+    if filename.endswith(".xls"):
+        return ".xls"
+    raise HTTPException(status_code=400, detail="Нужен файл .xlsx, .xlsm или .xls")
+
+
+def _ready(card, document: str) -> None:
+    try:
+        ensure_document_ready(card, document)
+    except ExcelTemplateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _encoding_failure(encoding: str, exc: UnicodeEncodeError) -> HTTPException:
+    return HTTPException(
+        status_code=400,
+        detail=f"Текст документа не кодируется в {encoding}: символ не входит в эту кодировку",
+    )
+
+
 @app.post("/shipments/from-excel")
 async def create_from_excel(file: UploadFile = File(...)):
     filename = (file.filename or "").lower()
-    if not filename.endswith((".xlsx", ".xlsm")):
-        raise HTTPException(status_code=400, detail="Нужен файл .xlsx или .xlsm")
-    suffix = ".xlsm" if filename.endswith(".xlsm") else ".xlsx"
+    suffix = _excel_suffix(filename)
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(await file.read())
         tmp_path = tmp.name
@@ -134,7 +158,10 @@ async def create_from_excel(file: UploadFile = File(...)):
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         shipment_id = _shipment_id(card.number)
         shipments[shipment_id] = card
-        return {"id": shipment_id, "status": "created", "number": card.number}
+        payload = {"id": shipment_id, "status": "created", "number": card.number}
+        if card.warnings:
+            payload["warnings"] = list(card.warnings)
+        return payload
     finally:
         os.unlink(tmp_path)
 
@@ -175,7 +202,9 @@ def generate_pe1_document(
 ):
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
-    xml = generate_pe1(shipments[shipment_id], expeditor_box_id, client_box_id)
+    card = shipments[shipment_id]
+    _ready(card, "pe1")
+    xml = generate_pe1(card, expeditor_box_id, client_box_id)
     return _xml_response(xml, f"PE1_{shipment_id}.xml", "utf-8")
 
 
@@ -183,7 +212,12 @@ def generate_pe1_document(
 def generate_ezz_document(shipment_id: str, carrier_box_id: str = "2BM-PLACEHOLDER-PEREVOZCHIK"):
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
-    xml = generate_ezz(shipments[shipment_id], carrier_box_id)
+    card = shipments[shipment_id]
+    _ready(card, "ezz")
+    try:
+        xml = generate_ezz(card, carrier_box_id)
+    except UnicodeEncodeError as exc:
+        raise _encoding_failure("windows-1251", exc) from exc
     return _xml_response(xml, f"EZZ_{shipment_id}.xml", "windows-1251")
 
 
@@ -195,5 +229,10 @@ def generate_etrn_document(
 ):
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
-    xml = generate_etrn(shipments[shipment_id], carrier_box_id, consignee_box_id)
+    card = shipments[shipment_id]
+    _ready(card, "etrn")
+    try:
+        xml = generate_etrn(card, carrier_box_id, consignee_box_id)
+    except UnicodeEncodeError as exc:
+        raise _encoding_failure("windows-1251", exc) from exc
     return _xml_response(xml, f"ETRN_{shipment_id}.xml", "windows-1251")

@@ -1,4 +1,3 @@
-import openpyxl
 import re
 from datetime import date, datetime, timedelta
 from openpyxl.utils.datetime import from_excel
@@ -20,7 +19,7 @@ _DATE_FORMATS = (
 
 
 class ExcelTemplateError(ValueError):
-    """Workbook is neither «1. Поручение» nor a Кипер-Транс contract."""
+    """Workbook is not EPD-SHEET, «1. Поручение», or a Кипер-Транс contract."""
 
     def __init__(self, detail: str, sheets: Optional[list[str]] = None):
         super().__init__(detail)
@@ -156,7 +155,7 @@ def _unrecognized_workbook_message(available: list[str]) -> str:
     else:
         listed = "нет листов"
     return (
-        "В файле нет листа «1. Поручение» или «Договор-заявка Кипер-Транс». "
+        "В файле нет листа EPD-SHEET v1, «1. Поручение» или «Договор-заявка Кипер-Транс». "
         f"Доступные листы: {listed}"
     )
 
@@ -491,19 +490,25 @@ def _optional_number(value) -> Optional[float]:
 
 
 def excel_to_card(excel_path: str) -> ShipmentCard:
-    try:
-        wb = openpyxl.load_workbook(excel_path, data_only=True)
-    except Exception as exc:
-        raise ExcelTemplateError(f"Не удалось прочитать файл Excel: {exc}") from exc
+    """Read a shipment card from .xls, .xlsx, or .xlsm.
 
-    try:
-        names = list(wb.sheetnames)
-        poruchenie = _find_poruchenie(names)
-        if poruchenie:
-            return _card_from_poruchenie(wb[poruchenie])
-        kiper = _find_kiper(names)
-        if kiper:
-            return _card_from_kiper(wb[kiper])
-        raise ExcelTemplateError(_unrecognized_workbook_message(names), sheets=names)
-    finally:
-        wb.close()
+    An EPD-SHEET key-value sheet wins, wherever it sits in the workbook.
+    Without one, the flat «1. Поручение» template and the Кипер-Транс
+    contract sheet are still accepted.
+    """
+    from .epd_sheet import card_from_universal, find_universal_sheet, load_sheets
+
+    sheets = load_sheets(excel_path)
+    names = [sheet.title for sheet in sheets]
+    universal, marker, notes = find_universal_sheet(sheets)
+    if universal is not None:
+        return card_from_universal(universal, marker or "EPD-SHEET v1", notes)
+
+    by_title = {sheet.title: sheet for sheet in sheets}
+    poruchenie = _find_poruchenie(names)
+    if poruchenie:
+        return _card_from_poruchenie(by_title[poruchenie])
+    kiper = _find_kiper(names)
+    if kiper:
+        return _card_from_kiper(by_title[kiper])
+    raise ExcelTemplateError(_unrecognized_workbook_message(names), sheets=names)
