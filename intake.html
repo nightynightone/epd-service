@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сборка УФЗ из заявки</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c1c1c; }
+  header, main { max-width: 980px; margin: 0 auto; padding: 1rem; }
+  header { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 1.35rem; margin: 0.2rem 0; }
+  a { color: #2F5496; }
+  .card, fieldset { background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 0.9rem 1rem 1rem; margin: 0 0 0.9rem; }
+  legend { font-weight: 650; padding: 0 0.3rem; }
+  label { display: block; font-size: 0.86rem; margin: 0.55rem 0 0.2rem; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 0.45rem 0.5rem; border: 1px solid #c5c9d2; border-radius: 6px; font: inherit; }
+  textarea { min-height: 4.5rem; }
+  .row { display: flex; gap: 0.8rem; flex-wrap: wrap; }
+  .row > * { flex: 1 1 180px; }
+  button { background: #2F5496; color: #fff; border: 0; border-radius: 6px; padding: 0.65rem 1rem; font: inherit; cursor: pointer; }
+  button.secondary { background: #fff; color: #2F5496; border: 1px solid #2F5496; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+  .badge { display: inline-block; border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.78rem; margin-left: 0.4rem; }
+  .found { background: #e6f4ea; color: #137333; }
+  .new { background: #fff4e5; color: #8a4b08; }
+  .empty { background: #eee; color: #555; }
+  .warn, .miss, .ok, .err { white-space: pre-wrap; border-radius: 8px; padding: 0.7rem 0.8rem; margin: 0.5rem 0; }
+  .warn { background: #fff8e8; color: #6d4c00; }
+  .miss { background: #fdecea; color: #9b1c1c; }
+  .ok { background: #e6f4ea; color: #137333; }
+  .err { background: #fdecea; color: #9b1c1c; }
+  details { margin-top: 0.4rem; }
+  .entity { border: 1px solid #e1e4ea; border-radius: 8px; padding: 0.45rem 0.6rem; margin: 0.35rem 0; }
+  small { color: #5c6570; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Сборка УФЗ из заявки</h1>
+    <small>Заявка клиента, карточка перевозчика и водитель → заполненный UFZ_2027 и XML.</small>
+  </div>
+  <div><a href="/excel">Excel → XML</a> · <a href="/docs">API</a></div>
+</header>
+<main>
+  <fieldset>
+    <legend>1. Заявка клиента</legend>
+    <label>Файл .xls, .xlsx или PDF</label>
+    <input id="order-file" type="file" accept=".xls,.xlsx,.xlsm,.pdf,.txt">
+    <label>Или вставьте текст заявки</label>
+    <textarea id="order-text" placeholder="Заказчик: ... ИНН ..."></textarea>
+  </fieldset>
+
+  <fieldset>
+    <legend>2. Перевозчик</legend>
+    <label>PDF карточки или текст</label>
+    <input id="carrier-file" type="file" accept=".pdf,.txt">
+    <textarea id="carrier-text" placeholder="Для оплаты БЕЗ НДС: ..."></textarea>
+    <label>Идентификатор Контура, 2BM-…</label>
+    <input id="edo" placeholder="2BM-500119477193-..." autocomplete="off">
+    <div id="entities"></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>3. Водитель и ТС</legend>
+    <label>PDF или текст</label>
+    <input id="driver-file" type="file" accept=".pdf,.txt">
+    <textarea id="driver-text" placeholder="Водитель: Фамилия Имя Отчество&#10;Госномер: ..."></textarea>
+    <label>Или выберите из справочника</label>
+    <select id="driver-pick"><option value="">— не выбран —</option></select>
+  </fieldset>
+
+  <fieldset>
+    <legend>4. Рейс, коротко</legend>
+    <div class="row">
+      <div><label>Номер поручения</label><input id="doc-number" placeholder="4424075"></div>
+      <div><label>Дата документа</label><input id="doc-date" type="date"></div>
+      <div><label>Ставка клиенту, руб</label><input id="client-rate" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <div><label>НДС, %</label><input id="vat" value="22" inputmode="decimal"></div>
+      <div><label>Ставка перевозчику, руб</label><input id="carrier-rate" inputmode="decimal"></div>
+      <div><label>Сопроводительные документы</label><input id="docs" value="ТН, ТТН"></div>
+    </div>
+    <p class="actions"><button id="build" type="button">Собрать карточку</button></p>
+    <div id="status"></div>
+  </fieldset>
+
+  <section id="review" hidden>
+    <div id="badges"></div>
+    <div id="warnings"></div>
+    <div id="missing"></div>
+    <div id="form"></div>
+    <div class="card actions">
+      <button id="xlsm" type="button">Скачать заполненный УФЗ (.xlsm)</button>
+      <label style="margin:0">XML
+        <select id="xml-kind">
+          <option value="pe1">ПЭ</option>
+          <option value="ezz">ЭЗЗ</option>
+          <option value="etrn">ЭТрН</option>
+        </select>
+      </label>
+      <button id="xml" class="secondary" type="button">Сгенерировать XML</button>
+    </div>
+  </section>
+</main>
+<script>
+const ROLES = [
+  ["client", "Заказчик"],
+  ["shipper", "Грузоотправитель"],
+  ["consignee", "Грузополучатель"],
+  ["carrier", "Перевозчик"],
+  ["forwarder", "Экспедитор"]
+];
+const PARTY_FIELDS = [
+  ["short_name", "Короткое имя"],
+  ["type", "Тип"],
+  ["name", "Наименование"],
+  ["inn", "ИНН"],
+  ["kpp", "КПП"],
+  ["ogrn", "ОГРН / ОГРНИП"],
+  ["address", "Адрес"],
+  ["phone", "Телефон"],
+  ["contact_person", "Контакт"],
+  ["edo_id", "2BM-id"]
+];
+const PARTY_EXTRA = [
+  ["index", "Индекс"],
+  ["email", "E-mail"],
+  ["bank_name", "Банк"],
+  ["bank_account", "Расчётный счёт"],
+  ["bank_bik", "БИК"],
+  ["bank_corr", "Корр. счёт"],
+  ["signatory_fio", "Подписант"],
+  ["signatory_position", "Должность"],
+  ["ati_code", "Код АТИ"]
+];
+const SHIPMENT_FIELDS = [
+  ["doc.city", "Город"],
+  ["doc.route", "Маршрут"],
+  ["doc.vehicle_count", "Количество ТС"],
+  ["load.address", "Адрес погрузки"],
+  ["load.date_from", "Погрузка, дата"],
+  ["load.time_from", "Погрузка, с"],
+  ["load.time_to", "Погрузка, до"],
+  ["unload.address", "Адрес выгрузки"],
+  ["unload.date_from", "Выгрузка, дата"],
+  ["unload.time_from", "Выгрузка, с"],
+  ["unload.time_to", "Выгрузка, до"],
+  ["cargo.name", "Груз"],
+  ["cargo.places", "Мест"],
+  ["cargo.packaging", "Упаковка"],
+  ["cargo.weight_gross_kg", "Вес, кг"],
+  ["cargo.volume_m3", "Объём, м³"],
+  ["cargo.dimensions", "Габариты"],
+  ["cargo.loading_method", "Погрузка"],
+  ["cargo.temperature", "Температура"],
+  ["cargo.seal", "Пломба"],
+  ["cargo.special_conditions", "Особые условия"]
+];
+const DRIVER_FIELDS = [
+  ["last_name", "Фамилия"],
+  ["first_name", "Имя"],
+  ["middle_name", "Отчество"],
+  ["phone", "Телефон"],
+  ["birth_date", "Дата рождения"],
+  ["plate", "Госномер"],
+  ["make", "Марка"],
+  ["sts", "СТС"],
+  ["owner_name", "Собственник"],
+  ["passport_series", "Паспорт, серия"],
+  ["passport_number", "Паспорт, номер"],
+  ["passport_issued_by", "Кем выдан"],
+  ["passport_issued_date", "Дата выдачи"],
+  ["passport_dept_code", "Код подразделения"],
+  ["license_series", "ВУ, серия"],
+  ["license_number", "ВУ, номер"],
+  ["license_date", "ВУ, дата"],
+  ["registration", "Прописка"]
+];
+
+const state = { order: null, carrier: null, driver: null, directory: null, review: null };
+const statusBox = document.getElementById("status");
+
+function show(kind, text) {
+  statusBox.className = kind;
+  statusBox.textContent = text;
+}
+
+async function readError(response) {
+  const text = await response.text();
+  try {
+    const data = JSON.parse(text);
+    if (typeof data.detail === "string") return data.detail;
+  } catch (e) {}
+  return text || ("HTTP " + response.status);
+}
+
+async function postForm(url, fields) {
+  const body = new FormData();
+  Object.entries(fields).forEach(([key, value]) => {
+    if (value instanceof File) body.append(key, value);
+    else if (value != null && value !== "") body.append(key, String(value));
+  });
+  const response = await fetch(url, { method: "POST", body });
+  if (!response.ok) throw new Error(await readError(response));
+  return response.json();
+}
+
+async function loadDirectory() {
+  const response = await fetch("/intake/directory");
+  if (!response.ok) return;
+  state.directory = await response.json();
+  const select = document.getElementById("driver-pick");
+  const current = select.value;
+  select.innerHTML = '<option value="">— не выбран —</option>';
+  (state.directory.drivers || []).forEach((driver, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = driver.key || [driver.last_name, driver.plate].filter(Boolean).join(" ");
+    select.appendChild(option);
+  });
+  select.value = current;
+}
+
+function selectedCarrier() {
+  const picked = document.querySelector('input[name="entity"]:checked');
+  const entities = (state.carrier && state.carrier.entities) || [];
+  if (picked) return entities[Number(picked.value)] || {};
+  const inn = state.carrier && state.carrier.selected_inn;
+  return entities.find((item) => item.inn === inn) || entities[0] || {};
+}
+
+function renderEntities() {
+  const host = document.getElementById("entities");
+  host.innerHTML = "";
+  const entities = (state.carrier && state.carrier.entities) || [];
+  entities.forEach((entity, index) => {
+    const row = document.createElement("label");
+    row.className = "entity";
+    const checked = entity.inn && entity.inn === state.carrier.selected_inn ? " checked" : "";
+    row.innerHTML = '<input type="radio" name="entity" value="' + index + '"' + checked + '> ' +
+      (entity.vat_mode ? entity.vat_mode + " · " : "") +
+      (entity.name || "без названия") + " · ИНН " + (entity.inn || "—");
+    host.appendChild(row);
+  });
+}
+
+function payloadFromSources() {
+  const order = state.order || { parties: {}, shipment: {}, warnings: [] };
+  const driverPick = document.getElementById("driver-pick").value;
+  let driver = (state.driver && state.driver.driver) || {};
+  if (!driver.last_name && !driver.plate && driverPick !== "" && state.directory) {
+    driver = state.directory.drivers[Number(driverPick)] || {};
+  }
+  const carrier = selectedCarrier();
+  if (state.carrier && state.carrier.edo_id && carrier.inn && state.carrier.embedded_inn === carrier.inn) {
+    carrier.edo_id = state.carrier.edo_id;
+  }
+  const notices = []
+    .concat((order.warnings || []), (state.carrier && state.carrier.warnings) || [], (state.driver && state.driver.warnings) || []);
+  return {
+    doc_number: document.getElementById("doc-number").value.trim(),
+    doc_date: document.getElementById("doc-date").value,
+    order_date: order.order_date || "",
+    client_rate: numberOrNull(document.getElementById("client-rate").value),
+    vat_percent: numberOrNull(document.getElementById("vat").value),
+    carrier_rate: numberOrNull(document.getElementById("carrier-rate").value),
+    accompanying_documents: document.getElementById("docs").value.trim(),
+    shipment: order.shipment || {},
+    parties: Object.assign({}, order.parties || {}, { carrier }),
+    driver,
+    notices
+  };
+}
+
+function payloadFromForm() {
+  if (!state.review) return payloadFromSources();
+  const parties = {};
+  const edited = {};
+  ROLES.forEach(([role]) => {
+    parties[role] = {};
+    edited[role] = [];
+    document.querySelectorAll('[data-party="' + role + '"]').forEach((input) => {
+      parties[role][input.dataset.field] = input.value.trim();
+      if (input.dataset.locked === "1" && input.value.trim() !== input.dataset.original) {
+        edited[role].push(input.dataset.field);
+      }
+    });
+  });
+  const shipment = {};
+  document.querySelectorAll("[data-ship]").forEach((input) => {
+    shipment[input.dataset.ship] = input.value.trim();
+  });
+  const driver = {};
+  edited.driver = [];
+  document.querySelectorAll("[data-driver]").forEach((input) => {
+    driver[input.dataset.field] = input.value.trim();
+    if (input.dataset.locked === "1" && input.value.trim() !== input.dataset.original) {
+      edited.driver.push(input.dataset.field);
+    }
+  });
+  return {
+    doc_number: document.getElementById("doc-number").value.trim(),
+    doc_date: document.getElementById("doc-date").value,
+    client_rate: numberOrNull(document.getElementById("client-rate").value),
+    vat_percent: numberOrNull(document.getElementById("vat").value),
+    carrier_rate: numberOrNull(document.getElementById("carrier-rate").value),
+    accompanying_documents: document.getElementById("docs").value.trim(),
+    shipment,
+    parties,
+    driver,
+    edited_fields: edited,
+    notices: (state.review && state.review.warnings) || []
+  };
+}
+
+function numberOrNull(value) {
+  const text = String(value || "").trim().replace(",", ".");
+  if (!text) return null;
+  const number = Number(text);
+  return Number.isFinite(number) ? number : null;
+}
+
+function fieldInput(attr, field, label, value, locked) {
+  const wrap = document.createElement("div");
+  const caption = document.createElement("label");
+  caption.textContent = label;
+  const input = document.createElement("input");
+  input.value = value || "";
+  input.dataset[attr] = field;
+  input.dataset.field = field;
+  input.dataset.original = value || "";
+  input.dataset.locked = locked ? "1" : "0";
+  wrap.appendChild(caption);
+  wrap.appendChild(input);
+  return wrap;
+}
+
+function renderReview(review) {
+  state.review = review;
+  document.getElementById("review").hidden = false;
+  const badges = document.getElementById("badges");
+  badges.innerHTML = "";
+  const badgeRow = document.createElement("p");
+  ROLES.forEach(([role, title]) => {
+    const info = review.matches[role] || { status: "empty", label: "не указан" };
+    const span = document.createElement("span");
+    span.className = "badge " + (info.status || "empty");
+    span.textContent = title + ": " + (info.label || "");
+    badgeRow.appendChild(span);
+  });
+  const driverInfo = review.driver_match || { status: "empty", label: "не указан" };
+  const driverBadge = document.createElement("span");
+  driverBadge.className = "badge " + (driverInfo.status || "empty");
+  driverBadge.textContent = "Водитель: " + (driverInfo.label || "");
+  badgeRow.appendChild(driverBadge);
+  badges.appendChild(badgeRow);
+
+  const warnings = document.getElementById("warnings");
+  warnings.innerHTML = "";
+  (review.warnings || []).forEach((text) => {
+    const div = document.createElement("div");
+    div.className = "warn";
+    div.textContent = text;
+    warnings.appendChild(div);
+  });
+
+  const missing = document.getElementById("missing");
+  missing.innerHTML = "";
+  Object.keys(review.missing || {}).forEach((code) => {
+    const block = review.missing[code];
+    if (!block.fields || !block.fields.length) return;
+    const div = document.createElement("div");
+    div.className = "miss";
+    div.textContent = "Для " + block.title + " не хватает: " + block.fields.map((item) => item.label + " (" + item.key + ")").join("; ");
+    missing.appendChild(div);
+  });
+
+  const form = document.getElementById("form");
+  form.innerHTML = "";
+  const trip = document.createElement("fieldset");
+  trip.innerHTML = "<legend>Рейс</legend>";
+  const tripRow = document.createElement("div");
+  tripRow.className = "row";
+  SHIPMENT_FIELDS.forEach(([key, label]) => {
+    tripRow.appendChild(fieldInput("ship", key, label, review.values[key] || ""));
+  });
+  trip.appendChild(tripRow);
+  form.appendChild(trip);
+
+  ROLES.forEach(([role, title]) => {
+    const party = review.parties[role] || {};
+    const info = review.matches[role] || {};
+    const box = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = title;
+    const badge = document.createElement("span");
+    badge.className = "badge " + (info.status || "empty");
+    badge.textContent = info.label || "";
+    legend.appendChild(badge);
+    box.appendChild(legend);
+    const locked = new Set(info.locked_fields || []);
+    const row = document.createElement("div");
+    row.className = "row";
+    PARTY_FIELDS.forEach(([key, label]) => row.appendChild(fieldInput("party", key, label, party[key], locked.has(key))));
+    row.querySelectorAll("input").forEach((input) => { input.dataset.party = role; });
+    box.appendChild(row);
+    const extra = document.createElement("details");
+    extra.innerHTML = "<summary>Банк и подписант</summary>";
+    const extraRow = document.createElement("div");
+    extraRow.className = "row";
+    PARTY_EXTRA.forEach(([key, label]) => extraRow.appendChild(fieldInput("party", key, label, party[key], locked.has(key))));
+    extraRow.querySelectorAll("input").forEach((input) => { input.dataset.party = role; });
+    extra.appendChild(extraRow);
+    box.appendChild(extra);
+    form.appendChild(box);
+  });
+
+  const driverBox = document.createElement("fieldset");
+  const driver = review.driver || {};
+  const lockedDriver = new Set((review.driver_match && review.driver_match.locked_fields) || []);
+  driverBox.innerHTML = "<legend>Водитель и ТС</legend>";
+  const driverRow = document.createElement("div");
+  driverRow.className = "row";
+  DRIVER_FIELDS.forEach(([key, label]) => driverRow.appendChild(fieldInput("driver", key, label, driver[key], lockedDriver.has(key))));
+  driverBox.appendChild(driverRow);
+  form.appendChild(driverBox);
+}
+
+document.getElementById("build").addEventListener("click", async () => {
+  const button = document.getElementById("build");
+  button.disabled = true;
+  show("", "Разбор файлов...");
+  try {
+    const orderFile = document.getElementById("order-file").files[0];
+    const orderText = document.getElementById("order-text").value;
+    if (orderFile || orderText.trim()) {
+      state.order = await postForm("/intake/parse/order", { file: orderFile || "", text: orderText });
+      if (!document.getElementById("doc-date").value && state.order.order_date) {
+        document.getElementById("doc-date").value = state.order.order_date;
+      }
+      if (!document.getElementById("doc-number").value && state.order.order_number) {
+        document.getElementById("doc-number").value = state.order.order_number;
+      }
+    }
+    const carrierFile = document.getElementById("carrier-file").files[0];
+    const carrierText = document.getElementById("carrier-text").value;
+    if (carrierFile || carrierText.trim() || document.getElementById("edo").value.trim()) {
+      state.carrier = await postForm("/intake/parse/carrier", {
+        file: carrierFile || "",
+        text: carrierText,
+        edo_id: document.getElementById("edo").value.trim()
+      });
+      renderEntities();
+    }
+    const driverFile = document.getElementById("driver-file").files[0];
+    const driverText = document.getElementById("driver-text").value;
+    if (driverFile || driverText.trim()) {
+      state.driver = await postForm("/intake/parse/driver", { file: driverFile || "", text: driverText });
+    } else {
+      state.driver = null;
+    }
+    const response = await fetch("/intake/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payloadFromSources())
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    renderReview(await response.json());
+    show("ok", "Карточка собрана. Проверьте поля и скачайте УФЗ или XML.");
+  } catch (error) {
+    show("err", error.message || String(error));
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function download(url, fallbackName) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payloadFromForm())
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  const blob = await response.blob();
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  const header = response.headers.get("Content-Disposition") || "";
+  const match = /filename=\"([^\"]+)\"/.exec(header);
+  link.download = (match && match[1]) || fallbackName;
+  link.click();
+  URL.revokeObjectURL(link.href);
+  await loadDirectory();
+}
+
+document.getElementById("xlsm").addEventListener("click", async () => {
+  try {
+    show("", "Собираю УФЗ...");
+    await download("/intake/xlsm", "UFZ.xlsm");
+    show("ok", "Файл УФЗ скачан. Справочник пополнен.");
+  } catch (error) {
+    show("err", error.message || String(error));
+  }
+});
+
+document.getElementById("xml").addEventListener("click", async () => {
+  try {
+    const kind = document.getElementById("xml-kind").value;
+    show("", "Генерирую XML...");
+    await download("/intake/xml?document=" + encodeURIComponent(kind), kind + ".xml");
+    show("ok", "XML скачан.");
+  } catch (error) {
+    show("err", error.message || String(error));
+  }
+});
+
+loadDirectory().catch((error) => show("err", error.message || String(error)));
+</script>
+</body>
+</html>
