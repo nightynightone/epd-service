@@ -1,0 +1,250 @@
+"""Carrier requisites card: one PDF/text page may list several legal entities."""
+
+from __future__ import annotations
+
+import os
+import re
+
+from .common import (
+    SCAN_WARNING,
+    clean_text,
+    compact_edo,
+    digits,
+    edo_inn,
+    fold,
+    pdf_text,
+    soften_caps,
+)
+
+_SECTION_RE = re.compile(r"(?=Для\s+оплаты\s+(?:БЕЗ|С)\s+НДС)", re.IGNORECASE)
+_FIELD_RE = re.compile(
+    r"^(ИНН|КПП|ОРГНИП|ОГРНИП|ОГРН|Расч[её]тный\s+сч[её]т|Название\s+Банка|"
+    r"Банк|К/с|БИК(?:\s+банка)?|Адрес|Код\s+АТИ|Генеральный\s+директор|Директор)\b\s*[:.]?\s*(.*)$",
+    re.IGNORECASE,
+)
+_FIELD_KEYS = {
+    "инн": "inn",
+    "кпп": "kpp",
+    "оргнип": "ogrn",
+    "огрнип": "ogrn",
+    "огрн": "ogrn",
+    "расчетный счет": "bank_account",
+    "название банка": "bank_name",
+    "банк": "bank_name",
+    "к/с": "bank_corr",
+    "бик": "bank_bik",
+    "бик банка": "bank_bik",
+    "адрес": "address",
+    "код ати": "ati_code",
+    "генеральный директор": "signatory",
+    "директор": "signatory",
+}
+
+
+def parse_carrier_file(path: str, edo_id: str = "") -> dict:
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".pdf":
+        text, warnings = pdf_text(path)
+        if not text:
+            parsed = empty_carrier(warnings or [SCAN_WARNING])
+            parsed["edo_id"] = compact_edo(edo_id)
+            return parsed
+        parsed = parse_carrier_text(text, edo_id=edo_id)
+        parsed["warnings"] = list(warnings) + list(parsed["warnings"])
+        return parsed
+    text = open(path, encoding="utf-8", errors="replace").read()
+    return parse_carrier_text(text, edo_id=edo_id)
+
+
+def parse_carrier_text(text: str, edo_id: str = "") -> dict:
+    raw = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    result = empty_carrier()
+    result["edo_id"] = compact_edo(edo_id)
+    if not raw:
+        result["warnings"].append("Текст карточки перевозчика пуст.")
+        return result
+    chunks = [chunk.strip() for chunk in _SECTION_RE.split(raw) if chunk.strip()]
+    if not chunks:
+        chunks = [raw]
+    entities = []
+    for chunk in chunks:
+        entity = _parse_chunk(chunk)
+        if entity.get("inn") or entity.get("name"):
+            entities.append(entity)
+    if not entities:
+        result["warnings"].append("В тексте не найдены ИНН и наименование перевозчика.")
+        return result
+    result["entities"] = entities
+    for entity in entities:
+        if entity.get("ogrn_label_typo"):
+            result["warnings"].append(
+                f"В карточке «{entity['name']}» написано «ОРГНИП» — прочитано как ОГРНИП {entity['ogrn']}."
+            )
+    _select_entity(result)
+    return result
+
+
+def empty_carrier(warnings: list | None = None) -> dict:
+    return {
+        "warnings": list(warnings or []),
+        "edo_id": "",
+        "embedded_inn": "",
+        "entities": [],
+        "selected_inn": "",
+    }
+
+
+def choose_entity(parsed: dict, inn: str = "", edo_id: str = "") -> dict:
+    """Return the entity the logist picked, with 2BM-id attached only when the INN matches."""
+    entities = list(parsed.get("entities") or [])
+    wanted = digits(inn) or (parsed.get("selected_inn") or "")
+    entity = next((item for item in entities if item.get("inn") == wanted), None)
+    if entity is None and len(entities) == 1:
+        entity = entities[0]
+    if entity is None:
+        return {}
+    chosen = dict(entity)
+    code = compact_edo(edo_id or parsed.get("edo_id") or "")
+    embedded = edo_inn(code)
+    if code and embedded and embedded == chosen.get("inn"):
+        chosen["edo_id"] = code
+    else:
+        chosen["edo_id"] = ""
+    return chosen
+
+
+def _select_entity(result: dict) -> None:
+    entities = result["entities"]
+    code = result["edo_id"]
+    embedded = edo_inn(code)
+    result["embedded_inn"] = embedded
+    if embedded:
+        matches = [item for item in entities if item.get("inn") == embedded]
+        if len(matches) == 1:
+            result["selected_inn"] = matches[0]["inn"]
+            matches[0]["edo_id"] = code
+            others = [item["name"] for item in entities if item.get("inn") != embedded]
+            if others:
+                result["warnings"].append(
+                    f"Идентификатор 2BM содержит ИНН {embedded}. "
+                    f"Выбрана карточка «{matches[0]['name']}». "
+                    f"Другие организации на странице: {', '.join(others)}."
+                )
+            return
+        result["warnings"].append(
+            f"ИНН {embedded} из идентификатора 2BM не найден среди карточек на странице. "
+            "Выберите организацию вручную."
+        )
+        return
+    if len(entities) == 1:
+        result["selected_inn"] = entities[0]["inn"]
+        return
+    names = ", ".join(item["name"] or item["inn"] for item in entities)
+    result["warnings"].append(
+        f"В карточке несколько организаций ({names}). Укажите 2BM-id или выберите нужную."
+    )
+
+
+def _parse_chunk(chunk: str) -> dict:
+    header = ""
+    lines = []
+    for line in chunk.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not header and re.match(r"для\s+оплаты", stripped, re.IGNORECASE):
+            header = stripped
+            continue
+        lines.append(stripped)
+    entity = {
+        "vat_mode": _vat_mode(header),
+        "name": "",
+        "inn": "",
+        "kpp": "",
+        "ogrn": "",
+        "address": "",
+        "index": "",
+        "phone": "",
+        "bank_account": "",
+        "bank_name": "",
+        "bank_bik": "",
+        "bank_corr": "",
+        "ati_code": "",
+        "signatory_fio": "",
+        "signatory_position": "",
+        "type": "",
+        "edo_id": "",
+    }
+    current = ""
+    name_lines = []
+    for line in lines:
+        match = _FIELD_RE.match(line)
+        if match:
+            label = fold(match.group(1))
+            current = _FIELD_KEYS.get(label, "")
+            value = match.group(2).strip()
+            if current == "signatory":
+                entity["signatory_position"] = soften_caps(match.group(1).strip())
+                entity["signatory_fio"] = soften_caps(value)
+            elif current:
+                entity[current] = _append(entity.get(current, ""), value)
+            continue
+        if current == "address":
+            entity["address"] = _append(entity["address"], line)
+            continue
+        if current in {"bank_name", "bank_corr", "bank_account"} and not _FIELD_RE.match(line):
+            # A wrapped account number or street number stays with the previous field
+            # only when it does not look like a new company name.
+            if current != "bank_name" or re.search(r"\d", line):
+                entity[current] = _append(entity[current], line)
+                continue
+        if re.match(r"\d{6}\b", line) and not entity["address"]:
+            entity["address"] = line
+            current = "address"
+            continue
+        if not entity["name"] and not any(entity.get(key) for key in ("inn", "kpp", "ogrn", "address")):
+            name_lines.append(line)
+            continue
+        if current:
+            entity[current] = _append(entity.get(current, ""), line)
+    if name_lines:
+        entity["name"] = soften_caps(" ".join(name_lines))
+    entity["inn"] = digits(entity["inn"])[:12]
+    entity["kpp"] = digits(entity["kpp"])[:9]
+    entity["ogrn"] = digits(entity["ogrn"])[:15]
+    entity["bank_account"] = digits(entity["bank_account"])[:20]
+    entity["bank_bik"] = digits(entity["bank_bik"])[:9]
+    entity["bank_corr"] = digits(entity["bank_corr"])[:20]
+    entity["ati_code"] = digits(entity["ati_code"])
+    entity["address"] = re.sub(r"\s+", " ", entity["address"]).strip(" ,")
+    postal = re.search(r"\b(\d{6})\b", entity["address"])
+    if postal:
+        entity["index"] = postal.group(1)
+    entity["bank_name"] = soften_caps(re.sub(r"\s+", " ", entity["bank_name"]).strip())
+    is_ip = bool(re.match(r"(?:ип|индивидуальный предприниматель)\b", entity["name"], re.IGNORECASE)) or len(entity["inn"]) == 12
+    entity["type"] = "ИП" if is_ip else "ЮЛ"
+    if is_ip and not entity["signatory_fio"]:
+        person = re.sub(r"^(?:ИП|Индивидуальный предприниматель)\s+", "", entity["name"], flags=re.IGNORECASE).strip()
+        entity["signatory_fio"] = person
+        entity["signatory_position"] = "Индивидуальный предприниматель"
+    if entity["ogrn"] and "оргнип" in fold(chunk):
+        entity["ogrn_label_typo"] = True
+    return entity
+
+
+def _vat_mode(header: str) -> str:
+    folded = fold(header)
+    if "без ндс" in folded:
+        return "без НДС"
+    if "с ндс" in folded:
+        return "с НДС"
+    return ""
+
+
+def _append(current: str, extra: str) -> str:
+    extra = clean_text(extra)
+    if not extra:
+        return current or ""
+    if not current:
+        return extra
+    return f"{current} {extra}"

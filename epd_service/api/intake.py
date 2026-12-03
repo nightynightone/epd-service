@@ -1,0 +1,234 @@
+"""HTTP intake: parse documents, review the card, download УФЗ and XML."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from ..adapters.excel import ExcelTemplateError, excel_to_card
+from ..generators.etrn import generate_etrn
+from ..generators.ezz import generate_ezz
+from ..generators.pe1 import generate_pe1
+from ..intake.assemble import prepare, render_xlsm
+from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
+from ..intake.directory import load_directory, save_directory
+from ..intake.driver_parser import parse_driver_file, parse_driver_text
+from ..intake.order_parser import parse_order_file, parse_order_text
+
+router = APIRouter()
+
+
+class IntakeBody(BaseModel):
+    doc_number: str = ""
+    doc_date: str = ""
+    order_date: str = ""
+    client_rate: float | None = None
+    vat_percent: float | None = None
+    carrier_rate: float | None = None
+    accompanying_documents: str | None = None
+    shipment: dict[str, Any] = Field(default_factory=dict)
+    parties: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    driver: dict[str, Any] = Field(default_factory=dict)
+    edited_fields: dict[str, list[str]] = Field(default_factory=dict)
+    notices: list[str] = Field(default_factory=list)
+
+
+class DirectoryBody(BaseModel):
+    counterparties: list[dict[str, Any]]
+    drivers: list[dict[str, Any]]
+
+
+def _intake_page():
+    candidates = [
+        "/app/intake.html",
+        os.path.join(os.getcwd(), "intake.html"),
+        os.path.join(os.path.dirname(__file__), "..", "..", "intake.html"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return FileResponse(path)
+    raise HTTPException(status_code=404, detail="intake page not found")
+
+
+@router.get("/intake/", include_in_schema=False)
+@router.get("/intake")
+def intake_page():
+    return _intake_page()
+
+
+@router.get("/intake/directory")
+def read_directory_endpoint():
+    return load_directory()
+
+
+@router.put("/intake/directory")
+def write_directory_endpoint(body: DirectoryBody):
+    data = {"counterparties": body.counterparties, "drivers": body.drivers}
+    save_directory(data)
+    return {"status": "saved", "counterparties": len(body.counterparties), "drivers": len(body.drivers)}
+
+
+@router.post("/intake/parse/order")
+async def parse_order_endpoint(
+    file: UploadFile | None = File(None),
+    text: str = Form(""),
+):
+    if file is not None and file.filename:
+        path = await _store_upload(file)
+        try:
+            return parse_order_file(path)
+        finally:
+            os.unlink(path)
+    if text.strip():
+        return parse_order_text(text)
+    raise HTTPException(status_code=400, detail="Нужен файл заявки или текст")
+
+
+@router.post("/intake/parse/carrier")
+async def parse_carrier_endpoint(
+    file: UploadFile | None = File(None),
+    text: str = Form(""),
+    edo_id: str = Form(""),
+):
+    if file is not None and file.filename:
+        path = await _store_upload(file)
+        try:
+            return parse_carrier_file(path, edo_id=edo_id)
+        finally:
+            os.unlink(path)
+    if text.strip():
+        return parse_carrier_text(text, edo_id=edo_id)
+    raise HTTPException(status_code=400, detail="Нужна карточка перевозчика: PDF или текст")
+
+
+@router.post("/intake/parse/driver")
+async def parse_driver_endpoint(
+    file: UploadFile | None = File(None),
+    text: str = Form(""),
+):
+    if file is not None and file.filename:
+        path = await _store_upload(file)
+        try:
+            return parse_driver_file(path)
+        finally:
+            os.unlink(path)
+    if text.strip():
+        return parse_driver_text(text)
+    raise HTTPException(status_code=400, detail="Нужна карточка водителя: PDF или текст")
+
+
+@router.post("/intake/review")
+def review_endpoint(body: IntakeBody):
+    return _public_review(prepare(body.model_dump()))
+
+
+@router.post("/intake/xlsm")
+def xlsm_endpoint(body: IntakeBody):
+    prepared, blob = render_xlsm(body.model_dump())
+    save_directory(prepared["directory"])
+    number = prepared["values"].get("doc.number") or "ufz"
+    return Response(
+        content=blob,
+        media_type="application/vnd.ms-excel.sheet.macroEnabled.12",
+        headers={"Content-Disposition": _content_disposition(f"UFZ_{number}.xlsm")},
+    )
+
+
+@router.post("/intake/xml")
+def xml_endpoint(body: IntakeBody, document: str = "pe1"):
+    document = (document or "pe1").lower()
+    if document not in {"pe1", "ezz", "etrn"}:
+        raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
+    from .main import _ready, _shipment_id, shipments
+
+    prepared, blob = render_xlsm(body.model_dump())
+    save_directory(prepared["directory"])
+    path = ""
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsm") as tmp:
+            tmp.write(blob)
+            path = tmp.name
+        try:
+            card = excel_to_card(path)
+        except ExcelTemplateError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _ready(card, document)
+        shipment_id = _shipment_id(card.number)
+        shipments[shipment_id] = card
+        if document == "pe1":
+            xml = generate_pe1(
+                card,
+                card.forwarder.edo_id or "2BM-0000000018-000000001-201801010101010101001",
+                (card.customer.edo_id if card.customer else None) or "2BM-PLACEHOLDER-CLIENT",
+            )
+            encoding = "utf-8"
+            filename = f"PE1_{shipment_id}.xml"
+        elif document == "ezz":
+            carrier_id = (card.carrier.edo_id if card.carrier else None) or "2BM-PLACEHOLDER-PEREVOZCHIK"
+            try:
+                xml = generate_ezz(card, carrier_id)
+            except UnicodeEncodeError as exc:
+                raise HTTPException(status_code=400, detail="Текст документа не кодируется в windows-1251") from exc
+            encoding = "windows-1251"
+            filename = f"EZZ_{shipment_id}.xml"
+        else:
+            carrier_id = (card.carrier.edo_id if card.carrier else None) or "2BM-PLACEHOLDER-PEREVOZCHIK"
+            consignee_id = card.consignee.edo_id or "2BM-PLACEHOLDER-GP"
+            try:
+                xml = generate_etrn(card, carrier_id, consignee_id)
+            except UnicodeEncodeError as exc:
+                raise HTTPException(status_code=400, detail="Текст документа не кодируется в windows-1251") from exc
+            encoding = "windows-1251"
+            filename = f"ETRN_{shipment_id}.xml"
+        return Response(
+            content=xml.encode(encoding),
+            media_type="application/xml",
+            headers={
+                "Content-Disposition": _content_disposition(filename),
+                "X-Shipment-Id": shipment_id,
+            },
+        )
+    finally:
+        if path and os.path.exists(path):
+            os.unlink(path)
+
+
+def carrier_choice(parsed: dict, inn: str = "") -> dict:
+    """Helper for the UI and tests: the entity selected by 2BM-id or by hand."""
+    return choose_entity(parsed, inn=inn, edo_id=parsed.get("edo_id") or "")
+
+
+def _public_review(prepared: dict) -> dict:
+    return {
+        "warnings": prepared["warnings"],
+        "matches": prepared["matches"],
+        "driver_match": prepared["driver_match"],
+        "missing": prepared["missing"],
+        "values": prepared["values"],
+        "projected": prepared["projected"],
+        "parties": prepared["parties"],
+        "driver": prepared["driver"],
+        "carrier_rate": prepared.get("carrier_rate"),
+    }
+
+
+async def _store_upload(upload: UploadFile) -> str:
+    name = (upload.filename or "").lower()
+    suffix = os.path.splitext(name)[1]
+    if suffix not in {".xls", ".xlsx", ".xlsm", ".pdf", ".txt", ".text"}:
+        suffix = ".bin"
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+        tmp.write(await upload.read())
+        return tmp.name
+
+
+def _content_disposition(filename: str) -> str:
+    cleaned = filename.replace("\r", "").replace("\n", "").replace('"', "")
+    ascii_name = cleaned.encode("ascii", "ignore").decode("ascii") or "document.bin"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(cleaned, safe='')}"

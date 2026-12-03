@@ -80,6 +80,7 @@ def root():
         "message": "EPD Service prototype",
         "docs": "/docs",
         "excel": "/excel",
+        "intake": "/intake",
         "documents": ["pe1", "ezz", "etrn"]
     }
 
@@ -236,3 +237,8 @@ def generate_etrn_document(
     except UnicodeEncodeError as exc:
         raise _encoding_failure("windows-1251", exc) from exc
     return _xml_response(xml, f"ETRN_{shipment_id}.xml", "windows-1251")
+
+
+from .intake import router as intake_router
+
+app.include_router(intake_router)
