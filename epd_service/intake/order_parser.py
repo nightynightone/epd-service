@@ -48,11 +48,45 @@ def parse_order_file(path: str) -> dict:
 
 
 def parse_order_workbook(path: str) -> dict:
+    from ..adapters.epd_sheet import card_from_universal, find_universal_sheet
+    from ..adapters.excel import (
+        ExcelTemplateError,
+        _card_from_kiper,
+        _card_from_poruchenie,
+        _find_kiper,
+        _find_poruchenie,
+        _is_kiper_sheet,
+    )
+
     sheets = load_sheets(path)
-    sheet = _find_order_sheet(sheets)
-    if sheet is None:
-        return _empty_order(["В файле нет листа заявки с полями заказчика и маршрута."])
-    return _parse_order_sheet(sheet)
+    universal, marker, notes = find_universal_sheet(sheets)
+    if universal is not None:
+        try:
+            card = card_from_universal(universal, marker or "EPD-SHEET v1", notes)
+        except ExcelTemplateError as exc:
+            return _empty_order([str(exc)])
+        return _order_from_card(card)
+
+    names = [sheet.title for sheet in sheets]
+    by_title = {sheet.title: sheet for sheet in sheets}
+    client_sheet = _find_order_sheet(sheets)
+    if client_sheet is not None and not _is_kiper_sheet(client_sheet.title):
+        return _parse_order_sheet(client_sheet)
+
+    kiper_name = _find_kiper(names)
+    if kiper_name:
+        return _order_from_card(_card_from_kiper(by_title[kiper_name]))
+
+    poruchenie_name = _find_poruchenie(names)
+    if poruchenie_name:
+        sheet = by_title[poruchenie_name]
+        if _looks_like_order(sheet):
+            return _parse_order_sheet(sheet)
+        return _order_from_card(_card_from_poruchenie(sheet))
+
+    if client_sheet is not None:
+        return _parse_order_sheet(client_sheet)
+    return _empty_order(["В файле нет листа заявки с полями заказчика и маршрута."])
 
 
 def parse_order_text(text: str) -> dict:
@@ -179,14 +213,9 @@ def _parse_order_sheet(sheet) -> dict:
                 city = _cell_text(sheet, row, 4)
                 if city:
                     result["shipment"]["doc.city"] = city
-            if "поручение" in left_fold or "расписка" in left_fold:
-                number = clean_text(right_value if left_fold.count("№") == 0 else left_value)
-                # The number sits in column D next to the title in column B.
-                title_number = _cell_text(sheet, row, 4)
-                if title_number.strip():
-                    result["order_number"] = title_number.strip()
-                elif number.strip():
-                    result["order_number"] = number.strip()
+            number = _number_from_title_row(sheet, row)
+            if number:
+                result["order_number"] = number
             if "заказчик" in left_fold:
                 result["parties"]["client"] = party_from_blob(_as_text(left_value))
             if "исполнитель" in right_fold or "экспедитор" in right_fold:
@@ -313,9 +342,156 @@ def _parse_order_sheet(sheet) -> dict:
         copied["contact_person"] = result["parties"]["shipper"].get("contact_person", "")
         copied["phone"] = result["parties"]["shipper"].get("phone", "")
         result["parties"]["shipper"] = copied
+    if not result["order_number"]:
+        corner = _cell_text(sheet, 1, 5).strip()
+        if re.fullmatch(r"\d{3,12}", corner):
+            result["order_number"] = corner
     _finish_parties(result)
     result["shipment"] = {key: value for key, value in result["shipment"].items() if value not in ("", None)}
     return result
+
+
+def _number_from_title_row(sheet, row: int) -> str:
+    """«ПОРУЧЕНИЕ ЭКСПЕДИТОРУ №4424092» or «№» in one cell and the number in the next."""
+    cells = [_cell_text(sheet, row, col).strip() for col in range(1, 6)]
+    blob = " ".join(cell for cell in cells if cell)
+    folded = fold(blob)
+    if not re.search(r"поручени|расписк|договор-заявка", folded):
+        return ""
+    inline = re.search(r"№\s*(\d{3,})", blob)
+    if inline:
+        return inline.group(1)
+    if "№" in blob:
+        for cell in cells:
+            if re.fullmatch(r"\d{4,12}", cell):
+                return cell
+    return ""
+
+
+def _order_from_card(card) -> dict:
+    """Map a shipment card from the Excel adapters into the intake order shape."""
+    result = _empty_order(list(card.warnings or []))
+    if card.date:
+        result["order_date"] = card.date.isoformat()
+    number = (card.number or "").strip()
+    if number and number != "Без номера":
+        result["order_number"] = number
+    if card.freight_rate not in (None, ""):
+        result["client_rate"] = float(card.freight_rate)
+    if card.insurance_premium_rub not in (None, ""):
+        result["insurance_premium_rub"] = float(card.insurance_premium_rub)
+
+    result["parties"]["client"] = _party_from_model(card.customer)
+    result["parties"]["forwarder"] = _party_from_model(card.forwarder)
+    result["parties"]["shipper"] = _party_from_model(card.shipper)
+    result["parties"]["consignee"] = _party_from_model(card.consignee)
+    if card.shipper_contact:
+        result["parties"]["shipper"]["contact_person"] = card.shipper_contact
+    if card.consignee_contact:
+        result["parties"]["consignee"]["contact_person"] = card.consignee_contact
+    if getattr(card, "carrier", None) is not None:
+        result["parties"]["carrier"] = _party_from_model(card.carrier)
+
+    shipment = result["shipment"]
+    if card.doc_city:
+        shipment["doc.city"] = card.doc_city
+    if card.route:
+        shipment["doc.route"] = card.route
+    if card.vehicle_count:
+        shipment["doc.vehicle_count"] = card.vehicle_count
+    if card.loading_address and card.loading_address != "Адрес погрузки не указан":
+        shipment["load.address"] = card.loading_address
+    if card.unloading_address and card.unloading_address != "Адрес выгрузки не указан":
+        shipment["unload.address"] = card.unloading_address
+    _put_card_schedule(
+        shipment, "load", card.loading_date, card.loading_time_from, card.loading_time_to,
+        card.loading_window, result["warnings"],
+    )
+    _put_card_schedule(
+        shipment, "unload", card.unloading_date, card.unloading_time_from, card.unloading_time_to,
+        card.unloading_window, result["warnings"],
+    )
+    item = card.cargo_items[0] if card.cargo_items else None
+    if item is not None:
+        if item.name and item.name != "Груз":
+            shipment["cargo.name"] = item.name
+        if item.places:
+            shipment["cargo.places"] = item.places
+        if item.packaging:
+            shipment["cargo.packaging"] = item.packaging
+        if item.weight_gross:
+            shipment["cargo.weight_gross_kg"] = item.weight_gross
+        if item.volume:
+            shipment["cargo.volume_m3"] = item.volume
+        if item.dimensions:
+            shipment["cargo.dimensions"] = item.dimensions
+    for source, key in (
+        (card.loading_method, "cargo.loading_method"),
+        (card.temperature_mode, "cargo.temperature"),
+        (card.seal, "cargo.seal"),
+        (card.special_conditions, "cargo.special_conditions"),
+        (card.accompanying_documents, "cargo.documents"),
+    ):
+        if source:
+            shipment[key] = source
+    if card.cargo_value:
+        shipment["cargo.value_rub"] = card.cargo_value
+    result["vehicle_text"] = card.vehicle or ""
+    result["driver_name"] = card.driver_name or ""
+    result["driver_passport"] = card.driver_passport or ""
+    result["driver_phone"] = card.driver_phone or ""
+    result["forwarder_signatory_short"] = card.carrier_signatory or card.customer_signatory or ""
+    _finish_parties(result)
+    result["shipment"] = {key: value for key, value in shipment.items() if value not in ("", None)}
+    return result
+
+
+def _party_from_model(party) -> dict:
+    if party is None:
+        return {}
+    name = (party.name or "").strip()
+    if name == "Не указано" and not party.inn:
+        name = ""
+    data = {
+        "name": name,
+        "inn": party.inn or "",
+        "kpp": party.kpp or "",
+        "ogrn": party.ogrn or "",
+        "address": party.address or "",
+        "index": party.postal_index or "",
+        "phone": party.phone or "",
+        "email": party.email or "",
+        "contact_person": party.contact_person or "",
+        "edo_id": party.edo_id or "",
+        "signatory_fio": party.signer or "",
+        "signatory_position": party.signer_position or "",
+        "type": party.party_type or ("ИП" if party.is_individual else ("ЮЛ" if name or party.inn else "")),
+    }
+    if not data["index"] and data["address"]:
+        postal = re.search(r"\b(\d{6})\b", data["address"])
+        if postal:
+            data["index"] = postal.group(1)
+    return {key: value for key, value in data.items() if value not in ("", None)}
+
+
+def _put_card_schedule(shipment, prefix, when, time_from, time_to, window, warnings) -> None:
+    if when:
+        shipment[f"{prefix}.date_from"] = when.isoformat()
+    if time_from:
+        shipment[f"{prefix}.time_from"] = time_from
+    if time_to:
+        shipment[f"{prefix}.time_to"] = time_to
+    if window and not (shipment.get(f"{prefix}.time_from") and shipment.get(f"{prefix}.time_to")):
+        parsed = parse_schedule(window)
+        if parsed["date"] and not shipment.get(f"{prefix}.date_from"):
+            shipment[f"{prefix}.date_from"] = parsed["date"]
+        if parsed["time_from"] and not shipment.get(f"{prefix}.time_from"):
+            shipment[f"{prefix}.time_from"] = parsed["time_from"]
+        if parsed["time_to"] and not shipment.get(f"{prefix}.time_to"):
+            shipment[f"{prefix}.time_to"] = parsed["time_to"]
+        if parsed["lunch"]:
+            place = "погрузке" if prefix == "load" else "выгрузке"
+            warnings.append(f"Окно обеда на {place} {parsed['lunch']} в листе УФЗ некуда записать.")
 
 
 def _empty_order(warnings: list | None = None) -> dict:

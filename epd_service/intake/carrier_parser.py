@@ -12,6 +12,7 @@ from .common import (
     digits,
     edo_inn,
     fold,
+    party_from_blob,
     pdf_text,
     soften_caps,
 )
@@ -19,7 +20,8 @@ from .common import (
 _SECTION_RE = re.compile(r"(?=Для\s+оплаты\s+(?:БЕЗ|С)\s+НДС)", re.IGNORECASE)
 _FIELD_RE = re.compile(
     r"^(ИНН|КПП|ОРГНИП|ОГРНИП|ОГРН|Расч[её]тный\s+сч[её]т|Название\s+Банка|"
-    r"Банк|К/с|БИК(?:\s+банка)?|Адрес|Код\s+АТИ|Генеральный\s+директор|Директор)\b\s*[:.]?\s*(.*)$",
+    r"Банк|К/с|БИК(?:\s+банка)?|Адрес|Код\s+АТИ|Генеральный\s+директор|Директор|"
+    r"Телефон|тел)\b\s*[:.]?\s*(.*)$",
     re.IGNORECASE,
 )
 _FIELD_KEYS = {
@@ -38,6 +40,8 @@ _FIELD_KEYS = {
     "код ати": "ati_code",
     "генеральный директор": "signatory",
     "директор": "signatory",
+    "телефон": "phone",
+    "тел": "phone",
 }
 
 
@@ -95,7 +99,11 @@ def empty_carrier(warnings: list | None = None) -> dict:
 
 
 def choose_entity(parsed: dict, inn: str = "", edo_id: str = "") -> dict:
-    """Return the entity the logist picked, with 2BM-id attached only when the INN matches."""
+    """Return the entity the logist picked and attach the EDO id.
+
+    A ``2BM-<INN>-...`` id is attached only when that INN is this entity's.
+    Any other operator id (``2MH...``, ``2BK...``, ``2AE...``) is attached as-is.
+    """
     entities = list(parsed.get("entities") or [])
     wanted = digits(inn) or (parsed.get("selected_inn") or "")
     entity = next((item for item in entities if item.get("inn") == wanted), None)
@@ -106,7 +114,7 @@ def choose_entity(parsed: dict, inn: str = "", edo_id: str = "") -> dict:
     chosen = dict(entity)
     code = compact_edo(edo_id or parsed.get("edo_id") or "")
     embedded = edo_inn(code)
-    if code and embedded and embedded == chosen.get("inn"):
+    if code and (not embedded or embedded == chosen.get("inn")):
         chosen["edo_id"] = code
     else:
         chosen["edo_id"] = ""
@@ -126,22 +134,26 @@ def _select_entity(result: dict) -> None:
             others = [item["name"] for item in entities if item.get("inn") != embedded]
             if others:
                 result["warnings"].append(
-                    f"Идентификатор 2BM содержит ИНН {embedded}. "
+                    f"Идентификатор ЭДО содержит ИНН {embedded}. "
                     f"Выбрана карточка «{matches[0]['name']}». "
                     f"Другие организации на странице: {', '.join(others)}."
                 )
             return
         result["warnings"].append(
-            f"ИНН {embedded} из идентификатора 2BM не найден среди карточек на странице. "
+            f"ИНН {embedded} из идентификатора ЭДО не найден среди карточек на странице. "
             "Выберите организацию вручную."
         )
+        if len(entities) == 1:
+            result["selected_inn"] = entities[0].get("inn") or ""
         return
     if len(entities) == 1:
-        result["selected_inn"] = entities[0]["inn"]
+        result["selected_inn"] = entities[0].get("inn") or ""
+        if code:
+            entities[0]["edo_id"] = code
         return
     names = ", ".join(item["name"] or item["inn"] for item in entities)
     result["warnings"].append(
-        f"В карточке несколько организаций ({names}). Укажите 2BM-id или выберите нужную."
+        f"В карточке несколько организаций ({names}). Укажите идентификатор ЭДО или выберите нужную."
     )
 
 
@@ -217,6 +229,10 @@ def _parse_chunk(chunk: str) -> dict:
     entity["bank_corr"] = digits(entity["bank_corr"])[:20]
     entity["ati_code"] = digits(entity["ati_code"])
     entity["address"] = re.sub(r"\s+", " ", entity["address"]).strip(" ,")
+    _fill_inline_requisites(chunk, entity)
+    entity["address"] = re.sub(r"\s+", " ", entity["address"]).strip(" ,")
+    if entity["phone"]:
+        entity["phone"] = re.sub(r"\s+", " ", entity["phone"]).strip(" ,;")
     postal = re.search(r"\b(\d{6})\b", entity["address"])
     if postal:
         entity["index"] = postal.group(1)
@@ -230,6 +246,27 @@ def _parse_chunk(chunk: str) -> dict:
     if entity["ogrn"] and "оргнип" in fold(chunk):
         entity["ogrn_label_typo"] = True
     return entity
+
+
+def _fill_inline_requisites(chunk: str, entity: dict) -> None:
+    """One pasted line often carries name, INN, address and phone together."""
+    name_fold = fold(entity.get("name") or "")
+    polluted = bool(re.search(r"\b(?:инн|адрес|тел)\b", name_fold))
+    inline = polluted or not entity.get("inn") or "инн/кпп" in fold(chunk)
+    if not inline and entity.get("phone"):
+        return
+    blob = party_from_blob(re.sub(r"\s+", " ", chunk))
+    if not blob.get("inn") and not blob.get("name"):
+        return
+    if not inline:
+        if blob.get("phone") and not entity.get("phone"):
+            entity["phone"] = blob["phone"]
+        return
+    for key in ("name", "inn", "kpp", "ogrn", "address", "index", "phone"):
+        if blob.get(key):
+            entity[key] = blob[key]
+    if blob.get("type"):
+        entity["type"] = blob["type"]
 
 
 def _vat_mode(header: str) -> str:

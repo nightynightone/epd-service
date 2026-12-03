@@ -12,16 +12,34 @@ _LATIN_TO_CYRILLIC = str.maketrans({
     "m": "М", "o": "О", "p": "Р", "t": "Т", "x": "Х", "y": "У",
 })
 _LEGAL_FORMS = {"ооо", "оао", "пао", "зао", "ао", "ип", "нкп"}
+# INN is embedded only in the hyphenated Kontur form ``2BM-<INN>-...``.
+# Other operator codes (2MH, 2BK, 2AE, 2BE, …) are still valid participant ids.
 _EDO_INN_RE = re.compile(r"^2BM-(\d{10}|\d{12})(?:\D|$)", re.IGNORECASE)
+_INN_KPP_RE = re.compile(
+    r"ИНН\s*/\s*КПП\s*[:.]?\s*(\d{10}|\d{12})\s*/\s*(\d{9})\b",
+    re.IGNORECASE,
+)
 _INN_RE = re.compile(r"ИНН\s*[:.]?\s*(\d{10}|\d{12})\b", re.IGNORECASE)
 _KPP_RE = re.compile(r"КПП\s*[:.]?\s*(\d{9})\b", re.IGNORECASE)
 _OGRNIP_RE = re.compile(r"ОГРНИП\s*[:.]?\s*(\d{15})\b", re.IGNORECASE)
 _OGRN_TYPO_RE = re.compile(r"ОРГНИП\s*[:.]?\s*(\d{15})\b", re.IGNORECASE)
 _OGRN_RE = re.compile(r"ОГРН(?!ИП)\s*[:.]?\s*(\d{13})\b", re.IGNORECASE)
-_PHONE_RE = re.compile(r"тел(?:ефон)?\.?\s*[:.]?\s*(\+?\d[\d\-\s()]{5,}\d)", re.IGNORECASE)
+_PHONE_RE = re.compile(
+    r"тел(?:ефон)?\.?\s*[:.]?\s*"
+    r"(\+\d[\d\-\s()]{8,}\d|\(\d{3,5}\)[\d\-\s()]{5,}\d|\d[\d\-\s()]{8,}\d)",
+    re.IGNORECASE,
+)
+_BARE_PHONE_RE = re.compile(
+    r"(?<!\d)(\+7[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}"
+    r"|8[\s\-]\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2})(?!\d)"
+)
 _DATE_RE = re.compile(r"(\d{1,2})[.](\d{1,2})[.](\d{2,4})")
 _TIME_RANGE_RE = re.compile(
     r"(\d{1,2})(?:[:.](\d{2}))?\s*[-–—]\s*(\d{1,2})(?:[:.](\d{2}))?"
+)
+_FROM_TO_RE = re.compile(
+    r"(?:^|[\s,(])(?:с|c)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:до|[-–—])\s*(\d{1,2})(?:[:.](\d{2}))?",
+    re.IGNORECASE,
 )
 _LUNCH_RE = re.compile(
     r"обед\s*(\d{1,2})(?:[:.](\d{2}))?\s*[-–—]\s*(\d{1,2})(?:[:.](\d{2}))?",
@@ -73,6 +91,8 @@ def soften_caps(text: str) -> str:
         if word.casefold() in _LEGAL_FORMS:
             return word.upper()
         letters = re.sub(r"[^A-Za-zА-Яа-яЁё]", "", word)
+        if letters and letters == letters.upper() and 1 < len(letters) <= 4:
+            return word
         if letters and letters == letters.upper() and len(letters) > 1:
             return word[:1] + word[1:].lower()
         return word
@@ -117,11 +137,12 @@ def party_from_blob(text: str) -> dict:
     raw = clean_text(text)
     raw = raw.replace("\r", "\n")
     flat = re.sub(r"\s+", " ", raw).strip()
-    inn = _INN_RE.search(flat)
-    kpp = _KPP_RE.search(flat)
+    combined = _INN_KPP_RE.search(flat)
+    inn = None if combined else _INN_RE.search(flat)
+    kpp = None if combined else _KPP_RE.search(flat)
     ogrnip = _OGRNIP_RE.search(flat) or _OGRN_TYPO_RE.search(flat)
     ogrn = ogrnip or _OGRN_RE.search(flat)
-    phone = _PHONE_RE.search(flat)
+    phone = _PHONE_RE.search(flat) or _BARE_PHONE_RE.search(flat)
     address = ""
     address_match = re.search(
         r"(?:юридический\s+адрес|юр\.?\s*адрес|адрес\s+местонахождения|адрес)\s*[:.]?\s*(.+)",
@@ -130,20 +151,25 @@ def party_from_blob(text: str) -> dict:
     )
     if address_match:
         address = re.split(
-            r"\b(?:ИНН|КПП|ОГРНИП|ОРГНИП|ОГРН|тел(?:ефон)?\.?)\b",
+            r"\b(?:ИНН\s*/\s*КПП|ИНН|КПП|ОГРНИП|ОРГНИП|ОГРН|тел(?:ефон)?\.?)\b",
             address_match.group(1),
             maxsplit=1,
             flags=re.IGNORECASE,
         )[0]
-        address = re.sub(r"\s+", " ", address).strip(" ,;")
+        address = _trim_party_address(address)
     name = re.split(
-        r"\b(?:юр\.?\s*адрес|юридический\s+адрес|адрес\s+местонахождения|адрес|ИНН|КПП|ОГРН)\b",
+        r"(?:,\s*)?\b(?:юр\.?\s*адрес|юридический\s+адрес|адрес\s+местонахождения|"
+        r"адрес|ИНН\s*/\s*КПП|ИНН|КПП|ОГРН|тел(?:ефон)?\.?)\b",
         flat,
         maxsplit=1,
         flags=re.IGNORECASE,
     )[0]
+    name = re.sub(r"^для\s+оплаты\s+(?:без|с)\s+ндс\s*:?\s*", "", name, flags=re.IGNORECASE)
     name = name.strip(" ,;")
-    inn_text = inn.group(1) if inn else ""
+    inn_text = combined.group(1) if combined else (inn.group(1) if inn else "")
+    kpp_text = combined.group(2) if combined else (kpp.group(1) if kpp else "")
+    if not address:
+        address = _address_after_ids(flat)
     is_ip = bool(re.match(r"(?:ип|индивидуальный предприниматель)\b", name, re.IGNORECASE)) or len(inn_text) == 12
     if name and re.search(r"[A-Za-zА-Яа-яЁё]", name):
         letters = re.sub(r"[^A-Za-zА-Яа-яЁё]", "", name)
@@ -157,11 +183,11 @@ def party_from_blob(text: str) -> dict:
     return {
         "name": name,
         "inn": inn_text,
-        "kpp": kpp.group(1) if kpp else "",
+        "kpp": kpp_text,
         "ogrn": ogrn.group(1) if ogrn else "",
         "address": address,
         "index": index,
-        "phone": phone.group(1).strip() if phone else "",
+        "phone": _clean_phone(phone.group(1)) if phone else "",
         "type": "ИП" if is_ip else ("ЮЛ" if name or inn_text else ""),
     }
 
@@ -219,7 +245,8 @@ def parse_schedule(text: str) -> dict:
         )
     without_lunch = _LUNCH_RE.sub(" ", raw)
     without_date = _DATE_RE.sub(" ", without_lunch, count=1)
-    window = _TIME_RANGE_RE.search(without_date)
+    # ``с 9:00 до 18:00`` and ``с 11-17``; a bare ``8-17`` still uses the dash form.
+    window = _FROM_TO_RE.search(without_date) or _TIME_RANGE_RE.search(without_date)
     if window:
         result["time_from"] = format_clock(window.group(1), window.group(2))
         result["time_to"] = format_clock(window.group(3), window.group(4))
@@ -282,6 +309,49 @@ def pdf_text(path: str) -> tuple[str, list[str]]:
     if not text:
         warnings.append(SCAN_WARNING)
     return text, warnings
+
+
+def _trim_party_address(address: str) -> str:
+    address = re.split(
+        r"(?<!\d)(?:\+7[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}"
+        r"|8[\s\-]\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}|\(\d{3,5}\)[\d\-\s()]{5,}\d)",
+        address,
+        maxsplit=1,
+    )[0]
+    address = re.sub(r"\s+", " ", address).strip(" ,;")
+    return address
+
+
+def _address_after_ids(flat: str) -> str:
+    """Postal address written right after the tax ids, without an «Адрес:» label."""
+    tail = re.split(r"\bтел(?:ефон)?\.?\b", flat, maxsplit=1, flags=re.IGNORECASE)[0]
+    tail = re.split(
+        r"(?<!\d)(?:\+7[\s\-]?\(?\d{3}\)?|8[\s\-]\(?\d{3}\)?)",
+        tail,
+        maxsplit=1,
+    )[0]
+    match = re.search(r"(?:ИНН\s*/\s*КПП|ИНН|КПП|ОГРНИП|ОРГНИП|ОГРН)\b[^0-9]{0,12}(\d{6}\b.+)$", tail, flags=re.IGNORECASE)
+    if not match:
+        match = re.search(r"\b(\d{6}\b.+)$", tail)
+        if not match:
+            return ""
+        # Don't treat a tax id itself as a postal code.
+        if re.search(r"(?:ИНН|КПП|ОГРН)\s*[:.]?\s*$", tail[:match.start()], flags=re.IGNORECASE):
+            return ""
+    address = match.group(1) if match.lastindex else match.group(0)
+    address = re.split(
+        r"\b(?:ИНН\s*/\s*КПП|ИНН|КПП|ОГРНИП|ОРГНИП|ОГРН)\b",
+        address,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    return _trim_party_address(address)
+
+
+def _clean_phone(value: str) -> str:
+    phone = re.sub(r"\s+", " ", value or "").strip(" ,;")
+    phone = re.split(r"\s+2[A-Za-z]{2}", phone, maxsplit=1)[0].strip(" ,;")
+    return phone
 
 
 def whole_number(value) -> int | None:

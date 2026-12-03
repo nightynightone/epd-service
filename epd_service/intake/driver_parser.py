@@ -16,21 +16,23 @@ _PHONE_RE = re.compile(
     r"(?:телефон|тел\.?)\s*[:\-–]?\s*(\+?[78][\d\-\s()]{8,}\d)",
     re.IGNORECASE,
 )
+_LINE_PHONE_RE = re.compile(
+    r"^(?:\+7|8|7)[\s\-]?\(?\d{3}\)?[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}$"
+)
 _DOB_RE = re.compile(
     r"(?:дата\s+рождения|д\.?\s*р\.?)\s*[:\-–]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4})",
     re.IGNORECASE,
 )
-_PASSPORT_RE = re.compile(
-    r"сери[яи]\s*(\d{4})\s*(?:номер|№)\s*(\d{6})\s*,?\s*"
-    r"выдан(?:о|а)?\s+(.+?)\s+(\d{1,2}[./]\d{1,2}[./]\d{2,4})",
-    re.IGNORECASE | re.DOTALL,
+_PASSPORT_ANCHOR_RE = re.compile(
+    r"(?:паспорт\w*|сери[яи])\s*[:\-–]?\s*(?:сери[яи]\s*)?(\d{4})\s*(?:номер|№)?\s*(\d{6})",
+    re.IGNORECASE,
 )
 _DEPT_RE = re.compile(
     r"(?:код\s+подразделения|к/п|к\.\s*п\.?)\s*[:\-–]?\s*(\d{3})\s*-?\s*(\d{3})",
     re.IGNORECASE,
 )
 _LICENSE_RE = re.compile(
-    r"(?:водительск\w*\s+удостоверени\w*|ву)\s*[:№\-–]?\s*"
+    r"(?:водительск\w*\s+удостоверени\w*|в\s*/\s*у|вод\.?\s*уд\.?|ву)\s*[:№\-–]?\s*"
     r"(?:серия\s*)?(\d{2}\s*\d{2}|\d{4})\s*(?:номер\s*)?(\d{6})",
     re.IGNORECASE,
 )
@@ -39,7 +41,15 @@ _LICENSE_DATE_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _MAKE_RE = re.compile(
-    r"(?:марка(?:\s+и\s+модель)?(?:\s+(?:тс|машины|тягача))?|машина|тягач)\s*[:\-–]\s*(.+)",
+    r"(?:марка(?:\s+и\s+модель)?(?:\s+(?:тс|машины|тягача))?|машина|тягач|автомобиль)"
+    r"\s*[:\-–]?\s*([^\n:]*)",
+    re.IGNORECASE,
+)
+_BRAND_RE = re.compile(
+    r"\b(?:mercedes|sprinter|volvo|scania|man|daf|iveco|ford|peugeot|boxer|citroen|"
+    r"fiat|ducato|renault|hyundai|kia|toyota|volkswagen|isuzu|hino|howo|shacman|"
+    r"foton|sitrak|dongfeng|gazelle|transit|crafter|actros|камаз|kamaz|газель|"
+    r"газ\b|маз\b|уаз\b|лада|ваз\b|зил\b)\b",
     re.IGNORECASE,
 )
 _PLATE_RE = re.compile(
@@ -51,7 +61,7 @@ _BARE_PLATE_RE = re.compile(
     r"\b([A-Za-zА-Яа-яЁё]\s*\d{3}\s*[A-Za-zА-Яа-яЁё]{2}\s*\d{2,3})\b"
 )
 _OWNER_RE = re.compile(
-    r"(?:собственник(?:\s+тс)?|владелец(?:\s+тс)?)\s*[:\-–]\s*(.+)",
+    r"(?:собственник(?:\s+тс)?|владелец(?:\s+тс)?)\s*[:\-–]?\s*(.+)",
     re.IGNORECASE,
 )
 _STS_RE = re.compile(
@@ -59,7 +69,18 @@ _STS_RE = re.compile(
     re.IGNORECASE,
 )
 _REG_RE = re.compile(
-    r"(?:адрес\s+регистрации|прописка|зарегистрирован\w*)\s*[:\-–]\s*(.+)",
+    r"(?:адрес\s+регистрации|прописка|зарегистрирован\w*|регистрация)\s*[:\-–]\s*(.+)",
+    re.IGNORECASE,
+)
+_LINE_FIO_RE = re.compile(
+    r"^([А-ЯЁ][а-яё\-]+)\s+([А-ЯЁ][а-яё\-]+)\s+([А-ЯЁ][а-яё\-]+)$"
+)
+_LINE_PLATE_RE = re.compile(
+    r"^[A-Za-zА-Яа-яЁё]\s*\d{3}\s*[A-Za-zА-Яа-яЁё]{2}\s*\d{2,3}$"
+)
+_FIO_SKIP_RE = re.compile(
+    r"^(?:собственник|владелец|автомобил|машин|марка|регистрац|паспорт|серия|код|"
+    r"водительск|стс|тел|адрес)",
     re.IGNORECASE,
 )
 
@@ -101,24 +122,7 @@ def parse_driver_text(text: str) -> dict:
         parsed = parse_iso_date(dob.group(1))
         if parsed:
             driver["birth_date"] = parsed.isoformat()
-    passport = _PASSPORT_RE.search(flat)
-    if passport:
-        driver["passport_series"] = passport.group(1)
-        driver["passport_number"] = passport.group(2)
-        issued_by = passport.group(3) or ""
-        issued_by = re.split(
-            r"\b(?:код\s+подразделения|к/п|адрес\s+регистрации|прописка|водительск)\b",
-            issued_by,
-            maxsplit=1,
-            flags=re.IGNORECASE,
-        )[0]
-        issued_by = re.sub(r"[,;]\s*$", "", re.sub(r"\s+", " ", issued_by)).strip(" ,;")
-        if issued_by:
-            driver["passport_issued_by"] = issued_by
-        if passport.group(4):
-            issued = parse_iso_date(passport.group(4))
-            if issued:
-                driver["passport_issued_date"] = issued.isoformat()
+    _apply_passport(flat, driver)
     dept = _DEPT_RE.search(flat)
     if dept:
         driver["passport_dept_code"] = f"{dept.group(1)}-{dept.group(2)}"
@@ -132,8 +136,8 @@ def parse_driver_text(text: str) -> dict:
         if parsed:
             driver["license_date"] = parsed.isoformat()
     make = _MAKE_RE.search(flat)
-    if make:
-        driver["make"] = _cut_tail(make.group(1))
+    if make and make.group(1).strip(" :.-"):
+        driver["make"] = _cut_tail(make.group(1)).strip(" :.-")
     plate_match = _PLATE_RE.search(flat) or _BARE_PLATE_RE.search(flat)
     if plate_match:
         plate, plate_warnings = normalize_plate(plate_match.group(1))
@@ -147,7 +151,8 @@ def parse_driver_text(text: str) -> dict:
         driver["sts"] = re.sub(r"\s+", " ", sts.group(1)).strip(" ,;")
     registration = _REG_RE.search(flat)
     if registration:
-        driver["registration"] = _cut_tail(registration.group(1))
+        driver["registration"] = _cut_tail(registration.group(1)).rstrip(".")
+    _fill_unlabeled(raw, result)
     if not driver.get("last_name") and not driver.get("plate"):
         result["warnings"].append(
             "В тексте не найдены ФИО водителя и госномер. Заполните поля вручную — данные не выдуманы."
@@ -163,6 +168,75 @@ def empty_driver(warnings: list | None = None) -> dict:
         "scan_without_text": scan,
         "driver": {},
     }
+
+
+def _apply_passport(flat: str, driver: dict) -> None:
+    match = _PASSPORT_ANCHOR_RE.search(flat)
+    if not match:
+        return
+    driver["passport_series"] = match.group(1)
+    driver["passport_number"] = match.group(2)
+    tail = flat[match.end():]
+    issued = re.match(
+        r"\s*,?\s*выдан(?:о|а)?\s+(.+)",
+        tail,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if not issued:
+        return
+    body = re.split(
+        r"(?:код\s+подразделения|к\s*/\s*п|в\s*/\s*у|вод\.?\s*уд|водительск|"
+        r"адрес\s+регистрации|прописка|регистрац|автомобил|собственник|(?<!\w)стс(?!\w)|госномер)",
+        issued.group(1),
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    date_match = re.search(r"(\d{1,2}[./]\d{1,2}[./]\d{2,4})", body)
+    if date_match:
+        parsed = parse_iso_date(date_match.group(1))
+        if parsed:
+            driver["passport_issued_date"] = parsed.isoformat()
+        after = re.sub(r"^\s*г\.", "", body[date_match.end():], count=1, flags=re.IGNORECASE)
+        body = body[:date_match.start()] + " " + after
+    body = re.sub(r"\s+", " ", body).strip(" ,;.")
+    if body:
+        driver["passport_issued_by"] = body
+
+
+def _fill_unlabeled(raw: str, result: dict) -> None:
+    """Messenger paste: make, plate, FIO and phone each on their own line."""
+    driver = result["driver"]
+    for line in raw.splitlines():
+        line = re.sub(r"\s+", " ", line).strip(" ,;")
+        if not line:
+            continue
+        compact = re.sub(r"\s+", "", line)
+        if not driver.get("plate") and _LINE_PLATE_RE.match(compact):
+            plate, plate_warnings = normalize_plate(compact)
+            driver["plate"] = plate
+            result["warnings"].extend(plate_warnings)
+            continue
+        if not driver.get("phone") and _LINE_PHONE_RE.match(line):
+            driver["phone"] = line
+            continue
+        if not driver.get("last_name") and _LINE_FIO_RE.match(line) and not _FIO_SKIP_RE.match(line):
+            _split_fio(line, driver)
+            continue
+        if not driver.get("make") and _looks_like_make(line):
+            driver["make"] = line.strip(" :.-")
+
+
+def _looks_like_make(line: str) -> bool:
+    if _FIO_SKIP_RE.match(line) or _LINE_PLATE_RE.match(re.sub(r"\s+", "", line)):
+        return False
+    if re.search(r"\b(?:серия|паспорт|выдан|код|подраздел|телефон|инн)\b", line, re.IGNORECASE):
+        return False
+    if _BRAND_RE.search(line):
+        return True
+    return bool(
+        re.fullmatch(r"[A-Za-z][A-Za-z0-9 .+\-/]{2,70}", line)
+        and len(line.split()) >= 2
+    )
 
 
 def _split_fio(value: str, driver: dict) -> None:
