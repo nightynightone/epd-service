@@ -90,6 +90,7 @@
     </div>
     <p class="actions"><button id="build" type="button">Собрать карточку</button></p>
     <div id="status"></div>
+    <p class="actions"><button type="button" class="secondary" data-feedback>Сообщить о проблеме</button></p>
   </fieldset>
 
   <section id="review" hidden>
@@ -107,6 +108,7 @@
         </select>
       </label>
       <button id="xml" class="secondary" type="button">Сгенерировать XML</button>
+      <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
       <div id="download-status"></div>
     </div>
   </section>
@@ -192,6 +194,7 @@ const statusBox = document.getElementById("status");
 function show(kind, text) {
   statusBox.className = kind;
   statusBox.textContent = text;
+  if (kind === "err") window.epdLastProblem = text;
 }
 
 async function readError(response) {
@@ -578,6 +581,7 @@ function filenameFrom(header, fallback) {
 
 function showDownload(kind, text, file) {
   const box = document.getElementById("download-status");
+  if (kind === "err") window.epdLastProblem = text;
   box.className = kind;
   box.dataset.auto = file ? "0" : (kind === "err" ? box.dataset.auto || "0" : "0");
   box.textContent = "";
@@ -665,5 +669,6 @@ document.getElementById("xml").addEventListener("click", async () => {
 
 loadDirectory().catch((error) => show("err", error.message || String(error)));
 </script>
+<script src="/feedback.js"></script>
 </body>
 </html>
