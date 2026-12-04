@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Заявка экспедитору</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c1c1c; }
+  header, main { max-width: 980px; margin: 0 auto; padding: 1rem; }
+  header { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 1.35rem; margin: 0.2rem 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 0.4rem; }
+  a { color: #2F5496; }
+  .card, fieldset { background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 0.9rem 1rem 1rem; margin: 0 0 0.9rem; }
+  legend { font-weight: 650; padding: 0 0.3rem; }
+  label { display: block; font-size: 0.86rem; margin: 0.55rem 0 0.2rem; }
+  input, select, textarea { width: 100%; box-sizing: border-box; padding: 0.45rem 0.5rem; border: 1px solid #c5c9d2; border-radius: 6px; font: inherit; background: #fff; }
+  textarea { min-height: 8rem; }
+  .row { display: flex; gap: 0.8rem; flex-wrap: wrap; }
+  .row > * { flex: 1 1 180px; }
+  button, a.button { background: #2F5496; color: #fff; border: 0; border-radius: 6px; padding: 0.65rem 1rem; font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
+  button.secondary, a.button.secondary { background: #fff; color: #2F5496; border: 1px solid #2F5496; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+  .warn, .miss, .ok, .err { white-space: pre-wrap; border-radius: 8px; padding: 0.7rem 0.8rem; margin: 0.5rem 0; }
+  #download-status { flex: 1 1 100%; }
+  #download-status:empty { display: none; margin: 0; padding: 0; }
+  .warn { background: #fff8e8; color: #6d4c00; }
+  .ok { background: #e6f4ea; color: #137333; }
+  .err, .miss { background: #fdecea; color: #9b1c1c; }
+  ol { margin: 0.3rem 0 0; padding-left: 1.2rem; }
+  li { margin: 0.35rem 0; }
+  small, .hint { color: #5c6570; }
+  dl { display: grid; grid-template-columns: 11rem 1fr; gap: 0.25rem 0.8rem; margin: 0.4rem 0 0; }
+  dt { color: #5c6570; }
+  dd { margin: 0; }
+  .locked { background: #f7f8fa; }
+  @media (max-width: 640px) {
+    dl { grid-template-columns: 1fr; }
+    header, main { padding: 0.75rem; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Заявка экспедитору</h1>
+    <small>Реквизиты и данные рейса → файл для Кипер-Транс и черновик поручения экспедитору.</small>
+  </div>
+  <div><a class="button secondary" href="/client/sample">Скачать образец</a></div>
+</header>
+<main>
+  <section class="card">
+    <h2>Как пользоваться</h2>
+    <ol>
+      <li>Вставьте текст заявки или загрузите файл Excel, PDF, Word (.docx) или текст. Нажмите «Распознать» и проверьте карточку: название, ИНН, КПП, адрес, телефон, адреса и окна погрузки и выгрузки, груз, вес, объём, места, упаковку, габариты и особые условия. Экспедитор — Кипер-Транс, его реквизиты берутся из справочника.</li>
+      <li>Скачайте Excel и отправьте его экспедитору Кипер-Транс по вашей обычной почте. В файле лист «Заявка» для чтения и лист «ДАННЫЕ» для программы экспедитора. Лист «ДАННЫЕ» не удаляйте.</li>
+      <li>Когда у кнопки XML нет красного списка, скачайте черновик поручения экспедитору (ПЭ, форма 5.01, КНД 1110486). В Контур.Диадок загрузите этот XML как новый документ и подпишите его своей электронной подписью. Если Контур не примет файл, красная строка рядом с кнопкой показывает, каких полей не хватает.</li>
+    </ol>
+    <p class="hint">Данные нужны только чтобы собрать файл в ответ и на сервере не хранятся. Образец заполнен вымышленными данными со словом «ПРИМЕР» — его не отправляйте.</p>
+  </section>
+
+  <section class="card">
+    <h2>Текст или файл</h2>
+    <label for="source-text">Текст с реквизитами и данными рейса</label>
+    <textarea id="source-text" placeholder="Заказчик: …&#10;Грузоотправитель: …&#10;Грузополучатель: …&#10;Адрес погрузки: …&#10;Адрес разгрузки: …&#10;Груз: …"></textarea>
+    <div class="row">
+      <div>
+        <label for="source-file">Файл .xls, .xlsx, .pdf, .docx или .txt</label>
+        <input id="source-file" type="file" accept=".xls,.xlsx,.xlsm,.pdf,.docx,.txt,.text">
+      </div>
+    </div>
+    <div class="actions">
+      <button id="recognize" type="button">Распознать</button>
+    </div>
+    <div id="status"></div>
+  </section>
+
+  <section class="card locked" id="forwarder-card">
+    <h2>Экспедитор</h2>
+    <p class="hint">Эти реквизиты подставлены из справочника. Вводить их не нужно.</p>
+    <p id="forwarder-missing" class="err" hidden>В справочнике нет экспедитора «Кипер-Транс».</p>
+    <dl id="forwarder-list"></dl>
+    <p id="forwarder-edo" class="warn" hidden>В справочнике у экспедитора нет идентификатора ЭДО. Черновик XML можно скачать: в имени файла будет служебная метка программы, в Контуре проверьте отправителя и получателя перед подписью.</p>
+  </section>
+
+  <form id="card" class="card">
+    <h2>Проверьте заявку</h2>
+    <div class="row">
+      <div>
+        <label for="order-number">Номер заявки</label>
+        <input id="order-number" autocomplete="off">
+      </div>
+      <div>
+        <label for="order-date">Дата документа</label>
+        <input id="order-date" type="date">
+      </div>
+      <div>
+        <label for="route">Маршрут</label>
+        <input id="route" autocomplete="off">
+      </div>
+    </div>
+
+    <fieldset>
+      <legend>Заказчик (плательщик)</legend>
+      <div class="row">
+        <div><label for="client-name">Наименование</label><input id="client-name" autocomplete="off"></div>
+        <div><label for="client-inn">ИНН</label><input id="client-inn" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="client-kpp">КПП</label><input id="client-kpp" inputmode="numeric" autocomplete="off"></div>
+      </div>
+      <label for="client-address">Адрес</label>
+      <input id="client-address" autocomplete="off">
+      <div class="row">
+        <div><label for="client-phone">Телефон</label><input id="client-phone" autocomplete="off"></div>
+        <div><label for="client-email">E-mail</label><input id="client-email" autocomplete="off"></div>
+        <div><label for="client-contact">Контакт</label><input id="client-contact" autocomplete="off"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Грузоотправитель</legend>
+      <button id="copy-shipper" class="secondary" type="button">Совпадает с заказчиком</button>
+      <div class="row">
+        <div><label for="shipper-name">Наименование</label><input id="shipper-name" autocomplete="off"></div>
+        <div><label for="shipper-inn">ИНН</label><input id="shipper-inn" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="shipper-kpp">КПП</label><input id="shipper-kpp" inputmode="numeric" autocomplete="off"></div>
+      </div>
+      <label for="shipper-address">Адрес</label>
+      <input id="shipper-address" autocomplete="off">
+      <div class="row">
+        <div><label for="shipper-phone">Телефон</label><input id="shipper-phone" autocomplete="off"></div>
+        <div><label for="shipper-contact">Контакт</label><input id="shipper-contact" autocomplete="off"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Грузополучатель</legend>
+      <div class="row">
+        <div><label for="consignee-name">Наименование</label><input id="consignee-name" autocomplete="off"></div>
+        <div><label for="consignee-inn">ИНН</label><input id="consignee-inn" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="consignee-kpp">КПП</label><input id="consignee-kpp" inputmode="numeric" autocomplete="off"></div>
+      </div>
+      <label for="consignee-address">Адрес</label>
+      <input id="consignee-address" autocomplete="off">
+      <div class="row">
+        <div><label for="consignee-phone">Телефон</label><input id="consignee-phone" autocomplete="off"></div>
+        <div><label for="consignee-contact">Контакт</label><input id="consignee-contact" autocomplete="off"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Погрузка</legend>
+      <label for="load-address">Адрес погрузки</label>
+      <input id="load-address" autocomplete="off">
+      <div class="row">
+        <div><label for="load-date">Дата</label><input id="load-date" type="date"></div>
+        <div><label for="load-time-from">Время с</label><input id="load-time-from" type="time"></div>
+        <div><label for="load-time-to">Время по</label><input id="load-time-to" type="time"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Выгрузка</legend>
+      <label for="unload-address">Адрес выгрузки</label>
+      <input id="unload-address" autocomplete="off">
+      <div class="row">
+        <div><label for="unload-date">Дата</label><input id="unload-date" type="date"></div>
+        <div><label for="unload-time-from">Время с</label><input id="unload-time-from" type="time"></div>
+        <div><label for="unload-time-to">Время по</label><input id="unload-time-to" type="time"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Груз</legend>
+      <label for="cargo-name">Наименование</label>
+      <input id="cargo-name" autocomplete="off">
+      <div class="row">
+        <div><label for="cargo-weight">Масса, кг</label><input id="cargo-weight" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="cargo-volume">Объём, м³</label><input id="cargo-volume" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="cargo-places">Мест</label><input id="cargo-places" inputmode="numeric" autocomplete="off"></div>
+      </div>
+      <div class="row">
+        <div><label for="cargo-packaging">Упаковка</label><input id="cargo-packaging" autocomplete="off"></div>
+        <div><label for="cargo-dimensions">Габариты</label><input id="cargo-dimensions" autocomplete="off"></div>
+      </div>
+      <label for="cargo-special">Особые условия</label>
+      <textarea id="cargo-special" style="min-height:3.2rem"></textarea>
+    </fieldset>
+
+    <div class="actions">
+      <button id="excel" type="button">Скачать заявку Excel</button>
+      <button id="xml" class="secondary" type="button">Скачать черновик ПЭ (XML)</button>
+      <div id="download-status"></div>
+    </div>
+    <p class="hint">Excel можно скачать сразу и отправить экспедитору. XML скачивается, когда обязательные поля заполнены: иначе красная строка перечисляет, чего не хватает.</p>
+  </form>
+</main>
+<script>
+const PARTY_INPUTS = ["name", "inn", "kpp", "address", "phone", "email", "contact_person"];
+const ROLES = ["client", "shipper", "consignee"];
+const SHIPMENT_FIELDS = [
+  ["doc.route", "route"],
+  ["load.address", "load-address"],
+  ["load.date_from", "load-date"],
+  ["load.time_from", "load-time-from"],
+  ["load.time_to", "load-time-to"],
+  ["unload.address", "unload-address"],
+  ["unload.date_from", "unload-date"],
+  ["unload.time_from", "unload-time-from"],
+  ["unload.time_to", "unload-time-to"],
+  ["cargo.name", "cargo-name"],
+  ["cargo.weight_gross_kg", "cargo-weight"],
+  ["cargo.volume_m3", "cargo-volume"],
+  ["cargo.places", "cargo-places"],
+  ["cargo.packaging", "cargo-packaging"],
+  ["cargo.dimensions", "cargo-dimensions"],
+  ["cargo.special_conditions", "cargo-special"]
+];
+const REQUIRED = [
+  ["doc.number", "Номер поручения / заявки", () => valueOf("order-number")],
+  ["doc.date", "Дата документа", () => valueOf("order-date")],
+  ["client.name", "Заказчик: Наименование", () => valueOf("client-name")],
+  ["client.inn", "Заказчик: ИНН", () => valueOf("client-inn")],
+  ["client.kpp", "Заказчик: КПП", () => valueOf("client-kpp"), () => kppNeeded("client")],
+  ["forwarder.name", "Экспедитор: Наименование", () => (state.forwarder.name || "")],
+  ["forwarder.inn", "Экспедитор: ИНН", () => (state.forwarder.inn || "")],
+  ["forwarder.kpp", "Экспедитор: КПП", () => (state.forwarder.kpp || ""), () => kppNeeded("forwarder")],
+  ["shipper.name", "Грузоотправитель: Наименование", () => valueOf("shipper-name")],
+  ["shipper.inn", "Грузоотправитель: ИНН", () => valueOf("shipper-inn")],
+  ["shipper.kpp", "Грузоотправитель: КПП", () => valueOf("shipper-kpp"), () => kppNeeded("shipper")],
+  ["consignee.name", "Грузополучатель: Наименование", () => valueOf("consignee-name")],
+  ["consignee.inn", "Грузополучатель: ИНН", () => valueOf("consignee-inn")],
+  ["consignee.kpp", "Грузополучатель: КПП", () => valueOf("consignee-kpp"), () => kppNeeded("consignee")],
+  ["load.address", "Адрес погрузки", () => valueOf("load-address")],
+  ["unload.address", "Адрес выгрузки", () => valueOf("unload-address")],
+  ["cargo.name", "Наименование груза", () => valueOf("cargo-name")]
+];
+
+const state = {
+  forwarder: {},
+  extra: {},
+  partyExtra: { client: {}, shipper: {}, consignee: {} }
+};
+let lastDownloadUrl = "";
+
+function valueOf(id) {
+  const node = document.getElementById(id);
+  return node ? node.value.trim() : "";
+}
+
+function digits(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function kppNeeded(role) {
+  const party = role === "forwarder" ? (state.forwarder || {}) : (state.partyExtra[role] || {});
+  const kind = String(party.type || "").toLowerCase();
+  if (kind === "ип" || kind === "фл") return false;
+  const inn = role === "forwarder" ? digits(party.inn) : digits(valueOf(role + "-inn"));
+  if (inn.length === 12) return false;
+  return true;
+}
+
+function partyFromForm(role) {
+  const party = Object.assign({}, state.partyExtra[role] || {});
+  PARTY_INPUTS.forEach((field) => {
+    const node = document.getElementById(role + "-" + (field === "contact_person" ? "contact" : field));
+    if (!node) return;
+    const value = node.value.trim();
+    if (value) party[field] = value;
+    else delete party[field];
+  });
+  return party;
+}
+
+function payload() {
+  const shipment = Object.assign({}, state.extra);
+  SHIPMENT_FIELDS.forEach(([key, id]) => {
+    const value = valueOf(id);
+    if (value) shipment[key] = value;
+    else delete shipment[key];
+  });
+  const parties = {};
+  ROLES.forEach((role) => { parties[role] = partyFromForm(role); });
+  return {
+    order_number: valueOf("order-number"),
+    order_date: valueOf("order-date"),
+    parties: parties,
+    shipment: shipment
+  };
+}
+
+function setInput(id, value) {
+  const node = document.getElementById(id);
+  if (!node) return;
+  node.value = value == null ? "" : value;
+}
+
+function fill(order) {
+  state.extra = Object.assign({}, order.shipment || {});
+  state.forwarder = (order.parties && order.parties.forwarder) || state.forwarder || {};
+  setInput("order-number", order.order_number || "");
+  setInput("order-date", order.order_date || "");
+  ROLES.forEach((role) => {
+    const party = (order.parties && order.parties[role]) || {};
+    state.partyExtra[role] = Object.assign({}, party);
+    PARTY_INPUTS.forEach((field) => {
+      const id = role + "-" + (field === "contact_person" ? "contact" : field);
+      setInput(id, party[field] || "");
+    });
+  });
+  SHIPMENT_FIELDS.forEach(([key, id]) => setInput(id, state.extra[key] == null ? "" : state.extra[key]));
+  renderForwarder();
+  renderWarnings(order.warnings || []);
+  const box = document.getElementById("download-status");
+  box.dataset.auto = "1";
+  refreshMissing();
+}
+
+function renderForwarder() {
+  const party = state.forwarder || {};
+  const list = document.getElementById("forwarder-list");
+  list.textContent = "";
+  const rows = [
+    ["Наименование", party.name],
+    ["ИНН", party.inn],
+    ["КПП", party.kpp],
+    ["ОГРН", party.ogrn],
+    ["Адрес", party.address],
+    ["Телефон", party.phone],
+    ["E-mail", party.email],
+    ["Подписант", party.signatory_fio]
+  ];
+  rows.forEach(([label, value]) => {
+    if (!value) return;
+    const term = document.createElement("dt");
+    term.textContent = label;
+    const description = document.createElement("dd");
+    description.textContent = value;
+    list.appendChild(term);
+    list.appendChild(description);
+  });
+  document.getElementById("forwarder-missing").hidden = Boolean(party.name);
+  document.getElementById("forwarder-edo").hidden = !party.name || Boolean(party.edo_id);
+}
+
+function renderWarnings(warnings) {
+  const box = document.getElementById("status");
+  const text = (warnings || []).filter(Boolean).join("\n");
+  if (!text) {
+    box.textContent = "";
+    box.className = "";
+    return;
+  }
+  box.className = "warn";
+  box.textContent = text;
+}
+
+function missingItems() {
+  return REQUIRED.filter((item) => {
+    const needed = item[3] ? item[3]() : true;
+    return needed && !String(item[2]() || "").trim();
+  });
+}
+
+function missingText() {
+  const items = missingItems();
+  if (!items.length) return "";
+  return "Для поручения экспедитору (ПЭ) не хватает: " +
+    items.map((item) => item[1] + " (" + item[0] + ")").join("; ") +
+    ". XML пока не собрать — заполните эти поля.";
+}
+
+function showDownload(kind, text, file) {
+  const box = document.getElementById("download-status");
+  box.className = kind;
+  box.textContent = "";
+  box.appendChild(document.createTextNode(text));
+  if (file && file.url) {
+    box.appendChild(document.createTextNode(" "));
+    const link = document.createElement("a");
+    link.href = file.url;
+    link.download = file.name;
+    link.textContent = "Скачать ещё раз";
+    box.appendChild(link);
+  }
+  box.scrollIntoView({ block: "nearest" });
+}
+
+function refreshMissing() {
+  const box = document.getElementById("download-status");
+  if (box.dataset.auto === "0") return;
+  const text = missingText();
+  if (!text) {
+    if (box.dataset.auto === "1") {
+      box.textContent = "";
+      box.className = "";
+      box.dataset.auto = "";
+    }
+    return;
+  }
+  showDownload("err", text);
+  box.dataset.auto = "1";
+}
+
+async function readError(response) {
+  const text = await response.text();
+  try {
+    const data = JSON.parse(text);
+    if (typeof data.detail === "string") return data.detail;
+  } catch (e) {}
+  return text || ("HTTP " + response.status);
+}
+
+function filenameFrom(header, fallback) {
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header || "");
+  if (star) {
+    try { return decodeURIComponent(star[1]); } catch (e) {}
+  }
+  const plain = /filename="([^"]+)"/i.exec(header || "");
+  return (plain && plain[1]) || fallback;
+}
+
+async function download(url, fallbackName) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload())
+  });
+  if (!response.ok) throw new Error(await readError(response));
+  const blob = await response.blob();
+  if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
+  const objectUrl = URL.createObjectURL(blob);
+  lastDownloadUrl = objectUrl;
+  const filename = filenameFrom(response.headers.get("Content-Disposition"), fallbackName);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  return { name: filename, url: objectUrl };
+}
+
+document.getElementById("recognize").addEventListener("click", async () => {
+  const button = document.getElementById("recognize");
+  button.disabled = true;
+  const status = document.getElementById("status");
+  status.className = "";
+  status.textContent = "Распознаю…";
+  try {
+    const body = new FormData();
+    const file = document.getElementById("source-file").files[0];
+    const text = document.getElementById("source-text").value;
+    if (file) body.append("file", file);
+    if (text.trim()) body.append("text", text);
+    const response = await fetch("/client/parse", { method: "POST", body });
+    if (!response.ok) throw new Error(await readError(response));
+    fill(await response.json());
+    if (!status.textContent) {
+      status.className = "ok";
+      status.textContent = "Проверьте поля. Экспедитор уже подставлен из справочника.";
+    }
+    document.getElementById("card").scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    status.className = "err";
+    status.textContent = error.message || String(error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("copy-shipper").addEventListener("click", () => {
+  PARTY_INPUTS.forEach((field) => {
+    const source = document.getElementById("client-" + (field === "contact_person" ? "contact" : field));
+    const target = document.getElementById("shipper-" + (field === "contact_person" ? "contact" : field));
+    if (source && target) target.value = source.value;
+  });
+  state.partyExtra.shipper = Object.assign({}, state.partyExtra.client || {});
+  document.getElementById("download-status").dataset.auto = "1";
+  refreshMissing();
+});
+
+document.getElementById("card").addEventListener("input", () => {
+  document.getElementById("download-status").dataset.auto = "1";
+  refreshMissing();
+});
+
+document.getElementById("excel").addEventListener("click", async () => {
+  try {
+    showDownload("", "Собираю Excel…");
+    const file = await download("/client/excel", "Заявка.xlsx");
+    const box = document.getElementById("download-status");
+    showDownload("ok", "Скачан файл " + file.name + ".", file);
+    box.dataset.auto = "0";
+  } catch (error) {
+    const box = document.getElementById("download-status");
+    showDownload("err", error.message || String(error));
+    box.dataset.auto = "0";
+  }
+});
+
+document.getElementById("xml").addEventListener("click", async () => {
+  try {
+    showDownload("", "Генерирую XML…");
+    const file = await download("/client/xml", "Черновик-ПЭ.xml");
+    const box = document.getElementById("download-status");
+    showDownload("ok", "Скачан файл " + file.name + ".", file);
+    box.dataset.auto = "0";
+  } catch (error) {
+    const box = document.getElementById("download-status");
+    showDownload("err", error.message || String(error));
+    box.dataset.auto = "0";
+  }
+});
+
+document.getElementById("card").addEventListener("submit", (event) => event.preventDefault());
+
+fetch("/client/forwarder")
+  .then((response) => response.json())
+  .then((data) => {
+    state.forwarder = data.party || {};
+    renderForwarder();
+  })
+  .catch(() => {
+    document.getElementById("forwarder-missing").hidden = false;
+  });
+</script>
+</body>
+</html>
