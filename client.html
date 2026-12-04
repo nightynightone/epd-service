@@ -191,6 +191,7 @@
     <div class="actions">
       <button id="excel" type="button">Скачать заявку Excel</button>
       <button id="xml" class="secondary" type="button">Скачать черновик ПЭ (XML)</button>
+      <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
       <div id="download-status"></div>
     </div>
     <p class="hint">Excel можно скачать сразу и отправить экспедитору. XML скачивается, когда обязательные поля заполнены: иначе красная строка перечисляет, чего не хватает.</p>
@@ -374,6 +375,7 @@ function missingText() {
 
 function showDownload(kind, text, file) {
   const box = document.getElementById("download-status");
+  if (kind === "err") window.epdLastProblem = text;
   box.className = kind;
   box.textContent = "";
   box.appendChild(document.createTextNode(text));
@@ -527,5 +529,6 @@ fetch("/client/forwarder")
     document.getElementById("forwarder-missing").hidden = false;
   });
 </script>
+<script src="/feedback.js"></script>
 </body>
 </html>
