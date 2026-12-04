@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import os
 import re
+import zipfile
 from datetime import date, datetime
+from xml.etree import ElementTree as ET
 
 from ..adapters.epd_sheet import load_sheets
 from .common import (
@@ -43,8 +45,32 @@ def parse_order_file(path: str) -> dict:
         return parsed
     if ext in {".xls", ".xlsx", ".xlsm"}:
         return parse_order_workbook(path)
+    if ext == ".docx":
+        text = docx_text(path)
+        if not text:
+            return _empty_order(["Не удалось прочитать текст из файла Word."])
+        return parse_order_text(text)
     text = open(path, encoding="utf-8", errors="replace").read()
     return parse_order_text(text)
+
+
+def docx_text(path: str) -> str:
+    """Paragraph text from a .docx. Word files are zip archives, not plain text."""
+    namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    try:
+        with zipfile.ZipFile(path) as archive:
+            xml = archive.read("word/document.xml")
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return ""
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return ""
+    paragraphs = []
+    for paragraph in root.iter(f"{namespace}p"):
+        chunks = [node.text or "" for node in paragraph.iter(f"{namespace}t")]
+        paragraphs.append("".join(chunks))
+    return "\n".join(paragraphs).strip()
 
 
 def parse_order_workbook(path: str) -> dict:

@@ -221,7 +221,7 @@ def _public_review(prepared: dict) -> dict:
 async def _store_upload(upload: UploadFile) -> str:
     name = (upload.filename or "").lower()
     suffix = os.path.splitext(name)[1]
-    if suffix not in {".xls", ".xlsx", ".xlsm", ".pdf", ".txt", ".text"}:
+    if suffix not in {".xls", ".xlsx", ".xlsm", ".pdf", ".docx", ".txt", ".text"}:
         suffix = ".bin"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(await upload.read())

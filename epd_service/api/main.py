@@ -81,6 +81,7 @@ def root():
         "docs": "/docs",
         "excel": "/excel",
         "intake": "/intake",
+        "client": "/client",
         "documents": ["pe1", "ezz", "etrn"]
     }
 
@@ -240,5 +241,7 @@ def generate_etrn_document(
 
 
 from .intake import router as intake_router
+from .client import router as client_router
 
 app.include_router(intake_router)
+app.include_router(client_router)
