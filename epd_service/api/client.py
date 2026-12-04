@@ -1,0 +1,183 @@
+"""Client-facing order page. Nothing from these requests is stored."""
+
+from __future__ import annotations
+
+import os
+import re
+import tempfile
+from typing import Any
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+
+from ..adapters.epd_sheet import _format_missing, ensure_document_ready
+from ..adapters.excel import ExcelTemplateError, excel_to_card
+from ..generators.pe1 import generate_pe1
+from ..intake.client_order import (
+    excel_filename,
+    forwarder_party,
+    public_order,
+    sample_order,
+    workbook_bytes,
+    xml_filename,
+)
+from ..intake.order_parser import parse_order_file, parse_order_text
+
+router = APIRouter()
+
+_UPLOAD_SUFFIXES = {".xls", ".xlsx", ".xlsm", ".pdf", ".docx", ".txt", ".text"}
+
+
+class ClientOrderBody(BaseModel):
+    order_number: str = ""
+    order_date: str = ""
+    parties: dict[str, Any] = Field(default_factory=dict)
+    shipment: dict[str, Any] = Field(default_factory=dict)
+    warnings: list[Any] = Field(default_factory=list)
+
+
+def _payload(body: ClientOrderBody) -> dict:
+    if hasattr(body, "model_dump"):
+        return body.model_dump()
+    return body.dict()
+
+
+def _page():
+    candidates = [
+        "/app/client.html",
+        os.path.join(os.getcwd(), "client.html"),
+        os.path.join(os.path.dirname(__file__), "..", "..", "client.html"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return FileResponse(path)
+    raise HTTPException(status_code=404, detail="client page not found")
+
+
+@router.get("/client/", include_in_schema=False)
+@router.get("/client")
+def client_page():
+    return _page()
+
+
+@router.get("/client/forwarder")
+def client_forwarder():
+    party = forwarder_party()
+    return {"party": party, "found": bool(party.get("name"))}
+
+
+@router.get("/client/sample")
+def client_sample():
+    content = workbook_bytes(sample_order(), sample=True)
+    return _file(content, "Образец-заявки.xlsx", _XLSX)
+
+
+@router.post("/client/parse")
+async def parse_client_order(
+    file: UploadFile | None = File(None),
+    text: str = Form(""),
+):
+    if file is not None and file.filename:
+        suffix = os.path.splitext(file.filename.lower())[1]
+        if suffix == ".doc":
+            raise HTTPException(
+                status_code=400,
+                detail="Файл .doc не читается. Сохраните его как .docx.",
+            )
+        if suffix not in _UPLOAD_SUFFIXES:
+            raise HTTPException(
+                status_code=400,
+                detail="Нужен файл Excel, PDF, Word (.docx) или текст.",
+            )
+        path = await _store_upload(file, suffix)
+        try:
+            parsed = parse_order_file(path)
+        finally:
+            if os.path.exists(path):
+                os.unlink(path)
+        return public_order(parsed)
+    if text.strip():
+        return public_order(parse_order_text(text))
+    raise HTTPException(status_code=400, detail="Вставьте текст заявки или выберите файл.")
+
+
+@router.post("/client/excel")
+def client_excel(body: ClientOrderBody):
+    order = public_order(_payload(body))
+    content = workbook_bytes(order)
+    return _file(content, excel_filename(order.get("order_number") or ""), _XLSX)
+
+
+@router.post("/client/xml")
+def client_xml(body: ClientOrderBody):
+    order = public_order(_payload(body))
+    missing = order["missing"]["pe1"]["fields"]
+    if missing:
+        labels = {item["key"]: item["label"] for item in missing}
+        raise HTTPException(
+            status_code=400,
+            detail=_format_missing([item["key"] for item in missing], labels),
+        )
+    path = _write_temp(workbook_bytes(order))
+    try:
+        try:
+            card = excel_to_card(path)
+            ensure_document_ready(card, "pe1")
+        except ExcelTemplateError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        xml = generate_pe1(card, **_box_ids(card))
+    finally:
+        if os.path.exists(path):
+            os.unlink(path)
+    filename = xml_filename(order.get("order_number") or "")
+    return Response(
+        content=xml.encode("utf-8"),
+        media_type="application/xml; charset=utf-8",
+        headers={"Content-Disposition": _content_disposition(filename)},
+    )
+
+
+def _box_ids(card) -> dict:
+    """Pass an ЭДО id only when the card already has one. No stand-in ids."""
+    kwargs = {}
+    expeditor = (card.forwarder.edo_id or "").strip() if card.forwarder else ""
+    client_id = (card.customer.edo_id or "").strip() if card.customer else ""
+    if expeditor:
+        kwargs["expeditor_box_id"] = expeditor
+    if client_id:
+        kwargs["client_box_id"] = client_id
+    return kwargs
+
+
+_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _file(content: bytes, filename: str, media_type: str) -> Response:
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": _content_disposition(filename)},
+    )
+
+
+async def _store_upload(upload: UploadFile, suffix: str) -> str:
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix or ".txt") as tmp:
+        tmp.write(await upload.read())
+        return tmp.name
+
+
+def _write_temp(content: bytes) -> str:
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsx") as tmp:
+        tmp.write(content)
+        return tmp.name
+
+
+def _content_disposition(filename: str) -> str:
+    cleaned = filename.replace("\r", "").replace("\n", "").replace('"', "")
+    ascii_name = cleaned.encode("ascii", "ignore").decode("ascii")
+    ascii_name = re.sub(r"[^A-Za-z0-9._-]+", "", ascii_name).strip(".-_")
+    if not re.search(r"[A-Za-z0-9]", ascii_name):
+        ascii_name = "document.bin"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(cleaned, safe='')}"
