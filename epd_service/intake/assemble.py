@@ -268,7 +268,7 @@ def _detach_mismatched_edo(role: str, incoming: dict, warnings: list[str]) -> No
     inn = digits(incoming.get("inn"))
     if embedded and inn and embedded != inn:
         warnings.append(
-            f"{_ROLE_LABELS.get(role, role)}: 2BM-id не записан, "
+            f"{_ROLE_LABELS.get(role, role)}: идентификатор ЭДО не записан, "
             f"ИНН в идентификаторе ({embedded}) не совпадает с ИНН {inn}."
         )
         incoming["edo_id"] = ""
