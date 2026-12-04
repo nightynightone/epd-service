@@ -11,13 +11,13 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 
 from epd_service.adapters.excel import excel_to_card
 from epd_service.api.main import app, shipments
 from epd_service.generators.pe1 import generate_pe1
 from epd_service.intake.assemble import prepare, render_xlsm
-from epd_service.intake.carrier_parser import choose_entity, parse_carrier_file
+from epd_service.intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
 from epd_service.intake.common import SCAN_WARNING
 from epd_service.intake.directory import load_directory
 from epd_service.intake.driver_parser import parse_driver_file, parse_driver_text
@@ -432,6 +432,312 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     assert etrn.status_code == 400
     assert "Тип владения ТС" in etrn.json()["detail"]
     assert client.post("/intake/parse/order").status_code == 400
+
+
+KIRILCHUK_TEXT = (
+    "ИП Образцов Пётр Учебнович, ИНН 000000000402 Адрес: 196070, "
+    "Образцов, Учебная ул., д. 165, кв. 102, тел. +7-000-000-00-02"
+)
+MH_EDO = "2MH-OBRAZEC-000000000000000000000000"
+SPRINTER_TEXT = """
+MERCEDES SPRINTER 213 CDI
+А000АА77
+Образцов Пётр Учебнович
+Серия 4017 номер 000001 выдан ТП #50 отдела УФМС России по Образцову и Ленинградской области в Московском районе г.Образцова
+Код подразделения 780-050
+в/у 99 21 000002
++7-000-000-00-07
+"""
+OLD_UFZ = FIXTURES / "old_ufz_1000002.xlsm"
+ORDER2_XLS = FIXTURES / "client_order_2.xls"
+DRIVER_KARDASHOV_PDF = FIXTURES / "driver_kardashov.pdf"
+PAPER_CONTRACT = FIXTURES / "dogovor_zayavka_TE_1000003.pdf"
+
+
+def test_kirilchuk_single_line_carrier_and_mh_edo():
+    parsed = parse_carrier_text(KIRILCHUK_TEXT, edo_id=MH_EDO)
+    assert parsed["selected_inn"] == "000000000402"
+    assert len(parsed["entities"]) == 1
+    entity = parsed["entities"][0]
+    assert entity["name"] == "ИП Образцов Пётр Учебнович"
+    assert entity["inn"] == "000000000402"
+    assert entity["address"] == "196070, Образцов, Учебная ул., д. 165, кв. 102"
+    assert entity["phone"] == "+7-000-000-00-02"
+    assert entity["edo_id"] == MH_EDO
+    chosen = choose_entity(parsed)
+    assert chosen["edo_id"] == MH_EDO
+    assert chosen["inn"] == "000000000402"
+
+    prepared = prepare(
+        {"parties": {"carrier": chosen}, "driver": {}, "shipment": {}},
+        load_directory(),
+    )
+    assert prepared["matches"]["carrier"]["status"] == "found"
+    assert prepared["parties"]["carrier"]["short_name"] == "ИП Образцов П.У."
+    assert prepared["parties"]["carrier"]["edo_id"] == MH_EDO
+
+
+def test_unlabeled_sprinter_driver_block():
+    parsed = parse_driver_text(SPRINTER_TEXT)
+    driver = parsed["driver"]
+    assert driver["last_name"] == "Образцов"
+    assert driver["first_name"] == "Анатолий"
+    assert driver["middle_name"] == "Анатольевич"
+    assert driver["passport_series"] == "4017"
+    assert driver["passport_number"] == "000001"
+    assert driver["passport_dept_code"] == "780-050"
+    assert "УФМС" in driver["passport_issued_by"]
+    assert driver["license_series"] == "9921"
+    assert driver["license_number"] == "000002"
+    assert driver["phone"] == "+7-000-000-00-07"
+    assert driver["make"] == "MERCEDES SPRINTER 213 CDI"
+    assert driver["plate"] == "А000АА77"
+
+
+def test_legacy_ufz_1000002_parses_order_fields():
+    parsed = parse_order_file(str(OLD_UFZ))
+    assert parsed["order_number"] == "1000002"
+    assert parsed["order_date"] == "2026-11-30"
+    assert parsed["client_rate"] == 51361
+    client = parsed["parties"]["client"]
+    assert client["inn"] == "0000000089"
+    assert client["kpp"] == "000000008"
+    assert "АКЦЕНТ" in client["name"]
+    assert parsed["parties"]["shipper"]["inn"] == "0000000089"
+    assert parsed["parties"]["consignee"]["inn"] == "0000000106"
+    shipment = parsed["shipment"]
+    assert "Петербург" in shipment["doc.route"]
+    assert "Сампсониевский" in shipment["load.address"]
+    assert "Двинская" in shipment["unload.address"]
+    assert shipment["load.date_from"] == "2026-11-30"
+    assert shipment["load.time_from"] == "09:00"
+    assert shipment["load.time_to"] == "18:00"
+    assert shipment["unload.date_from"] == "2026-11-30"
+    assert shipment["unload.time_from"] == "09:00"
+    assert shipment["unload.time_to"] == "18:00"
+    assert shipment["cargo.name"] == "календари трио 1450 шт"
+    assert shipment["cargo.weight_gross_kg"] == 450
+    assert shipment["cargo.places"] == 2
+
+
+def test_epd_sheet_v1_upload_fills_order(tmp_path):
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.title = "ДАННЫЕ"
+    rows = {
+        "meta.schema": "EPD-SHEET v1",
+        "doc.number": "1001",
+        "doc.date": "03.12.2026",
+        "doc.route": "Склад А - Склад Б",
+        "client.name": "ООО Клиент",
+        "client.inn": "0000000113",
+        "forwarder.name": 'ООО «Образец-экспедитор»',
+        "forwarder.inn": "0000000018",
+        "shipper.name": "ООО Клиент",
+        "shipper.inn": "0000000113",
+        "consignee.name": "ООО Получатель",
+        "consignee.inn": "0000000106",
+        "load.address": "Склад А",
+        "load.date_from": "04.12.2026",
+        "load.time_from": "09:00",
+        "unload.address": "Склад Б",
+        "unload.date_from": "05.12.2026",
+        "cargo.name": "коробки",
+        "rate.amount": 1500,
+    }
+    for index, (key, value) in enumerate(rows.items(), start=1):
+        sheet.cell(index, 1).value = key
+        sheet.cell(index, 3).value = value
+    path = tmp_path / "epd.xlsx"
+    workbook.save(path)
+    workbook.close()
+
+    parsed = parse_order_file(str(path))
+    assert parsed["order_number"] == "1001"
+    assert parsed["parties"]["client"]["inn"] == "0000000113"
+    assert parsed["parties"]["shipper"]["inn"] == "0000000113"
+    assert parsed["parties"]["consignee"]["inn"] == "0000000106"
+    assert parsed["shipment"]["doc.route"] == "Склад А - Склад Б"
+    assert parsed["shipment"]["load.date_from"] == "2026-12-04"
+    assert parsed["shipment"]["load.time_from"] == "09:00"
+    assert parsed["shipment"]["cargo.name"] == "коробки"
+    assert parsed["client_rate"] == 1500
+
+
+def test_driver_kardashov_pdf_parses_every_field():
+    parsed = parse_driver_file(str(DRIVER_KARDASHOV_PDF))
+    driver = parsed["driver"]
+    assert driver["last_name"] == "Образцов"
+    assert driver["first_name"] == "Дмитрий"
+    assert driver["middle_name"] == "Олегович"
+    assert driver["phone"] == "+7-000-000-00-03"
+    assert driver["birth_date"] == "1993-06-29"
+    assert driver["passport_series"] == "0713"
+    assert driver["passport_number"] == "000001"
+    assert driver["passport_issued_date"] == "2013-07-20"
+    assert driver["passport_issued_by"] == "ОУФМС России по Ставропольскому краю в Кировском районе"
+    assert "Балашиха" in driver["registration"]
+    assert "Майкла Лунна" in driver["registration"]
+    assert driver["license_series"] == "9914"
+    assert driver["license_number"] == "000002"
+    assert driver["make"] == "ГАЗ"
+    assert driver["owner_name"] == "Образцова Мария Учебна"
+    assert driver["plate"] == "А000АА03"
+    assert driver["sts"] == "99 72 953397"
+
+
+def test_second_live_files_review_xlsm_and_pe1_xml(client):
+    page = client.get("/intake")
+    assert page.status_code == 200
+    assert "Идентификатор ЭДО (2BM-..., 2MH...)" in page.text
+    assert ".xlsm или PDF" in page.text
+    assert 'id="download-status"' in page.text
+
+    order = client.post(
+        "/intake/parse/order",
+        files={"file": ("client_order_2.xls", ORDER2_XLS.read_bytes(), "application/vnd.ms-excel")},
+    )
+    assert order.status_code == 200
+    order_body = order.json()
+    assert order_body["order_number"] == "1000007"
+    assert order_body["parties"]["client"]["inn"] == "0000000113"
+    assert order_body["parties"]["shipper"]["inn"] == "0000000113"
+    assert order_body["parties"]["consignee"]["inn"] == "0000000106"
+    assert order_body["parties"]["consignee"]["kpp"] == "000000007"
+    assert order_body["shipment"]["load.time_from"] == "16:00"
+    assert order_body["shipment"]["load.time_to"] == "17:00"
+
+    carrier = client.post(
+        "/intake/parse/carrier",
+        data={"edo_id": EDO},
+        files={"file": ("card.pdf", CARRIER_PDF.read_bytes(), "application/pdf")},
+    )
+    assert carrier.status_code == 200
+    assert carrier.json()["selected_inn"] == "000000000579"
+
+    driver = client.post(
+        "/intake/parse/driver",
+        files={"file": ("driver.pdf", DRIVER_KARDASHOV_PDF.read_bytes(), "application/pdf")},
+    )
+    assert driver.status_code == 200
+    assert driver.json()["driver"]["plate"] == "А000АА03"
+    assert driver.json()["driver"]["make"] == "ГАЗ"
+    assert driver.json()["driver"]["phone"] == "+7-000-000-00-03"
+
+    body = {
+        "doc_number": order_body["order_number"],
+        "doc_date": order_body["order_date"],
+        "order_date": order_body["order_date"],
+        "client_rate": order_body["client_rate"],
+        "vat_percent": 22,
+        "carrier_rate": 12000,
+        "accompanying_documents": "ТН, ТТН",
+        "shipment": order_body["shipment"],
+        "parties": {**order_body["parties"], "carrier": choose_entity(carrier.json())},
+        "driver": driver.json()["driver"],
+        "notices": order_body["warnings"] + carrier.json()["warnings"] + driver.json()["warnings"],
+    }
+    review = client.post("/intake/review", json=body)
+    assert review.status_code == 200
+    reviewed = review.json()
+    assert reviewed["missing"]["pe1"]["fields"] == []
+    assert reviewed["parties"]["consignee"]["inn"] == "0000000106"
+    assert reviewed["driver"]["last_name"] == "Образцов"
+    assert reviewed["driver"]["plate"] == "А000АА03"
+    assert reviewed["matches"]["carrier"]["status"] == "new"
+
+    xlsm = client.post("/intake/xlsm", json=body)
+    assert xlsm.status_code == 200
+    assert "UFZ_1000007.xlsm" in xlsm.headers["content-disposition"]
+    assert zipfile.ZipFile(io.BytesIO(xlsm.content)).read("xl/vbaProject.bin")
+
+    xml = client.post("/intake/xml?document=pe1", json=body)
+    assert xml.status_code == 200, xml.text
+    assert "xml" in xml.headers["content-type"]
+    text = xml.content.decode("utf-8")
+    assert text.lstrip().startswith("<?xml")
+    assert "0000000113" in text
+    assert "0000000106" in text
+    assert "1000007" in text
+    assert "<Файл" in text
+
+
+def test_print_sheets_fill_driver_and_carrier(client):
+    paper = "\n".join(page.extract_text() or "" for page in PdfReader(str(PAPER_CONTRACT)).pages)
+    assert "000000000579" in paper
+    assert "000000000000001" in paper
+    assert "А000АА03" in paper
+    assert "0713" in paper and "000001" in paper
+
+    order = client.post(
+        "/intake/parse/order",
+        files={"file": ("client_order_2.xls", ORDER2_XLS.read_bytes(), "application/vnd.ms-excel")},
+    ).json()
+    carrier = client.post(
+        "/intake/parse/carrier",
+        data={"edo_id": EDO},
+        files={"file": ("card.pdf", CARRIER_PDF.read_bytes(), "application/pdf")},
+    ).json()
+    driver = client.post(
+        "/intake/parse/driver",
+        files={"file": ("driver.pdf", DRIVER_KARDASHOV_PDF.read_bytes(), "application/pdf")},
+    ).json()
+    body = {
+        "doc_number": order["order_number"],
+        "doc_date": order["order_date"],
+        "order_date": order["order_date"],
+        "client_rate": order["client_rate"],
+        "vat_percent": 22,
+        "carrier_rate": 8000,
+        "accompanying_documents": "ТН, ТТН",
+        "shipment": order["shipment"],
+        "parties": {**order["parties"], "carrier": choose_entity(carrier)},
+        "driver": driver["driver"],
+    }
+    xlsm = client.post("/intake/xlsm", json=body)
+    assert xlsm.status_code == 200
+    cached = load_workbook(io.BytesIO(xlsm.content), data_only=True)
+    formulas = load_workbook(io.BytesIO(xlsm.content), keep_vba=True)
+    order_sheet = cached["1. Поручение"]
+    order_formulas = formulas["1. Поручение"]
+    passport = (
+        "серия 0001 номер 000001 выдан ОУФМС России по Ставропольскому краю "
+        "в Кировском районе 20.07.2013, к/п ; в/у: 99 14 000002"
+    )
+    assert order_sheet["B34"].value == "ГАЗ гос.№: А000АА03"
+    assert order_sheet["B35"].value == "Образцов Дмитрий Учебнович"
+    assert order_sheet["B36"].value == passport
+    # B36:D37 is one merged passport cell, so row 37 has no value of its own.
+    # The phone sits on B38, next to the «Телефон:» label.
+    assert "B36:D37" in {str(item) for item in order_formulas.merged_cells.ranges}
+    assert order_sheet["B38"].value == "+7-000-000-00-03"
+    assert order_formulas["B36"].value == "=G37"
+    assert order_formulas["G38"].value == '=IF(ДАННЫЕ!$C$145="","",ДАННЫЕ!$C$145)'
+    assert "в/у:" in order_formulas["G37"].value
+
+    contract = cached["Договор-заявка ТЭ"]
+    contract_formulas = formulas["Договор-заявка ТЭ"]
+    requisites = (
+        "ИП КАРДАШОВА МАРГАРИТА АЛЕКСАНДРОВНА; ИНН: 000000000579; "
+        "ОГРНИП: 000000000000001; Адрес: 141406, Московская обл., г. Образцов, "
+        "ул. Совхозная, д. 13, кв. 240"
+    )
+    assert contract["D5"].value == requisites
+    assert "D5:D6" in {str(item) for item in contract_formulas.merged_cells.ranges}
+    assert contract_formulas["D5"].value.startswith('=IF(ДАННЫЕ!$C$130="","",UPPER(ДАННЫЕ!$C$130)')
+    assert contract["B31"].value == "ГАЗ гос.№: А000АА03"
+    assert contract["B32"].value == "Образцов Дмитрий Учебнович"
+    assert contract["B33"].value == passport
+    assert contract["B35"].value == "+7-000-000-00-03"
+    assert contract["A27"].value == 8000
+    assert cached["Договор-заявка ИПК"]["D5"].value == requisites
+    assert "000000000579" in cached["4. ТН стр.1-2"]["B50"].value
+    assert cached["3. Доверенность"]["A14"].value == "ФИО: Образцов Дмитрий Учебнович"
+    assert order_formulas["C4"].value == '=IF(ДАННЫЕ!$C$17="","",ДАННЫЕ!$C$17)'
+    assert order_formulas["D4"].value == '=IF(ДАННЫЕ!$C$18="","",ДАННЫЕ!$C$18)'
+    assert order_formulas["B4"].value == '=IF(ДАННЫЕ!$C$170="","",ДАННЫЕ!$C$170&" №/от")'
+    cached.close()
+    formulas.close()
 
 
 def _payload(order, carrier, driver) -> dict:

@@ -26,6 +26,7 @@ from .directory import (
     NUMBER_FIELDS,
     TEMPLATE_PATH,
 )
+from .sheet_formulas import print_updates
 
 _MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -160,6 +161,8 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
             "A27",
             _literal_element("A27", _style_of(contract_xml, "A27"), _coerce("rate.amount", carrier_rate)),
         ).encode("utf-8")
+
+    _write_print_caches(files, paths, layout)
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -340,6 +343,40 @@ def _literal_element(coord: str, style, value) -> str:
     text = escape(str(value))
     space = ' xml:space="preserve"' if (str(value)[:1].isspace() or str(value)[-1:].isspace() or "\n" in str(value)) else ""
     return f'<c r="{coord}"{style_attr} t="inlineStr"><is><t{space}>{text}</t></is></c>'
+
+
+def _write_print_caches(files: dict, paths: dict[str, str], layout: dict) -> None:
+    grouped: dict[str, list[tuple[str, str, object]]] = {}
+    for (sheet, coord), (formula, value) in print_updates(files, paths, layout).items():
+        grouped.setdefault(sheet, []).append((coord, formula, value))
+    for sheet, cells in grouped.items():
+        xml = files[paths[sheet]].decode("utf-8")
+        for coord, formula, value in cells:
+            xml = _replace_cell(xml, coord, _formula_element(coord, _style_of(xml, coord), formula, value))
+        files[paths[sheet]] = xml.encode("utf-8")
+
+
+def _formula_element(coord: str, style, formula: str, value) -> str:
+    style_attr = f' s="{style}"' if style not in (None, "", 0) else ""
+    formula_xml = f"<f>{escape(formula)}</f>"
+    if value in (None, ""):
+        return f'<c r="{coord}"{style_attr} t="str">{formula_xml}<v></v></c>'
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        serial = (value - date(1899, 12, 30)).days
+        return f'<c r="{coord}"{style_attr} t="n">{formula_xml}<v>{serial}</v></c>'
+    if isinstance(value, bool):
+        return f'<c r="{coord}"{style_attr} t="b">{formula_xml}<v>{1 if value else 0}</v></c>'
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, float) and value.is_integer():
+            rendered = str(int(value))
+        elif isinstance(value, float):
+            rendered = format(value, "f").rstrip("0").rstrip(".")
+        else:
+            rendered = str(value)
+        return f'<c r="{coord}"{style_attr} t="n">{formula_xml}<v>{rendered}</v></c>'
+    return f'<c r="{coord}"{style_attr} t="str">{formula_xml}<v>{escape(str(value))}</v></c>'
 
 
 def _formula_with_cache(xml: str, coord: str, value) -> str:
