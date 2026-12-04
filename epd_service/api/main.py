@@ -242,6 +242,8 @@ def generate_etrn_document(
 
 from .intake import router as intake_router
 from .client import router as client_router
+from .feedback import router as feedback_router
 
 app.include_router(intake_router)
 app.include_router(client_router)
+app.include_router(feedback_router)
