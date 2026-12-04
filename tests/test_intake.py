@@ -11,7 +11,7 @@ import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from pypdf import PdfWriter
+from pypdf import PdfReader, PdfWriter
 
 from epd_service.adapters.excel import excel_to_card
 from epd_service.api.main import app, shipments
@@ -451,6 +451,7 @@ MERCEDES SPRINTER 213 CDI
 OLD_UFZ = FIXTURES / "old_ufz_4424092.xlsm"
 ORDER2_XLS = FIXTURES / "client_order_2.xls"
 DRIVER_KARDASHOV_PDF = FIXTURES / "driver_kardashov.pdf"
+PAPER_CONTRACT = FIXTURES / "dogovor_zayavka_TE_4424098.pdf"
 
 
 def test_kirilchuk_single_line_carrier_and_mh_edo():
@@ -659,6 +660,84 @@ def test_second_live_files_review_xlsm_and_pe1_xml(client):
     assert "5029009397" in text
     assert "4635948" in text
     assert "<Файл" in text
+
+
+def test_print_sheets_fill_driver_and_carrier(client):
+    paper = "\n".join(page.extract_text() or "" for page in PdfReader(str(PAPER_CONTRACT)).pages)
+    assert "500119477193" in paper
+    assert "324508100116916" in paper
+    assert "О614ВК550" in paper
+    assert "0713" in paper and "786018" in paper
+
+    order = client.post(
+        "/intake/parse/order",
+        files={"file": ("client_order_2.xls", ORDER2_XLS.read_bytes(), "application/vnd.ms-excel")},
+    ).json()
+    carrier = client.post(
+        "/intake/parse/carrier",
+        data={"edo_id": EDO},
+        files={"file": ("card.pdf", CARRIER_PDF.read_bytes(), "application/pdf")},
+    ).json()
+    driver = client.post(
+        "/intake/parse/driver",
+        files={"file": ("driver.pdf", DRIVER_KARDASHOV_PDF.read_bytes(), "application/pdf")},
+    ).json()
+    body = {
+        "doc_number": order["order_number"],
+        "doc_date": order["order_date"],
+        "order_date": order["order_date"],
+        "client_rate": order["client_rate"],
+        "vat_percent": 22,
+        "carrier_rate": 8000,
+        "accompanying_documents": "ТН, ТТН",
+        "shipment": order["shipment"],
+        "parties": {**order["parties"], "carrier": choose_entity(carrier)},
+        "driver": driver["driver"],
+    }
+    xlsm = client.post("/intake/xlsm", json=body)
+    assert xlsm.status_code == 200
+    cached = load_workbook(io.BytesIO(xlsm.content), data_only=True)
+    formulas = load_workbook(io.BytesIO(xlsm.content), keep_vba=True)
+    order_sheet = cached["1. Поручение"]
+    order_formulas = formulas["1. Поручение"]
+    passport = (
+        "серия 0713 номер 786018 выдан ОУФМС России по Ставропольскому краю "
+        "в Кировском районе 20.07.2013, к/п ; в/у: 99 14 846755"
+    )
+    assert order_sheet["B34"].value == "ГАЗ гос.№: О614ВК550"
+    assert order_sheet["B35"].value == "Кардашов Дмитрий Олегович"
+    assert order_sheet["B36"].value == passport
+    # B36:D37 is one merged passport cell, so row 37 has no value of its own.
+    # The phone sits on B38, next to the «Телефон:» label.
+    assert "B36:D37" in {str(item) for item in order_formulas.merged_cells.ranges}
+    assert order_sheet["B38"].value == "+7 988 088 81 28"
+    assert order_formulas["B36"].value == "=G37"
+    assert order_formulas["G38"].value == '=IF(ДАННЫЕ!$C$145="","",ДАННЫЕ!$C$145)'
+    assert "в/у:" in order_formulas["G37"].value
+
+    contract = cached["Договор-заявка ТЭ"]
+    contract_formulas = formulas["Договор-заявка ТЭ"]
+    requisites = (
+        "ИП КАРДАШОВА МАРГАРИТА АЛЕКСАНДРОВНА; ИНН: 500119477193; "
+        "ОГРНИП: 324508100116916; Адрес: 141406, Московская обл., г. Химки, "
+        "ул. Совхозная, д. 13, кв. 240"
+    )
+    assert contract["D5"].value == requisites
+    assert "D5:D6" in {str(item) for item in contract_formulas.merged_cells.ranges}
+    assert contract_formulas["D5"].value.startswith('=IF(ДАННЫЕ!$C$130="","",UPPER(ДАННЫЕ!$C$130)')
+    assert contract["B31"].value == "ГАЗ гос.№: О614ВК550"
+    assert contract["B32"].value == "Кардашов Дмитрий Олегович"
+    assert contract["B33"].value == passport
+    assert contract["B35"].value == "+7 988 088 81 28"
+    assert contract["A27"].value == 8000
+    assert cached["Договор-заявка ИПК"]["D5"].value == requisites
+    assert "500119477193" in cached["4. ТН стр.1-2"]["B50"].value
+    assert cached["3. Доверенность"]["A14"].value == "ФИО: Кардашов Дмитрий Олегович"
+    assert order_formulas["C4"].value == '=IF(ДАННЫЕ!$C$17="","",ДАННЫЕ!$C$17)'
+    assert order_formulas["D4"].value == '=IF(ДАННЫЕ!$C$18="","",ДАННЫЕ!$C$18)'
+    assert order_formulas["B4"].value == '=IF(ДАННЫЕ!$C$170="","",ДАННЫЕ!$C$170&" №/от")'
+    cached.close()
+    formulas.close()
 
 
 def _payload(order, carrier, driver) -> dict:
