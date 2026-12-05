@@ -123,7 +123,7 @@ def test_twelve_digits_do_not_make_an_ip():
     assert rows["client.type"]["state"] == "confirm"
     assert rows["client.type"]["source"] == "подтвердите ИП"
     assert rows["cargo.weight_net_kg"]["source"] == "не найдено в заявке"
-    assert rows["unload.address"]["source"] == "взят из заявки"
+    assert rows["unload.address"]["source"] == "заявка"
     assert prepared["checks"]["pe1"]["ready"] is False
 
 

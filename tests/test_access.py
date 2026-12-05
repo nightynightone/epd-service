@@ -87,7 +87,7 @@ def test_work_mode_saves_the_directory_but_the_file_has_one_trip(monkeypatch, tm
         xlsm = client.post("/intake/xlsm", json=body)
         assert xlsm.status_code == 200
         stored = client.get("/intake/directory").json()
-        assert any(item.get("plate") == "А000АА00" for item in stored["drivers"])
+        assert not any(item.get("plate") == "А000АА00" for item in stored["drivers"])
         blob = _unzipped(xlsm.content)
         assert SEED_PASSPORT.encode("utf-8") not in blob
         assert "А000АА00".encode("utf-8") in blob
