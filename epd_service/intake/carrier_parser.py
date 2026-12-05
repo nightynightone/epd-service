@@ -7,6 +7,7 @@ import re
 
 from .common import (
     SCAN_WARNING,
+    classify_party,
     clean_text,
     compact_edo,
     digits,
@@ -237,9 +238,8 @@ def _parse_chunk(chunk: str) -> dict:
     if postal:
         entity["index"] = postal.group(1)
     entity["bank_name"] = soften_caps(re.sub(r"\s+", " ", entity["bank_name"]).strip())
-    is_ip = bool(re.match(r"(?:ип|индивидуальный предприниматель)\b", entity["name"], re.IGNORECASE)) or len(entity["inn"]) == 12
-    entity["type"] = "ИП" if is_ip else "ЮЛ"
-    if is_ip and not entity["signatory_fio"]:
+    entity["type"] = classify_party(entity["name"], entity["inn"])
+    if entity["type"] == "ИП" and not entity["signatory_fio"]:
         person = re.sub(r"^(?:ИП|Индивидуальный предприниматель)\s+", "", entity["name"], flags=re.IGNORECASE).strip()
         entity["signatory_fio"] = person
         entity["signatory_position"] = "Индивидуальный предприниматель"

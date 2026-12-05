@@ -64,12 +64,14 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
         "ДокГруз": "0"
     })
 
-    svgruz = SubElement(sod, "СвГруз", {
+    cargo_attrs = {
         "ПрУведСторон": "0",
         "ДатОтгрС": (card.loading_date or doc_date).strftime("%d.%m.%Y"),
         "ДатОтгрПо": (card.loading_date or doc_date).strftime("%d.%m.%Y"),
-        "ПрзПрвз": "0"
-    })
+        "ПрзПрвз": "0",
+    }
+    cargo_attrs.update(_delivery_window(card))
+    svgruz = SubElement(sod, "СвГруз", cargo_attrs)
 
     _party_to_xml(svgruz, card.consignee, "СвГП")
     _party_to_xml(svgruz, card.shipper, "СвГО")
@@ -90,11 +92,13 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
             op.set("Объем", str(item.volume))
         SubElement(op, "Марк").text = "Отсутствует"
         SubElement(op, "СвСтрПроисх", {"КодСтр": item.country_code, "НаимСтран": "Россия"})
-        weight = item.weight_gross or item.weight_net or 0
-        SubElement(op, "ВесГруз", {
-            "ВесНетто": str(item.weight_net or weight),
-            "ВесБрутто": str(item.weight_gross or weight)
-        })
+        weights = {}
+        if item.weight_net is not None:
+            weights["ВесНетто"] = _amount(item.weight_net)
+        if item.weight_gross is not None:
+            weights["ВесБрутто"] = _amount(item.weight_gross)
+        if weights:
+            SubElement(op, "ВесГруз", weights)
 
     adr_gruz = SubElement(svgruz, "АдрГруз")
     adr_priem = SubElement(adr_gruz, "АдрПриемГруз")
@@ -117,11 +121,11 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
     _party_to_xml(sod, card.customer, "СвКлнт")
     _party_to_xml(sod, card.forwarder, "СвЭксп")
 
-    if card.contract_number:
+    if card.contract_number and card.contract_date:
         dog = SubElement(sod, "ДогТрЭксп", {
             "РеквНаимДок": "Договор транспортной экспедиции",
             "РеквНомерДок": card.contract_number,
-            "РеквДатаДок": (card.contract_date or doc_date).strftime("%d.%m.%Y")
+            "РеквДатаДок": card.contract_date.strftime("%d.%m.%Y")
         })
         rek1 = SubElement(dog, "РеквИдРекСост")
         if card.customer.is_individual:
@@ -135,11 +139,63 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
             SubElement(rek2, "ИННЮЛ").text = card.forwarder.inn or ""
 
     podp = SubElement(doc, "ПодпИнфКлнт", {"СпосПодтПолном": "1"})
-    if card.customer.last_name and card.customer.first_name:
-        SubElement(podp, "ФИО", {
-            "Фамилия": card.customer.last_name,
-            "Имя": card.customer.first_name,
-            "Отчество": card.customer.middle_name or ""
-        })
+    fio = _signer_fio(card.customer)
+    if fio:
+        last_name, first_name, middle_name = fio
+        attrs = {"Фамилия": last_name, "Имя": first_name}
+        if middle_name:
+            attrs["Отчество"] = middle_name
+        SubElement(podp, "ФИО", attrs)
 
     return prettify(root)
+
+
+def _amount(value) -> str:
+    number = float(value)
+    if number.is_integer():
+        return str(int(number))
+    return f"{number:.3f}".rstrip("0").rstrip(".")
+
+
+def _signer_fio(party: Party):
+    if party is None:
+        return None
+    if party.last_name and party.first_name:
+        return party.last_name, party.first_name, party.middle_name or ""
+    parts = [part for part in (party.signer or "").split() if part]
+    if len(parts) < 2:
+        return None
+    return parts[0], parts[1], " ".join(parts[2:])
+
+
+def _delivery_window(card: ShipmentCard) -> dict:
+    """Optional delivery attributes from the order.
+
+    ``ВрДостГр`` is ``ЧЧ:ММ-ЧЧ:ММ±ЧЧ:ММ``. ``+03:00`` is the Moscow offset
+    this generator writes; the order does not carry a timezone.
+    """
+    attrs = {}
+    if card.unloading_date:
+        text = card.unloading_date.strftime("%d.%m.%Y")
+        attrs["ДатДостГрС"] = text
+        attrs["ДатДостГрПо"] = text
+    start = _clock(card.unloading_time_from)
+    end = _clock(card.unloading_time_to)
+    if start and end:
+        attrs["ВрДостГр"] = f"{start}-{end}+03:00"
+    return attrs
+
+
+def _clock(value) -> str:
+    text = (value or "").strip()
+    if not text:
+        return ""
+    parts = text.replace(".", ":").split(":")
+    if len(parts) == 1:
+        parts.append("00")
+    try:
+        hours = int(parts[0])
+        minutes = int(parts[1])
+    except ValueError:
+        return ""
+    return f"{hours:02d}:{minutes:02d}"

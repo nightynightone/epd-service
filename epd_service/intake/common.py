@@ -132,6 +132,47 @@ def normalize_name_key(name: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_IP_NAME = re.compile(r"^(?:ип|индивидуальный предприниматель)\b", re.IGNORECASE)
+_COMPANY_NAME = re.compile(r"^(?:ооо|ао|пао|зао|оао|нко|ано)\b", re.IGNORECASE)
+
+
+def explicit_party_kind(type_text: str) -> str:
+    folded = fold(type_text or "")
+    if not folded:
+        return ""
+    if folded in {"ип", "фл"} or "индивидуальн" in folded or "физическ" in folded:
+        return "ИП"
+    if folded in {"юл"} or "юридическ" in folded:
+        return "ЮЛ"
+    return ""
+
+
+def classify_party(name: str, inn: str, type_text: str = "") -> str:
+    """ИП only when the name or an explicit type says so. Twelve digits are not enough."""
+    explicit = explicit_party_kind(type_text)
+    if explicit:
+        return explicit
+    cleaned = (name or "").strip()
+    if _IP_NAME.match(cleaned):
+        return "ИП"
+    if _COMPANY_NAME.match(cleaned):
+        return "ЮЛ"
+    if len(digits(inn)) == 12:
+        return ""
+    if cleaned or digits(inn):
+        return "ЮЛ"
+    return ""
+
+
+def needs_ip_confirm(name: str, inn: str, type_text: str = "") -> bool:
+    if explicit_party_kind(type_text):
+        return False
+    cleaned = (name or "").strip()
+    if _IP_NAME.match(cleaned) or _COMPANY_NAME.match(cleaned):
+        return False
+    return len(digits(inn)) == 12
+
+
 def party_from_blob(text: str) -> dict:
     """Name, tax ids and address packed into one client-order cell."""
     raw = clean_text(text)
@@ -170,7 +211,7 @@ def party_from_blob(text: str) -> dict:
     kpp_text = combined.group(2) if combined else (kpp.group(1) if kpp else "")
     if not address:
         address = _address_after_ids(flat)
-    is_ip = bool(re.match(r"(?:ип|индивидуальный предприниматель)\b", name, re.IGNORECASE)) or len(inn_text) == 12
+    kind = classify_party(name, inn_text)
     if name and re.search(r"[A-Za-zА-Яа-яЁё]", name):
         letters = re.sub(r"[^A-Za-zА-Яа-яЁё]", "", name)
         if letters and letters == letters.upper():
@@ -188,7 +229,7 @@ def party_from_blob(text: str) -> dict:
         "address": address,
         "index": index,
         "phone": _clean_phone(phone.group(1)) if phone else "",
-        "type": "ИП" if is_ip else ("ЮЛ" if name or inn_text else ""),
+        "type": kind,
     }
 
 
