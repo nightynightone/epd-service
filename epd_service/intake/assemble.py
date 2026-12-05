@@ -11,8 +11,10 @@ from ..adapters.epd_sheet import (
     KEY_LABELS,
     KNOWN_KEYS,
     PE_REQUIRED_KEYS,
+    document_check_keys,
 )
-from .common import compact_edo, digits, edo_inn, fold, normalize_plate
+from ..xsd_check import official_status
+from .common import compact_edo, digits, edo_inn, fold, needs_ip_confirm, normalize_plate
 from .directory import (
     COUNTERPARTY_COLUMNS,
     TRIP_FIELDS,
@@ -160,11 +162,13 @@ def prepare(payload: dict, directory: dict | None = None) -> dict:
     values["sel.driver"] = driver_record.get("key") or ""
 
     projected = _project(values, resolved, driver_record)
+    checks = _checks(projected, payload, resolved, driver_record)
     return {
         "warnings": warnings,
         "matches": matches,
         "driver_match": driver_match,
-        "missing": _missing(projected),
+        "checks": checks,
+        "missing": _missing(checks),
         "values": {key: _jsonable(value) for key, value in values.items()},
         "projected": {key: _jsonable(value) for key, value in projected.items() if _jsonable(value) not in ("", None)},
         "parties": {role: _public_party(record) for role, record in resolved.items()},
@@ -278,15 +282,129 @@ def _project(values: dict, parties: dict, driver: dict) -> dict:
     return projected
 
 
-def _missing(projected: dict) -> dict:
+_CHECK_LABELS = {
+    "cargo.weight_net_kg": "Нетто",
+    "client.type": "Тип заказчика",
+    "forwarder.type": "Тип экспедитора",
+    "shipper.type": "Тип грузоотправителя",
+    "consignee.type": "Тип грузополучателя",
+    "carrier.type": "Тип перевозчика",
+    "unload.address": "Адрес выгрузки",
+    "unload.time_from": "Окно выгрузки",
+    "contract.number": "Договор ТЭО",
+    "contract.date": "Дата договора ТЭО",
+    "client.signatory_fio": "Подписант",
+}
+_DRIVER_SOURCE_FIELDS = {
+    "vehicle.make": "make",
+    "vehicle.body_type": "body_type",
+    "vehicle.plate": "plate",
+    "vehicle.ownership": "ownership",
+    "vehicle.capacity_t": "capacity_t",
+    "vehicle.volume_m3": "volume_m3",
+    "vehicle.sts": "sts",
+    "trailer.plate": "trailer_plate",
+    "trailer.type": "trailer_type",
+    "trailer.ownership": "trailer_ownership",
+}
+
+
+def _checks(projected: dict, payload: dict, parties: dict, driver: dict) -> dict:
     result = {}
-    for code, title, keys in _DOCUMENTS:
-        absent = []
-        for key in keys:
-            if not clean(projected.get(key)):
-                absent.append({"key": key, "label": KEY_LABELS.get(key, key)})
-        result[code] = {"title": title, "fields": absent}
+    for code, title, _keys in _DOCUMENTS:
+        rows = []
+        for key in document_check_keys(code):
+            value = projected.get(key)
+            filled = bool(clean(value))
+            rows.append({
+                "key": key,
+                "label": _CHECK_LABELS.get(key, KEY_LABELS.get(key, key)),
+                "state": "ok" if filled else "missing",
+                "source": _field_source(key, value, payload, parties, driver),
+            })
+        for role, record in parties.items():
+            if not needs_ip_confirm(
+                (record or {}).get("name") or "",
+                (record or {}).get("inn") or "",
+                (record or {}).get("type") or "",
+            ):
+                continue
+            key = f"{role}.type"
+            rows.append({
+                "key": key,
+                "label": _CHECK_LABELS.get(key, "Тип"),
+                "state": "confirm",
+                "source": "подтвердите ИП",
+            })
+        if code == "pe1":
+            window = _field_source("unload.time_from", projected.get("unload.time_from"), payload, parties, driver)
+            if clean(projected.get("unload.time_from")) or clean(projected.get("unload.time_to")):
+                rows.append({
+                    "key": "unload.time_from",
+                    "label": _CHECK_LABELS["unload.time_from"],
+                    "state": "ok",
+                    "source": window,
+                })
+        schema = official_status(code)
+        if schema["available"]:
+            rows.append({
+                "key": "",
+                "label": "Официальная схема",
+                "state": "schema",
+                "source": f"файл {schema['filename']} применяется при скачивании",
+            })
+        else:
+            rows.append({
+                "key": "",
+                "label": "Официальная схема",
+                "state": "schema",
+                "source": f"файл {schema['filename']} не получен, это не проверка XSD",
+            })
+        blocking = [row for row in rows if row["state"] in {"missing", "confirm"}]
+        if schema["available"]:
+            blocking.append({"state": "schema"})
+        result[code] = {"title": title, "ready": not blocking, "rows": rows}
     return result
+
+
+def _missing(checks: dict) -> dict:
+    result = {}
+    for code, block in checks.items():
+        fields = [
+            {"key": row["key"], "label": row["label"]}
+            for row in block["rows"]
+            if row["state"] in {"missing", "confirm"} and row.get("key")
+        ]
+        result[code] = {"title": block["title"], "fields": fields, "ready": block["ready"]}
+    return result
+
+
+def _field_source(key: str, value, payload: dict, parties: dict, driver: dict) -> str:
+    if not clean(value):
+        return "не найдено в заявке"
+    shipment = payload.get("shipment") or {}
+    if clean(shipment.get(key)):
+        return "взят из заявки"
+    if key == "doc.number" and clean(payload.get("doc_number")):
+        return "взят из заявки"
+    if key == "doc.date" and clean(payload.get("doc_date")):
+        return "взят из заявки"
+    role, _, field = key.partition(".")
+    if role == "driver" or key in _DRIVER_SOURCE_FIELDS:
+        incoming = payload.get("driver") or {}
+        incoming_field = _DRIVER_SOURCE_FIELDS.get(key, field)
+        if clean(incoming.get(incoming_field)):
+            return "взят из карточки водителя"
+        return "из справочника"
+    if role in _ROLES:
+        incoming = (payload.get("parties") or {}).get(role) or {}
+        if clean(incoming.get(field)):
+            if role == "carrier":
+                return "взят из карточки перевозчика"
+            return "взят из заявки"
+        if parties.get(role):
+            return "из справочника"
+    return "взят из заявки"
 
 
 def _diff_warnings(role: str, existing: dict | None, incoming: dict, force: set[str]) -> list[str]:

@@ -41,6 +41,15 @@ PE_REQUIRED_KEYS = (
     "cargo.name",
 )
 
+# Required by the published ПЭ tables (ДогТрЭксп, ВесНетто, ФИО подписанта).
+# Kept apart from PE_REQUIRED_KEYS so an older sheet still opens.
+PE_FORMAT_KEYS = (
+    "contract.number",
+    "contract.date",
+    "client.signatory_fio",
+    "cargo.weight_net_kg",
+)
+
 # Extras on top of the ПЭ list. A sheet can be uploaded for ПЭ while these
 # are still empty; ЭЗЗ and ЭТрН then return 400 naming the missing keys.
 EZZ_EXTRA_KEYS = (
@@ -71,6 +80,19 @@ DOCUMENT_REQUIRED_KEYS = {
     "ezz": EZZ_REQUIRED_KEYS,
     "etrn": ETRN_REQUIRED_KEYS,
 }
+
+
+def document_check_keys(document: str) -> tuple:
+    """Keys the readiness list treats as required for this document.
+
+    ПЭ adds the elements the published order marks as obligatory. ЭЗЗ and
+    ЭТрН stay on their existing lists: their official schemas, where we have
+    one, are applied to the XML itself rather than guessed here.
+    """
+    required = DOCUMENT_REQUIRED_KEYS.get(document, ())
+    if document == "pe1":
+        return required + PE_FORMAT_KEYS
+    return required
 
 PARTY_PREFIXES = ("client", "forwarder", "shipper", "consignee", "carrier")
 
@@ -383,12 +405,19 @@ def ensure_document_ready(card: ShipmentCard, document: str) -> None:
     version = (card.schema_version or "").casefold()
     if not version.startswith("epd-sheet"):
         return
-    required = DOCUMENT_REQUIRED_KEYS.get(document)
-    if not required:
+    required = document_check_keys(document)
+    if not required and document not in DOCUMENT_REQUIRED_KEYS:
         return
     missing = [key for key in required if not (card.source_keys.get(key) or "").strip()]
+    confirms = _unconfirmed_ip_keys(card)
+    parts = []
     if missing:
-        raise ExcelTemplateError(_format_missing(missing, card.key_labels or {}))
+        parts.append(_format_missing(missing, card.key_labels or {}))
+    if confirms:
+        rendered = ", ".join(_labeled(key, card.key_labels or {}) for key in confirms)
+        parts.append(f"Подтвердите тип, 12 цифр ИНН сами по себе не означают ИП: {rendered}")
+    if parts:
+        raise ExcelTemplateError(" ".join(parts))
 
 
 def _load_xlsx(path: str) -> list:
@@ -752,16 +781,28 @@ def _yes_no(value, key, labels, warnings):
 
 
 def _is_individual(type_text: str, name: str, inn: str) -> bool:
-    from .excel import _fold
+    from ..intake.common import classify_party
 
-    folded = _fold(type_text or "")
-    if folded in {"ип", "фл"} or "индивидуальн" in folded or "физическ" in folded:
-        return True
-    if folded in {"юл"} or "юридическ" in folded:
-        return False
-    if re.match(r"(?:ип\b|индивидуальный\s+предприниматель\b)", name or "", re.IGNORECASE):
-        return True
-    return bool(inn) and len(re.sub(r"\D", "", inn)) == 12
+    return classify_party(name, inn, type_text) == "ИП"
+
+
+def _unconfirmed_ip_keys(card: ShipmentCard) -> list[str]:
+    from ..intake.common import needs_ip_confirm
+
+    found = []
+    parties = (
+        ("client", card.customer),
+        ("forwarder", card.forwarder),
+        ("shipper", card.shipper),
+        ("consignee", card.consignee),
+        ("carrier", card.carrier),
+    )
+    for role, party in parties:
+        if party is None:
+            continue
+        if needs_ip_confirm(party.name, party.inn or "", party.party_type or ""):
+            found.append(f"{role}.type")
+    return found
 
 
 def _party(prefix: str, norm) -> Party:
@@ -860,8 +901,6 @@ def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -
     if places is None or places < 1:
         places = 1
     weight_gross = numbers.get("cargo.weight_gross_kg")
-    if weight_gross is None:
-        weight_gross = 0.0
 
     make = _text_value(norm.get("vehicle.make"))
     plate = _text_value(norm.get("vehicle.plate"))

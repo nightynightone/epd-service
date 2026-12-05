@@ -33,6 +33,9 @@ ORDER_TEXT = """
 Упаковка: паллет
 Особые условия: выгрузка по времени
 Маршрут: Санкт-Петербург — Переславль-Залесский
+Договор ТЭО: ТЕО-100 от 01.12.2026
+Подписант заказчика: Иванов Иван Иванович
+Вес нетто: 180 кг
 """
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -145,6 +148,12 @@ def test_client_xml_ok_and_missing(client):
     assert text.startswith("<?xml")
     assert 'encoding="UTF-8"' in text
     assert "ON_POREXPKLT" in text
+    assert 'ВесНетто="180"' in text
+    assert 'ВесБрутто="200"' in text
+    assert 'ВрДостГр="10:00-16:00+03:00"' in text
+    assert "ТЕО-100" in text
+    assert "Иванов" in text
+    assert xml.headers["x-xsd-validation"] == "unavailable"
     assert "1110486" in text
     assert "5.01" in text
     assert "7801698277" in text
