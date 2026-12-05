@@ -1,8 +1,8 @@
 """Client order workbook: a readable sheet plus an EPD-SHEET v1 data sheet.
 
-The forwarder is always Кипер-Транс from the directory. Tax ids and ЭДО
-identifiers are copied from that record or from what the client typed.
-This module does not invent them.
+The forwarder comes from the company profile when one is configured.
+Tax ids and ЭДО identifiers are copied from that profile, the matching
+directory row, or what the client typed. This module does not invent them.
 """
 
 from __future__ import annotations
@@ -25,12 +25,12 @@ from ..adapters.epd_sheet import (
     document_check_keys,
     TIME_KEYS,
 )
+from ..company import party_from_profile
 from .common import digits, fold, needs_ip_confirm, parse_iso_date
 from .directory import load_directory
 
 TEMPLATE_VERSION = "client-order"
 SCHEMA_VALUE = f"{SCHEMA_PREFIX} v1"
-FORWARDER_MARK = "Кипер-Транс"
 SAMPLE_BANNER = (
     "ОБРАЗЕЦ. Не отправляйте этот файл. Подставьте свои реквизиты и данные рейса. "
     "ИНН и КПП в образце — слово «ПРИМЕР», это не настоящие номера."
@@ -95,28 +95,14 @@ _WRAP = Alignment(wrap_text=True, vertical="center")
 
 
 def forwarder_party(directory: dict | None = None) -> dict:
-    """Legal requisites of Кипер-Транс from the directory. Empty when it is absent."""
-    record = _find_kiper(directory if directory is not None else load_directory())
-    if not record:
-        return {}
-    party = {}
-    for field in _DIRECTORY_FIELDS:
-        text = _text(record.get(field))
-        if text:
-            party[field] = text
-    signer = _text(record.get("signatory_fio")) or _text(record.get("signatory_short"))
-    if signer:
-        party["signatory_fio"] = signer
-    if not party.get("name"):
-        short = _text(record.get("short_name"))
-        if short:
-            party["name"] = short
-    return party
+    """Legal requisites from the company profile. Empty when it is not set."""
+    directory = directory if directory is not None else load_directory()
+    return _copy_party(party_from_profile(directory.get("counterparties") or []))
 
 
-def public_order(payload: dict | None, directory: dict | None = None) -> dict:
-    """Parsed or edited order with the directory forwarder and the ПЭ gap list."""
-    order = apply_forwarder(normalize_order(payload), directory)
+def public_order(payload: dict | None, directory: dict | None = None, *, use_profile: bool = True) -> dict:
+    """Parsed or edited order, with the company profile applied in work mode."""
+    order = apply_forwarder(normalize_order(payload), directory, use_profile=use_profile)
     missing = missing_fields(order)
     order["missing"] = {
         "pe1": {
@@ -124,12 +110,13 @@ def public_order(payload: dict | None, directory: dict | None = None) -> dict:
             "fields": missing,
         }
     }
-    order["forwarder_locked"] = True
-    if not order["parties"]["forwarder"].get("edo_id"):
+    forwarder = order["parties"]["forwarder"]
+    order["forwarder_locked"] = bool(use_profile and (forwarder.get("name") or forwarder.get("inn")))
+    if (forwarder.get("name") or forwarder.get("inn")) and not forwarder.get("edo_id"):
         note = (
-            "В справочнике у экспедитора нет идентификатора ЭДО. "
-            "Черновик XML можно скачать: в имени файла будет служебная метка программы, "
-            "в Контуре проверьте отправителя и получателя перед подписью."
+            "У экспедитора нет идентификатора ЭДО. "
+            "Черновик XML можно скачать: в имени файла вместо идентификатора будет 000. "
+            "В Контуре проверьте отправителя и получателя перед подписью."
         )
         if note not in order["warnings"]:
             order["warnings"].append(note)
@@ -173,23 +160,34 @@ def normalize_order(payload: dict | None) -> dict:
     }
 
 
-def apply_forwarder(order: dict, directory: dict | None = None) -> dict:
-    """Replace whatever the client typed as forwarder with the directory record."""
-    found = forwarder_party(directory)
-    incoming = (order.get("parties") or {}).get("forwarder") or {}
-    incoming_inn = digits(incoming.get("inn"))
-    found_inn = digits(found.get("inn"))
+def apply_forwarder(order: dict, directory: dict | None = None, *, use_profile: bool = True) -> dict:
+    """Use the company profile as the forwarder. Leave a typed forwarder when there is no profile."""
     parties = dict(order.get("parties") or {})
-    parties["forwarder"] = found
+    incoming = dict(parties.get("forwarder") or {})
     warnings = list(order.get("warnings") or [])
-    if not found.get("name"):
-        message = "В справочнике нет экспедитора «Кипер-Транс». Реквизиты экспедитора не подставлены."
-        if message not in warnings:
-            warnings.append(message)
-    elif incoming_inn and found_inn and incoming_inn != found_inn:
-        message = "Экспедитор из текста заменён на Кипер-Транс из справочника."
-        if message not in warnings:
-            warnings.append(message)
+    if not use_profile:
+        parties["forwarder"] = incoming
+    else:
+        directory = directory if directory is not None else load_directory()
+        found = forwarder_party(directory)
+        if found.get("name") or found.get("inn"):
+            incoming_inn = digits(incoming.get("inn"))
+            found_inn = digits(found.get("inn"))
+            incoming_name = fold(incoming.get("name"))
+            found_name = fold(found.get("name"))
+            replaced = bool(incoming_inn and found_inn and incoming_inn != found_inn)
+            replaced = replaced or bool(incoming_name and found_name and incoming_name != found_name)
+            if replaced:
+                message = "Экспедитор из текста заменён на экспедитора из профиля компании."
+                if message not in warnings:
+                    warnings.append(message)
+            parties["forwarder"] = found
+        else:
+            if not incoming.get("name") and not incoming.get("inn"):
+                message = "Профиль компании не задан: реквизиты экспедитора не подставлены."
+                if message not in warnings:
+                    warnings.append(message)
+            parties["forwarder"] = incoming
     updated = dict(order)
     updated["parties"] = parties
     updated["warnings"] = warnings
@@ -239,8 +237,10 @@ def sheet_values(order: dict) -> dict:
     return values
 
 
-def workbook_bytes(payload: dict | None, *, sample: bool = False) -> bytes:
-    order = apply_forwarder(normalize_order(payload))
+def workbook_bytes(payload: dict | None, *, sample: bool = False, use_profile: bool = True) -> bytes:
+    order = normalize_order(payload)
+    if not sample and use_profile:
+        order = apply_forwarder(order, use_profile=True)
     values = sheet_values(order)
     workbook = Workbook()
     human = workbook.active
@@ -278,6 +278,7 @@ def sample_order() -> dict:
             "client": party("ООО «Пример»", "000000, г. Примерск, ул. Образцовая, д. 1"),
             "shipper": party("ООО «Пример-отправитель»", "000000, г. Примерск, склад, ул. Образцовая, д. 1"),
             "consignee": party("ООО «Пример-получатель»", "000000, г. Образцов, ул. Учебная, д. 2"),
+            "forwarder": party("ООО «Пример-экспедитор»", "000000, г. Примерск, ул. Образцовая, д. 2"),
         },
         "shipment": {
             "doc.route": "Примерск — Образцов (образец)",
@@ -317,17 +318,22 @@ def xml_filename(number: str) -> str:
     return "Черновик-ПЭ.xml"
 
 
-def _find_kiper(directory: dict) -> dict:
-    target = fold(FORWARDER_MARK)
-    fallback = None
-    for item in directory.get("counterparties") or []:
-        short = fold(item.get("short_name") or "")
-        name = fold(item.get("name") or "")
-        if short == target:
-            return item
-        if target in short or target in name:
-            fallback = fallback or item
-    return fallback or {}
+def _copy_party(record: dict) -> dict:
+    if not record:
+        return {}
+    party = {}
+    for field in _DIRECTORY_FIELDS:
+        text = _text(record.get(field))
+        if text:
+            party[field] = text
+    signer = _text(record.get("signatory_fio")) or _text(record.get("signatory_short"))
+    if signer:
+        party["signatory_fio"] = signer
+    if not party.get("name"):
+        short = _text(record.get("short_name"))
+        if short:
+            party["name"] = short
+    return party
 
 
 def _kpp_required(order: dict, role: str) -> bool:
@@ -395,12 +401,13 @@ def _write_human(sheet, order: dict, values: dict, *, sample: bool) -> None:
         row = 3
     else:
         sheet.cell(1, 1, "Заявка экспедитору").font = _TITLE_FONT
-        name = ((order.get("parties") or {}).get("forwarder") or {}).get("name") or FORWARDER_MARK
+        name = ((order.get("parties") or {}).get("forwarder") or {}).get("name") or ""
+        who = f"экспедитору {name}" if name else "экспедитору"
         sheet.merge_cells("A2:B2")
         note = sheet.cell(
             2,
             1,
-            f"Отправьте этот файл экспедитору {name}. "
+            f"Отправьте этот файл {who}. "
             "Лист «Заявка» для чтения, лист «ДАННЫЕ» нужен программе экспедитора — не удаляйте его.",
         )
         note.alignment = _WRAP

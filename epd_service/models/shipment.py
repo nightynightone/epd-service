@@ -49,7 +49,7 @@ class CargoItem(BaseModel):
 class ShipmentCard(BaseModel):
     """Карточка перевозки — единый источник данных для всех документов."""
     number: str = Field(..., description="Номер поручения / заявки")
-    date: date_type = Field(default_factory=date_type.today)
+    date: Optional[date_type] = None
     customer: Party
     forwarder: Party
     shipper: Party
@@ -62,7 +62,7 @@ class ShipmentCard(BaseModel):
     contract_number: Optional[str] = None
     contract_date: Optional[date_type] = None
     vehicle_type: str = "1"
-    # Filled by the Кипер-Транс contract and by EPD-SHEET v1. Absent on the old flat template.
+    # Filled by the old contract sheet and by EPD-SHEET v1. Absent on the old flat template.
     carrier: Optional[Party] = None
     route: Optional[str] = None
     vehicle_count: Optional[int] = None
