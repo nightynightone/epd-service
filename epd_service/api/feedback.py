@@ -11,8 +11,6 @@ from ..feedback import FeedbackError, submit_feedback
 
 router = APIRouter()
 
-_TRUE = {"1", "true", "yes", "on", "да"}
-
 
 def _script():
     candidates = [
@@ -39,24 +37,18 @@ def feedback_script():
 async def post_feedback(
     page: str = Form(""),
     text: str = Form(""),
+    fields: str = Form(""),
     attach: str = Form(""),
     review: str = Form(""),
     error: str = Form(""),
     files: list[UploadFile] | None = File(default=None),
 ):
-    uploads: list[tuple[str, bytes]] = []
+    # Older pages posted a card and files. Read and drop them so they never reach GitHub.
     for upload in files or []:
-        if upload is None or not upload.filename:
-            continue
-        uploads.append((upload.filename, await upload.read()))
+        if upload is not None:
+            await upload.read()
+    del attach, review, error
     try:
-        return submit_feedback(
-            page=page,
-            text=text,
-            attach=(attach or "").strip().casefold() in _TRUE,
-            review=review,
-            error=error,
-            uploads=uploads,
-        )
+        return submit_feedback(page=page, text=text, fields=fields)
     except FeedbackError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc

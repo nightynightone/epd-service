@@ -114,9 +114,9 @@ def forwarder_party(directory: dict | None = None) -> dict:
     return party
 
 
-def public_order(payload: dict | None) -> dict:
+def public_order(payload: dict | None, directory: dict | None = None) -> dict:
     """Parsed or edited order with the directory forwarder and the ПЭ gap list."""
-    order = apply_forwarder(normalize_order(payload))
+    order = apply_forwarder(normalize_order(payload), directory)
     missing = missing_fields(order)
     order["missing"] = {
         "pe1": {
@@ -173,9 +173,9 @@ def normalize_order(payload: dict | None) -> dict:
     }
 
 
-def apply_forwarder(order: dict) -> dict:
+def apply_forwarder(order: dict, directory: dict | None = None) -> dict:
     """Replace whatever the client typed as forwarder with the directory record."""
-    found = forwarder_party()
+    found = forwarder_party(directory)
     incoming = (order.get("parties") or {}).get("forwarder") or {}
     incoming_inn = digits(incoming.get("inn"))
     found_inn = digits(found.get("inn"))

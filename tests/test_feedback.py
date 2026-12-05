@@ -84,8 +84,9 @@ def test_success_includes_context_and_masks_secrets(client, monkeypatch):
     response = client.post("/feedback", data={
         "page": "/client",
         "text": f"Не скачался XML. Ожидал файл. token={secret}",
+        "fields": "cargo.name, client.inn=7801698277",
         "attach": "true",
-        "error": "Не заполнены обязательные поля: cargo.name (Наименование груза)",
+        "error": "Не заполнены обязательные поля: cargo.weight_net_kg",
         "review": json.dumps({"parties": {"client": {"inn": "7801698277"}}}, ensure_ascii=False),
     }, files={"files": ("order.txt", "Заказчик: пример".encode("utf-8"), "text/plain")})
     assert response.status_code == 200
@@ -101,11 +102,11 @@ def test_success_includes_context_and_masks_secrets(client, monkeypatch):
     assert issue_calls[0]["auth"] == f"Bearer {TOKEN}"
     text = issue["body"]
     assert "/client" in text
-    assert "Europe/Stockholm" in text
     assert "abc1234" in text
     assert "cargo.name" in text
-    assert "7801698277" in text
-    assert "Заказчик: пример" in text
+    assert "7801698277" not in text
+    assert "Заказчик: пример" not in text
+    assert "cargo.weight_net_kg" not in text
     assert secret not in text
     assert TOKEN not in text
     assert "[скрыто]" in text
@@ -121,6 +122,7 @@ def test_without_attachment_omits_card_and_files(client, monkeypatch):
         data={
             "page": "/intake",
             "text": "Кнопка XML молчит",
+            "fields": "unload.address",
             "attach": "false",
             "review": json.dumps({"inn": "7801698277"}),
             "error": "HTTP 400",
@@ -131,10 +133,10 @@ def test_without_attachment_omits_card_and_files(client, monkeypatch):
     issue = [item for item in calls if item["url"].endswith("/issues")][0]["body"]
     assert issue["labels"] == ["feedback", "intake"]
     assert "Кнопка XML молчит" in issue["body"]
-    assert "HTTP 400" in issue["body"]
+    assert "unload.address" in issue["body"]
+    assert "HTTP 400" not in issue["body"]
     assert "7801698277" not in issue["body"]
     assert "secret-file-body" not in issue["body"]
-    assert "не приложил" in issue["body"]
 
 
 def test_missing_token_is_503(client, monkeypatch):
@@ -167,7 +169,7 @@ def test_pages_have_the_button(client):
     script = client.get("/feedback.js")
     assert script.status_code == 200
     assert script.headers["cache-control"] == "no-store"
-    assert "приложить загруженные файлы и распознанные данные" in script.text
+    assert "приложить загруженные файлы и распознанные данные" not in script.text
     assert "Спасибо, задача #" in script.text
     assert ".feedback-backdrop.open" in script.text
 

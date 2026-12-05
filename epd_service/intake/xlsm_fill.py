@@ -163,6 +163,7 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
         ).encode("utf-8")
 
     _write_print_caches(files, paths, layout)
+    _scrub_texts(files, spec.get("drop_texts") or [])
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -408,17 +409,65 @@ def _formula_with_cache(xml: str, coord: str, value) -> str:
     return f'<c r="{coord}"{style_attr} t="str">{formula_xml}<v>{escape(str(value))}</v></c>'
 
 
+def _scrub_texts(files: dict, texts) -> None:
+    """Drop leftover directory strings so another person's record cannot ride along in the file."""
+    needles = sorted({_xml_text(text) for text in texts if _xml_text(text)}, key=len, reverse=True)
+    if not needles:
+        return
+    for name, data in list(files.items()):
+        if not name.endswith(".xml"):
+            continue
+        try:
+            xml = data.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        updated = xml
+        for needle in needles:
+            updated = updated.replace(f">{needle}</t>", "></t>")
+            updated = updated.replace(f">{needle}</v>", "></v>")
+        if updated != xml:
+            files[name] = updated.encode("utf-8")
+
+
+def _xml_text(value) -> str:
+    text = "" if value is None else str(value).strip()
+    if len(text) < 4:
+        return ""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _write_directory(xml: str, records: list[dict], columns) -> str:
     for index, record in enumerate(records, start=2):
         for letter, field in columns:
             coord = f"{letter}{index}"
             xml = _replace_cell(xml, coord, _literal_element(coord, _style_of(xml, coord), _directory_value(field, record.get(field))))
-    # Clear the next key cell so a shorter directory does not keep a stale tail.
+    return _clear_directory_tail(xml, columns, len(records) + 2)
+
+
+def _clear_directory_tail(xml: str, columns, start_row: int) -> str:
+    """Blank every leftover directory row so another driver's record cannot leave with this trip."""
     key_letter = columns[0][0]
-    tail = f"{key_letter}{len(records) + 2}"
-    if _cell_xml(xml, tail) is not None:
-        xml = _replace_cell(xml, tail, _literal_element(tail, _style_of(xml, tail), ""))
+    row = start_row
+    for _ in range(80):
+        key_coord = f"{key_letter}{row}"
+        key_xml = _cell_xml(xml, key_coord)
+        if key_xml is None:
+            break
+        had_value = _cell_has_value(key_xml)
+        for letter, _field in columns:
+            coord = f"{letter}{row}"
+            if _cell_xml(xml, coord) is None:
+                continue
+            xml = _replace_cell(xml, coord, _literal_element(coord, _style_of(xml, coord), ""))
+        row += 1
+        if not had_value:
+            break
     return xml
+
+
+def _cell_has_value(element: str) -> bool:
+    match = re.search(r"<v>(.*?)</v>", element, re.DOTALL)
+    return bool(match and match.group(1).strip())
 
 
 def _directory_value(field: str, value):

@@ -1,9 +1,8 @@
-"""Turn a page report into a GitHub issue. Files are not committed or stored.
+"""Turn a page report into a GitHub issue.
 
-GitHub issues cannot take binary attachments through the API, and the token
-only needs Issues access. When the user opts in, the issue body gets the
-review JSON and a text extract of each upload. The bytes are dropped after
-that extract.
+The issue gets the user's description, field codes, the page, and the app
+version. Cards, file extracts, and error text are not accepted: a public
+issue must not carry a trip or a document.
 """
 
 from __future__ import annotations
@@ -12,23 +11,13 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import urllib.error
 import urllib.request
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
-from .intake.order_parser import docx_text
 
 DEFAULT_REPO = "nightynightone/epd-service"
 API_ROOT = "https://api.github.com"
 MAX_TEXT = 5000
-MAX_REVIEW = 20000
-MAX_EXTRACT = 6000
-MAX_FILE_BYTES = 1_500_000
-MAX_FILES = 6
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-_STOCKHOLM = ZoneInfo("Europe/Stockholm")
 
 _LABELS = {
     "feedback": ("D93F0B", "Сообщение с кнопки «Сообщить о проблеме»"),
@@ -84,15 +73,7 @@ def configured() -> bool:
     return bool(os.environ.get("GITHUB_TOKEN", "").strip())
 
 
-def submit_feedback(
-    *,
-    page: str,
-    text: str,
-    attach: bool,
-    review: str,
-    error: str,
-    uploads: list[tuple[str, bytes]],
-) -> dict:
+def submit_feedback(*, page: str, text: str, fields: str = "") -> dict:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if not token:
         raise FeedbackError(
@@ -109,14 +90,7 @@ def submit_feedback(
         message = message[:MAX_TEXT].rstrip() + "\n…(текст обрезан)"
     label = normalized.strip("/")
     title = _title(message, normalized)
-    body = _body(
-        message=message,
-        page=normalized,
-        error=mask_secrets(error or ""),
-        attach=attach,
-        review=review or "",
-        uploads=uploads if attach else [],
-    )
+    body = _body(message=message, page=normalized, fields=field_codes(fields))
     _ensure_labels(repo, token, ("feedback", label))
     created = _create_issue(repo, token, title, body, ["feedback", label])
     number = created.get("number")
@@ -156,195 +130,39 @@ def _title(message: str, page: str) -> str:
     return summary + suffix
 
 
-def _body(
-    *,
-    message: str,
-    page: str,
-    error: str,
-    attach: bool,
-    review: str,
-    uploads: list[tuple[str, bytes]],
-) -> str:
-    now = datetime.now(_STOCKHOLM)
-    stamp = now.strftime("%Y-%m-%d %H:%M")
+_FIELD_RE = re.compile(r"^[a-z][a-z0-9_.]{0,80}$")
+
+
+def field_codes(raw: str) -> list[str]:
+    found: list[str] = []
+    for part in re.split(r"[\s,;]+", raw or ""):
+        code = part.strip()
+        if not _FIELD_RE.fullmatch(code) or code in found:
+            continue
+        found.append(code)
+        if len(found) == 40:
+            break
+    return found
+
+
+def _body(*, message: str, page: str, fields: list[str]) -> str:
     version = _version()
     commit = _commit()
+    version_line = version if not commit else f"{version} ({commit})"
+    listed = "\n".join(f"- `{code}`" for code in fields) or "- коды полей не указаны"
     parts = [
         "## Сообщение",
         message,
         "",
+        "## Поля",
+        listed,
+        "",
         "## Где",
         f"- Страница: `{page}`",
-        f"- Время: {stamp} (Europe/Stockholm, {now.tzname() or 'CET'})",
-        f"- Версия: {version}",
-        f"- Коммит: {commit or 'не определён'}",
-        "",
-        "## Последняя ошибка",
-        error.strip() or "Нет текста ошибки или списка недостающих полей.",
+        f"- Версия: {version_line}",
     ]
-    if not attach:
-        parts.extend([
-            "",
-            "## Карточка и файлы",
-            "Пользователь не приложил загруженные файлы и распознанные данные.",
-        ])
-        return "\n".join(parts)[:60000]
+    return "\n".join(parts)
 
-    parts.extend(["", "## Карточка", _review_block(review)])
-    parts.extend(["", "## Файлы", _files_block(uploads)])
-    parts.extend([
-        "",
-        "---",
-        "Файлы в репозиторий не коммитятся. GitHub Issues API не принимает "
-        "бинарные вложения, поэтому выше только текстовые выдержки.",
-    ])
-    return "\n".join(parts)[:60000]
-
-
-def _review_block(review: str) -> str:
-    raw = (review or "").strip()
-    if not raw:
-        return "Карточка не передана."
-    try:
-        parsed = json.loads(raw)
-        rendered = json.dumps(parsed, ensure_ascii=False, indent=2)
-    except json.JSONDecodeError:
-        rendered = raw
-    rendered = mask_secrets(rendered)
-    if len(rendered) > MAX_REVIEW:
-        rendered = rendered[:MAX_REVIEW].rstrip() + "\n…(карточка обрезана)"
-    return "```json\n" + rendered.replace("```", "'''") + "\n```"
-
-
-def _files_block(uploads: list[tuple[str, bytes]]) -> str:
-    if not uploads:
-        return "Файлы не выбраны."
-    chunks = []
-    extra = uploads[MAX_FILES:]
-    for name, data in uploads[:MAX_FILES]:
-        chunks.append(_one_file(name, data))
-    if extra:
-        chunks.append(f"Ещё файлов не включено: {len(extra)}.")
-    return "\n\n".join(chunks)
-
-
-def _one_file(name: str, data: bytes) -> str:
-    safe = mask_secrets(os.path.basename(name or "file")) or "file"
-    size = len(data or b"")
-    if size > MAX_FILE_BYTES:
-        return (
-            f"### {safe}\n"
-            f"{size} байт. Файл больше лимита выдержки и в задачу не вставлен. "
-            "На сервере он не сохраняется."
-        )
-    extract = mask_secrets(_extract(safe, data or b""))
-    if len(extract) > MAX_EXTRACT:
-        extract = extract[:MAX_EXTRACT].rstrip() + "\n…(выдержка обрезана)"
-    if not extract.strip():
-        extract = (
-            "Текст из файла не извлечён. Бинарное вложение в задачу не кладётся "
-            "и на сервере не сохраняется."
-        )
-    extract = extract.replace("```", "'''")
-    return f"### {safe}\n{size} байт\n\n```\n{extract}\n```"
-
-
-def _extract(name: str, data: bytes) -> str:
-    ext = os.path.splitext(name.lower())[1]
-    if ext in {".txt", ".text", ".csv", ".json", ".xml", ".md", ".html"} or not ext:
-        if b"\x00" in data[:4000]:
-            return ""
-        return data.decode("utf-8", errors="replace")
-    if ext == ".docx":
-        return _via_temp(data, ".docx", docx_text)
-    if ext == ".pdf":
-        return _pdf(data)
-    if ext in {".xlsx", ".xlsm"}:
-        return _xlsx(data)
-    if ext == ".xls":
-        return _xls(data)
-    if b"\x00" not in data[:4000]:
-        sample = data.decode("utf-8", errors="replace")
-        if sample.strip():
-            return sample
-    return ""
-
-
-def _via_temp(data: bytes, suffix: str, reader) -> str:
-    path = ""
-    try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(data)
-            path = tmp.name
-        return reader(path) or ""
-    except Exception:
-        return ""
-    finally:
-        if path and os.path.exists(path):
-            os.unlink(path)
-
-
-def _pdf(data: bytes) -> str:
-    from .intake.common import pdf_text
-
-    def read(path: str) -> str:
-        text, _warnings = pdf_text(path)
-        return text or ""
-
-    return _via_temp(data, ".pdf", read)
-
-
-def _xlsx(data: bytes) -> str:
-    import io
-
-    from openpyxl import load_workbook
-
-    try:
-        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    except Exception:
-        return ""
-    try:
-        return _sheet_lines(
-            (sheet.title, sheet.iter_rows(values_only=True, max_row=80))
-            for sheet in workbook.worksheets
-        )
-    finally:
-        workbook.close()
-
-
-def _xls(data: bytes) -> str:
-    try:
-        import xlrd
-    except ImportError:
-        return ""
-    try:
-        book = xlrd.open_workbook(file_contents=data)
-    except Exception:
-        return ""
-    sheets = []
-    for sheet in book.sheets():
-        rows = []
-        for index in range(min(sheet.nrows, 80)):
-            rows.append(tuple(sheet.row_values(index)))
-        sheets.append((sheet.name, rows))
-    return _sheet_lines(sheets)
-
-
-def _sheet_lines(sheets) -> str:
-    lines = []
-    for title, rows in sheets:
-        lines.append(f"# {title}")
-        for row in rows:
-            cells = []
-            for value in row:
-                if value in (None, ""):
-                    continue
-                cells.append(str(value).strip())
-            if cells:
-                lines.append(" | ".join(cells))
-            if len(lines) > 200:
-                return "\n".join(lines)
-    return "\n".join(lines).strip()
 
 
 def _version() -> str:
