@@ -176,13 +176,74 @@ def prepare(payload: dict, directory: dict | None = None) -> dict:
 
 def render_xlsm(payload: dict, directory: dict | None = None) -> tuple[dict, bytes]:
     prepared = prepare(payload, directory)
+    parties, drivers = trip_records(prepared)
     blob = fill_template({
         "values": prepared["values"],
-        "parties": prepared["directory"]["counterparties"],
-        "drivers": prepared["directory"]["drivers"],
+        "parties": parties,
+        "drivers": drivers,
         "carrier_rate": prepared.get("carrier_rate"),
+        "drop_texts": texts_outside_trip(prepared, parties, drivers),
     })
     return prepared, blob
+
+
+def texts_outside_trip(prepared: dict, parties: list[dict], drivers: list[dict]) -> list[str]:
+    keep = _record_texts(parties) | _record_texts(drivers) | _record_texts([prepared.get("values") or {}])
+    foreign = []
+    seen = set()
+    pools = []
+    directory = prepared.get("directory") or {}
+    pools.append(directory.get("counterparties") or [])
+    pools.append(directory.get("drivers") or [])
+    try:
+        from .directory import read_directory_workbook
+
+        baked = read_directory_workbook()
+        pools.append(baked.get("counterparties") or [])
+        pools.append(baked.get("drivers") or [])
+    except Exception:
+        pass
+    for pool in pools:
+        for record in pool:
+            if not isinstance(record, dict):
+                continue
+            for value in record.values():
+                text = clean(value)
+                if not text or text in keep or text in seen or len(text) < 4:
+                    continue
+                seen.add(text)
+                foreign.append(text)
+    return foreign
+
+
+def _record_texts(records: list[dict]) -> set[str]:
+    found = set()
+    for record in records:
+        for value in (record or {}).values():
+            text = clean(value)
+            if text:
+                found.add(text)
+    return found
+
+
+def trip_records(prepared: dict) -> tuple[list[dict], list[dict]]:
+    """Parties and the driver of this trip. The rest of the directory stays out of the file."""
+    parties = []
+    seen = set()
+    for role in _ROLES:
+        record = dict((prepared.get("parties") or {}).get(role) or {})
+        if not clean(record.get("name")) and not clean(record.get("inn")) and not clean(record.get("short_name")):
+            continue
+        identity = clean(record.get("short_name")) or clean(record.get("inn")) or role
+        if identity in seen:
+            continue
+        seen.add(identity)
+        parties.append(record)
+    driver = dict(prepared.get("driver") or {})
+    drivers = []
+    if clean(driver.get("last_name")) or clean(driver.get("plate")) or clean(driver.get("key")):
+        drivers.append(driver)
+    return parties, drivers
 
 
 def _project(values: dict, parties: dict, driver: dict) -> dict:

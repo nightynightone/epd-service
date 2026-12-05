@@ -553,9 +553,11 @@ def test_legacy_poruchenie_xls_is_still_read(tmp_path):
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
     shipments.clear()
     with TestClient(app) as test_client:
+        from tests.session_login import login_work
+        login_work(test_client, monkeypatch)
         yield test_client
     shipments.clear()
 

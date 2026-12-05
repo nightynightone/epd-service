@@ -1,8 +1,5 @@
 (function () {
   const page = location.pathname.indexOf("/client") === 0 ? "/client" : "/intake";
-  const fileIds = page === "/client"
-    ? ["source-file"]
-    : ["order-file", "carrier-file", "driver-file"];
 
   const style = document.createElement("style");
   style.textContent = [
@@ -12,8 +9,6 @@
     ".feedback-dialog h2{font-size:1.1rem;margin:0 0 .4rem}",
     ".feedback-dialog .hint{color:#5c6570;font-size:.9rem;margin:.2rem 0 .6rem}",
     ".feedback-dialog textarea{min-height:7rem}",
-    ".feedback-check{display:flex;gap:.5rem;align-items:flex-start;margin:.7rem 0;font-size:.92rem}",
-    ".feedback-check input{width:auto;margin-top:.2rem}",
     ".feedback-dialog .actions{margin-top:.8rem}"
   ].join("");
   document.head.appendChild(style);
@@ -26,7 +21,6 @@
     '<p class="hint">Опишите, что пошло не так и что вы ожидали. Задача создаётся в GitHub.</p>',
     '<label for="feedback-text">Что пошло не так и что вы ожидали</label>',
     '<textarea id="feedback-text" maxlength="5000"></textarea>',
-    '<label class="feedback-check"><input id="feedback-attach" type="checkbox">приложить загруженные файлы и распознанные данные</label>',
     '<div class="actions">',
     '<button id="feedback-send" type="button">Отправить</button>',
     '<button id="feedback-close" class="secondary" type="button">Закрыть</button>',
@@ -38,7 +32,6 @@
 
   const dialog = backdrop.querySelector(".feedback-dialog");
   const textBox = backdrop.querySelector("#feedback-text");
-  const attachBox = backdrop.querySelector("#feedback-attach");
   const result = backdrop.querySelector("#feedback-result");
 
   function openDialog() {
@@ -64,28 +57,21 @@
     if (event.key === "Escape" && backdrop.classList.contains("open")) closeDialog();
   });
 
-  function problemText() {
-    const chunks = [];
-    const download = document.getElementById("download-status");
-    const status = document.getElementById("status");
-    const missing = document.getElementById("missing");
-    if (download && download.classList.contains("err")) chunks.push(download.textContent.trim());
-    if (status && status.classList.contains("err")) chunks.push(status.textContent.trim());
-    if (missing && missing.textContent.trim()) chunks.push(missing.textContent.trim());
-    const remembered = (window.epdLastProblem || "").trim();
-    const success = download && download.classList.contains("ok");
-    if (!success && remembered && chunks.indexOf(remembered) === -1) chunks.push(remembered);
-    return chunks.filter(Boolean).join("\n\n");
-  }
-
-  function reviewSnapshot() {
-    try {
-      if (page === "/client" && typeof payload === "function") return payload();
-      if (typeof payloadFromForm === "function") return payloadFromForm();
-    } catch (error) {
-      return { snapshot_error: String(error && error.message || error) };
+  function fieldCodes() {
+    const found = [];
+    function add(code) {
+      if (/^[a-z][a-z0-9_.]{0,80}$/.test(code) && found.indexOf(code) === -1) found.push(code);
     }
-    return null;
+    document.querySelectorAll("[data-field-key]").forEach((node) => add(node.getAttribute("data-field-key") || ""));
+    const missing = document.getElementById("missing");
+    const source = missing ? missing.textContent : "";
+    const pattern = /\(([a-z][a-z0-9_.]{0,80})\)/g;
+    let match = pattern.exec(source);
+    while (match) {
+      add(match[1]);
+      match = pattern.exec(source);
+    }
+    return found.join(",");
   }
 
   async function readError(response) {
@@ -111,18 +97,7 @@
     const body = new FormData();
     body.append("page", page);
     body.append("text", text);
-    body.append("error", problemText());
-    const attach = attachBox.checked;
-    body.append("attach", attach ? "true" : "false");
-    if (attach) {
-      const snapshot = reviewSnapshot();
-      if (snapshot) body.append("review", JSON.stringify(snapshot));
-      fileIds.forEach((id) => {
-        const input = document.getElementById(id);
-        const file = input && input.files && input.files[0];
-        if (file) body.append("files", file, file.name);
-      });
-    }
+    body.append("fields", fieldCodes());
     try {
       const response = await fetch("/feedback", { method: "POST", body });
       if (!response.ok) throw new Error(await readError(response));
@@ -139,7 +114,6 @@
         result.appendChild(link);
       }
       textBox.value = "";
-      attachBox.checked = false;
     } catch (error) {
       result.className = "err";
       result.textContent = error.message || String(error);

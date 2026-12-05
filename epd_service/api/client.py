@@ -8,11 +8,12 @@ import tempfile
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from ..adapters.epd_sheet import _format_missing, ensure_document_ready
+from ..auth import is_work
 from ..adapters.excel import ExcelTemplateError, excel_to_card
 from ..generators.pe1 import generate_pe1
 from ..intake.client_order import (
@@ -36,6 +37,16 @@ class ClientOrderBody(BaseModel):
     parties: dict[str, Any] = Field(default_factory=dict)
     shipment: dict[str, Any] = Field(default_factory=dict)
     warnings: list[Any] = Field(default_factory=list)
+
+
+def _demo_forwarder() -> dict:
+    return {"name": "ООО «Кипер-Транс»", "short_name": "Кипер-Транс", "type": "ЮЛ"}
+
+
+def _forwarder_directory(request: Request):
+    if is_work(request):
+        return None
+    return {"counterparties": [_demo_forwarder()]}
 
 
 def _payload(body: ClientOrderBody) -> dict:
@@ -63,9 +74,12 @@ def client_page():
 
 
 @router.get("/client/forwarder")
-def client_forwarder():
+def client_forwarder(request: Request):
+    if not is_work(request):
+        party = _demo_forwarder()
+        return {"party": party, "found": True, "demo": True}
     party = forwarder_party()
-    return {"party": party, "found": bool(party.get("name"))}
+    return {"party": party, "found": bool(party.get("name")), "demo": False}
 
 
 @router.get("/client/sample")
@@ -76,6 +90,7 @@ def client_sample():
 
 @router.post("/client/parse")
 async def parse_client_order(
+    request: Request,
     file: UploadFile | None = File(None),
     text: str = Form(""),
 ):
@@ -97,22 +112,22 @@ async def parse_client_order(
         finally:
             if os.path.exists(path):
                 os.unlink(path)
-        return public_order(parsed)
+        return public_order(parsed, _forwarder_directory(request))
     if text.strip():
-        return public_order(parse_order_text(text))
+        return public_order(parse_order_text(text), _forwarder_directory(request))
     raise HTTPException(status_code=400, detail="Вставьте текст заявки или выберите файл.")
 
 
 @router.post("/client/excel")
-def client_excel(body: ClientOrderBody):
-    order = public_order(_payload(body))
+def client_excel(body: ClientOrderBody, request: Request):
+    order = public_order(_payload(body), _forwarder_directory(request))
     content = workbook_bytes(order)
     return _file(content, excel_filename(order.get("order_number") or ""), _XLSX)
 
 
 @router.post("/client/xml")
-def client_xml(body: ClientOrderBody):
-    order = public_order(_payload(body))
+def client_xml(body: ClientOrderBody, request: Request):
+    order = public_order(_payload(body), _forwarder_directory(request))
     missing = order["missing"]["pe1"]["fields"]
     if missing:
         labels = {item["key"]: item["label"] for item in missing}
