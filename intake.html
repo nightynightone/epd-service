@@ -14,10 +14,17 @@
   .card, fieldset { background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 0.9rem 1rem 1rem; margin: 0 0 0.9rem; }
   legend { font-weight: 650; padding: 0 0.3rem; }
   label { display: block; font-size: 0.86rem; margin: 0.55rem 0 0.2rem; }
-  input, select, textarea { width: 100%; box-sizing: border-box; padding: 0.45rem 0.5rem; border: 1px solid #c5c9d2; border-radius: 6px; font: inherit; }
+  input, select, textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 0.45rem 0.5rem; border: 1px solid #c5c9d2; border-radius: 6px; font: inherit; background: #fff; color: #1c1c1c; }
   textarea { min-height: 4.5rem; }
   .row { display: flex; gap: 0.8rem; flex-wrap: wrap; }
-  .row > * { flex: 1 1 180px; }
+  .row > * { flex: 1 1 180px; min-width: 0; }
+  .trip-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem 1rem; align-items: end; }
+  .trip-grid > div { min-width: 0; }
+  .trip-grid input { height: 2.5rem; }
+  input[type="date"] { min-width: 0; width: 100%; max-width: 100%; background: #fff; color: #1c1c1c; }
+  @media (max-width: 640px) {
+    .trip-grid { grid-template-columns: minmax(0, 1fr); }
+  }
   button { background: #2F5496; color: #fff; border: 0; border-radius: 6px; padding: 0.65rem 1rem; font: inherit; cursor: pointer; }
   button.secondary { background: #fff; color: #2F5496; border: 1px solid #2F5496; }
   button:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -101,15 +108,13 @@
 
   <fieldset>
     <legend>4. Рейс, коротко</legend>
-    <div class="row">
-      <div><label>Номер поручения</label><input id="doc-number" placeholder="4424075"></div>
-      <div><label>Дата документа</label><input id="doc-date" type="date"></div>
-      <div><label>Ставка клиенту, руб</label><input id="client-rate" inputmode="decimal"></div>
-    </div>
-    <div class="row">
-      <div><label>НДС, %</label><input id="vat" inputmode="decimal"></div>
-      <div><label>Ставка перевозчику, руб</label><input id="carrier-rate" inputmode="decimal"></div>
-      <div><label>Сопроводительные документы</label><input id="docs" value="ТН, ТТН"></div>
+    <div class="trip-grid">
+      <div><label for="doc-date">Дата документа</label><input id="doc-date" type="date"></div>
+      <div><label for="client-rate">Ставка клиенту, руб</label><input id="client-rate" inputmode="decimal" placeholder="15 000 или 15000,50"></div>
+      <div><label for="carrier-rate">Ставка перевозчику, руб</label><input id="carrier-rate" inputmode="decimal" placeholder="15 000 или 15000,50"></div>
+      <div><label for="docs">Сопроводительные документы</label><input id="docs" value="ТН, ТТН"></div>
+      <div><label for="doc-number">Номер поручения</label><input id="doc-number" placeholder="4424075"></div>
+      <div><label for="vat">НДС, %</label><input id="vat" inputmode="decimal"></div>
     </div>
     <p class="actions"><button id="build" type="button">Собрать карточку</button></p>
     <div id="status"></div>
@@ -463,8 +468,8 @@ function payloadFromForm() {
 }
 
 function numberOrNull(value) {
-  const text = String(value || "").trim().replace(",", ".");
-  if (!text) return null;
+  const text = String(value || "").replace(/\s/g, "").replace(",", ".").trim();
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return null;
   const number = Number(text);
   return Number.isFinite(number) ? number : null;
 }
@@ -476,7 +481,19 @@ function isoDate(value) {
     return russian[3] + "-" + russian[2].padStart(2, "0") + "-" + russian[1].padStart(2, "0");
   }
   const iso = /^(\d{4}-\d{2}-\d{2})/.exec(text);
-  return iso ? iso[1] : text;
+  return iso ? iso[1] : "";
+}
+
+function todayIso() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return now.getFullYear() + "-" + month + "-" + day;
+}
+
+function setDocumentDate(value) {
+  const iso = isoDate(value);
+  if (iso) document.getElementById("doc-date").value = iso;
 }
 
 const DRIVER_FIELD_KEY = {
@@ -567,7 +584,7 @@ function renderReview(review) {
   trip.appendChild(tripRow);
   form.appendChild(trip);
   const values = review.values || {};
-  if (values["doc.date"]) document.getElementById("doc-date").value = isoDate(values["doc.date"]);
+  if (values["doc.date"]) setDocumentDate(values["doc.date"]);
   if (values["doc.number"]) document.getElementById("doc-number").value = values["doc.number"];
   if (values["rate.amount"] != null && values["rate.amount"] !== "") {
     document.getElementById("client-rate").value = values["rate.amount"];
@@ -622,9 +639,7 @@ document.getElementById("build").addEventListener("click", async () => {
     const orderText = document.getElementById("order-text").value;
     if (orderFile || orderText.trim()) {
       state.order = await postForm("/intake/parse/order", { file: orderFile || "", text: orderText });
-      if (state.order.order_date) {
-        document.getElementById("doc-date").value = isoDate(state.order.order_date);
-      }
+      if (state.order.order_date) setDocumentDate(state.order.order_date);
       if (state.order.order_number) {
         document.getElementById("doc-number").value = state.order.order_number;
       }
@@ -853,6 +868,7 @@ document.getElementById("logout").addEventListener("click", async () => {
   await refreshAccess();
 });
 
+setDocumentDate(todayIso());
 refreshAccess().catch((error) => show("err", error.message || String(error)));
 </script>
 <script src="/feedback.js"></script>

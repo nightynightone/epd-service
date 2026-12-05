@@ -123,13 +123,13 @@ def test_text_order_keeps_document_date_and_client_rate(monkeypatch):
     parsed = parse_order_text(
         "Номер заявки: ОБРАЗЕЦ-9\n"
         "Дата документа: 04.12.2026\n"
-        "Ставка клиенту: 15 000\n"
+        "Ставка клиенту: 15 000,50\n"
         "Заказчик: ООО «Образец-заказчик»\n"
         "Груз: образец\n"
     )
     assert parsed["order_date"] == "2026-12-04"
     assert parsed["order_number"] == "ОБРАЗЕЦ-9"
-    assert parsed["client_rate"] == 15000
+    assert parsed["client_rate"] == 15000.5
     prepared = prepare(
         {
             "doc_date": parsed["order_date"],
@@ -142,7 +142,7 @@ def test_text_order_keeps_document_date_and_client_rate(monkeypatch):
     )
     assert prepared["values"]["doc.date"] == "2026-12-04"
     assert prepared["values"]["doc.number"] == "ОБРАЗЕЦ-9"
-    assert prepared["values"]["rate.amount"] == 15000
+    assert prepared["values"]["rate.amount"] == 15000.5
     blank = prepare({"parties": {}, "shipment": {}}, {"counterparties": [], "drivers": []})
     assert blank["values"]["doc.date"] == ""
     assert "rate.amount" not in blank["values"]
@@ -155,6 +155,12 @@ def test_intake_page_keeps_document_date_and_client_rate():
     assert '["rate.amount", "Ставка клиенту, руб"]' in text
     assert "state.order.client_rate" in text
     assert 'value="22"' not in text
+    assert 'class="trip-grid"' in text
+    assert 'id="doc-date" type="date"' in text
+    date_tag = text.split('id="doc-date"', 1)[1].split(">", 1)[0]
+    assert "disabled" not in date_tag and "readonly" not in date_tag
+    assert "setDocumentDate(todayIso())" in text
+    assert 'replace(/\\s/g, "")' in text
     client = (root / "client.html").read_text(encoding="utf-8")
     assert "Кипер-Транс" not in client
     assert "Вводить их не нужно" not in client
