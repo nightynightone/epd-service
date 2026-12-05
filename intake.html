@@ -107,7 +107,7 @@
       <div><label>Ставка клиенту, руб</label><input id="client-rate" inputmode="decimal"></div>
     </div>
     <div class="row">
-      <div><label>НДС, %</label><input id="vat" value="22" inputmode="decimal"></div>
+      <div><label>НДС, %</label><input id="vat" inputmode="decimal"></div>
       <div><label>Ставка перевозчику, руб</label><input id="carrier-rate" inputmode="decimal"></div>
       <div><label>Сопроводительные документы</label><input id="docs" value="ТН, ТТН"></div>
     </div>
@@ -170,6 +170,9 @@ const PARTY_EXTRA = [
   ["ati_code", "Код АТИ"]
 ];
 const SHIPMENT_FIELDS = [
+  ["doc.number", "Номер"],
+  ["doc.date", "Дата документа"],
+  ["rate.amount", "Ставка клиенту, руб"],
   ["doc.city", "Город"],
   ["doc.route", "Маршрут"],
   ["doc.vehicle_count", "Количество ТС"],
@@ -443,10 +446,11 @@ function payloadFromForm() {
       edited.driver.push(input.dataset.field);
     }
   });
+  const cardOnScreen = Boolean(document.querySelector("[data-ship]"));
   return {
-    doc_number: document.getElementById("doc-number").value.trim(),
-    doc_date: document.getElementById("doc-date").value,
-    client_rate: numberOrNull(document.getElementById("client-rate").value),
+    doc_number: (cardOnScreen ? (shipment["doc.number"] || "") : document.getElementById("doc-number").value).trim(),
+    doc_date: cardOnScreen ? (shipment["doc.date"] || "") : document.getElementById("doc-date").value,
+    client_rate: numberOrNull(cardOnScreen ? shipment["rate.amount"] : document.getElementById("client-rate").value),
     vat_percent: numberOrNull(document.getElementById("vat").value),
     carrier_rate: numberOrNull(document.getElementById("carrier-rate").value),
     accompanying_documents: document.getElementById("docs").value.trim(),
@@ -463,6 +467,16 @@ function numberOrNull(value) {
   if (!text) return null;
   const number = Number(text);
   return Number.isFinite(number) ? number : null;
+}
+
+function isoDate(value) {
+  const text = String(value || "").trim();
+  const russian = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(text);
+  if (russian) {
+    return russian[3] + "-" + russian[2].padStart(2, "0") + "-" + russian[1].padStart(2, "0");
+  }
+  const iso = /^(\d{4}-\d{2}-\d{2})/.exec(text);
+  return iso ? iso[1] : text;
 }
 
 const DRIVER_FIELD_KEY = {
@@ -490,11 +504,18 @@ function fieldInput(attr, field, label, value, locked, role) {
   const caption = document.createElement("label");
   caption.textContent = label;
   const input = document.createElement("input");
-  input.value = value || "";
+  const shown = value || "";
+  const isDate = field === "doc.date" || field.endsWith(".date") || field.endsWith("_date");
+  if (isDate && (!shown || /^\d{4}-\d{2}-\d{2}/.test(String(shown)))) {
+    input.type = "date";
+    input.value = shown ? String(shown).slice(0, 10) : "";
+  } else {
+    input.value = shown;
+  }
   input.dataset[attr] = field;
   input.dataset.field = field;
   input.dataset.fieldKey = fieldKey(attr, field, role);
-  input.dataset.original = value || "";
+  input.dataset.original = input.value || "";
   input.dataset.locked = locked ? "1" : "0";
   const note = document.createElement("p");
   note.className = "field-note";
@@ -545,6 +566,12 @@ function renderReview(review) {
   });
   trip.appendChild(tripRow);
   form.appendChild(trip);
+  const values = review.values || {};
+  if (values["doc.date"]) document.getElementById("doc-date").value = isoDate(values["doc.date"]);
+  if (values["doc.number"]) document.getElementById("doc-number").value = values["doc.number"];
+  if (values["rate.amount"] != null && values["rate.amount"] !== "") {
+    document.getElementById("client-rate").value = values["rate.amount"];
+  }
 
   ROLES.forEach(([role, title]) => {
     const party = review.parties[role] || {};
@@ -595,11 +622,14 @@ document.getElementById("build").addEventListener("click", async () => {
     const orderText = document.getElementById("order-text").value;
     if (orderFile || orderText.trim()) {
       state.order = await postForm("/intake/parse/order", { file: orderFile || "", text: orderText });
-      if (!document.getElementById("doc-date").value && state.order.order_date) {
-        document.getElementById("doc-date").value = state.order.order_date;
+      if (state.order.order_date) {
+        document.getElementById("doc-date").value = isoDate(state.order.order_date);
       }
-      if (!document.getElementById("doc-number").value && state.order.order_number) {
+      if (state.order.order_number) {
         document.getElementById("doc-number").value = state.order.order_number;
+      }
+      if (state.order.client_rate != null && state.order.client_rate !== "") {
+        document.getElementById("client-rate").value = state.order.client_rate;
       }
     }
     const carrierFile = document.getElementById("carrier-file").files[0];

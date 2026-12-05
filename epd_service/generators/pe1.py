@@ -3,7 +3,12 @@ from datetime import datetime
 from xml.etree.ElementTree import Element, SubElement, tostring
 from xml.dom import minidom
 
+from ..company import box_id
 from ..models.shipment import ShipmentCard, Party
+
+
+def _dmy(value) -> str:
+    return value.strftime("%d.%m.%Y") if value else ""
 
 
 def prettify(elem):
@@ -37,12 +42,13 @@ def _party_to_xml(parent, party: Party, tag: str):
         })
 
 
-def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EXPEDITOR", client_box_id: str = "2BM-PLACEHOLDER-CLIENT") -> str:
-    doc_date = card.date or datetime.now().date()
+def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "", client_box_id: str = "") -> str:
+    shown = _dmy(card.date)
+    stamp = card.date.strftime("%Y%m%d") if card.date else "00000000"
     number = card.number or "Без номера"
     file_id = (
-        f"ON_POREXPKLT_{expeditor_box_id}_{client_box_id}_0_"
-        f"{doc_date.strftime('%Y%m%d')}_{uuid.uuid4()}"
+        f"ON_POREXPKLT_{box_id(expeditor_box_id)}_{box_id(client_box_id)}_0_"
+        f"{stamp}_{uuid.uuid4()}"
     )
     root = Element("Файл", {
         "ИдФайл": file_id,
@@ -53,23 +59,25 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "2BM-PLACEHOLDER-EX
     doc = SubElement(root, "Документ", {
         "КНД": "1110486",
         "НаимДок": "электронное поручение экспедитору, информация клиента",
-        "ДатИнфКлнт": doc_date.strftime("%d.%m.%Y"),
+        "ДатИнфКлнт": shown,
         "ВрИнфКлнт": datetime.now().strftime("%H:%M:%S")
     })
 
     sod = SubElement(doc, "СодИнфКлнт", {
         "СодОпер": "представление электронного поручения экспедитору",
         "НомДок": number,
-        "ДатаДок": doc_date.strftime("%d.%m.%Y"),
+        "ДатаДок": shown,
         "ДокГруз": "0"
     })
 
     cargo_attrs = {
         "ПрУведСторон": "0",
-        "ДатОтгрС": (card.loading_date or doc_date).strftime("%d.%m.%Y"),
-        "ДатОтгрПо": (card.loading_date or doc_date).strftime("%d.%m.%Y"),
         "ПрзПрвз": "0",
     }
+    if card.loading_date:
+        loading = card.loading_date.strftime("%d.%m.%Y")
+        cargo_attrs["ДатОтгрС"] = loading
+        cargo_attrs["ДатОтгрПо"] = loading
     cargo_attrs.update(_delivery_window(card))
     svgruz = SubElement(sod, "СвГруз", cargo_attrs)
 

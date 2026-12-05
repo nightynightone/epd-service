@@ -915,7 +915,7 @@ def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -
 
     return ShipmentCard(
         number=number,
-        date=dates.get("doc.date") or date.today(),
+        date=dates.get("doc.date"),
         customer=customer,
         forwarder=forwarder,
         shipper=shipper,
