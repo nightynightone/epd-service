@@ -38,6 +38,8 @@ async def post_feedback(
     page: str = Form(""),
     text: str = Form(""),
     fields: str = Form(""),
+    field_name: str = Form(""),
+    source: str = Form(""),
     attach: str = Form(""),
     review: str = Form(""),
     error: str = Form(""),
@@ -49,6 +51,6 @@ async def post_feedback(
             await upload.read()
     del attach, review, error
     try:
-        return submit_feedback(page=page, text=text, fields=fields)
+        return submit_feedback(page=page, text=text, fields=fields, field_name=field_name, source=source)
     except FeedbackError as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
