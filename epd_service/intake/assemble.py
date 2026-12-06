@@ -68,7 +68,7 @@ _DOCUMENTS = (
 )
 
 
-def prepare(payload: dict, directory: dict | None = None) -> dict:
+def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool = True) -> dict:
     directory = deepcopy(directory if directory is not None else load_directory())
     warnings = list(payload.get("notices") or [])
     parties = directory.setdefault("counterparties", [])
@@ -80,7 +80,7 @@ def prepare(payload: dict, directory: dict | None = None) -> dict:
     matches = {}
     for role in _ROLES:
         incoming = dict(incoming_parties.get(role) or {})
-        if role == "forwarder" and not incoming.get("inn") and not incoming.get("name"):
+        if role == "forwarder" and use_profile and not incoming.get("inn") and not incoming.get("name"):
             incoming = default_forwarder(parties)
         if role == "shipper" and not incoming.get("inn") and not incoming.get("name"):
             incoming = dict(incoming_parties.get("client") or resolved.get("client") or {})
@@ -178,8 +178,8 @@ def prepare(payload: dict, directory: dict | None = None) -> dict:
     }
 
 
-def render_xlsm(payload: dict, directory: dict | None = None) -> tuple[dict, bytes]:
-    prepared = prepare(payload, directory)
+def render_xlsm(payload: dict, directory: dict | None = None, *, use_profile: bool = True) -> tuple[dict, bytes]:
+    prepared = prepare(payload, directory, use_profile=use_profile)
     parties, drivers = trip_records(prepared)
     blob = fill_template({
         "values": prepared["values"],

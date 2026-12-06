@@ -199,6 +199,11 @@ def parse_order_text(text: str) -> dict:
     order_date = parse_iso_date(_labeled_value(raw, ("дата заявки", "дата документа")))
     if order_date:
         result["order_date"] = order_date.isoformat()
+    rate_text = _labeled_value(raw, ("ставка клиенту", "ставка за рейс"))
+    if rate_text:
+        amount = re.search(r"\d+(?:[.,]\d+)?", rate_text.replace(" ", ""))
+        if amount:
+            result["client_rate"] = float(amount.group(0).replace(",", "."))
     number = _labeled_value(raw, ("номер поручения", "номер заявки", "рейс"))
     if number and number not in {" ", "-"}:
         result["order_number"] = number.strip()
@@ -702,7 +707,7 @@ def _labeled_value(text: str, labels: tuple[str, ...]) -> str:
     stop = (
         r"(?=\n\s*(?:заказчик|исполнитель|экспедитор|грузоотправитель|грузополучатель|"
         r"контакт|телефон|адрес|дата|маршрут|груз|габарит|вес|упаковк|мест|погрузк|"
-        r"температур|пломб|особые|количество|город|номер)\b|$)"
+        r"температур|пломб|особые|количество|город|номер|ставк)\b|$)"
     )
     match = re.search(
         rf"(?:^|\n)\s*(?:{label_pattern})\s*:\s*(.+?){stop}",

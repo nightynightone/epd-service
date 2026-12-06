@@ -1,5 +1,6 @@
 """Client order page: text → review → Excel → intake, and the ПЭ draft."""
 
+import json
 import os
 import re
 import zipfile
@@ -12,6 +13,17 @@ from fastapi.testclient import TestClient
 
 from epd_service.api.main import app, shipments
 from epd_service.intake.client_order import forwarder_party
+from epd_service.intake.directory import load_directory
+
+
+def _use_directory_company(monkeypatch):
+    """Point the profile at the directory row the seed already has. The inn is not written here."""
+    record = next(
+        item for item in load_directory()["counterparties"]
+        if "образец" in (item.get("short_name") or "").casefold()
+    )
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps({"inn": record["inn"]}, ensure_ascii=False))
+    return record
 
 ORDER_TEXT = """
 Номер заявки: КЛ-100
@@ -52,11 +64,13 @@ def client(tmp_path, monkeypatch):
     shipments.clear()
 
 
-def test_text_review_excel_round_trip(client):
+def test_text_review_excel_round_trip(client, monkeypatch):
+    record = _use_directory_company(monkeypatch)
     parsed = client.post("/client/parse", data={"text": ORDER_TEXT})
     assert parsed.status_code == 200
     review = parsed.json()
     forwarder = forwarder_party()
+    assert forwarder["inn"] == record["inn"]
     assert review["order_number"] == "КЛ-100"
     assert review["order_date"] == "2026-12-04"
     assert review["parties"]["client"]["inn"] == "0000000025"
@@ -70,7 +84,8 @@ def test_text_review_excel_round_trip(client):
     assert review["parties"]["forwarder"]["inn"] == forwarder["inn"]
     assert review["parties"]["forwarder"]["inn"] != "0000000018"
     assert review["parties"]["forwarder"]["name"] == forwarder["name"]
-    assert any("Образец-линия" in item for item in review["warnings"])
+    assert any("профиля компании" in item for item in review["warnings"])
+    assert not any("Образец-линия" in item for item in review["warnings"])
     shipment = review["shipment"]
     assert "Образцовая" in shipment["load.address"]
     assert shipment["load.date_from"] == "2026-12-04"
@@ -137,7 +152,8 @@ def test_text_review_excel_round_trip(client):
     assert "0000000018" not in str(restored["parties"]["forwarder"])
 
 
-def test_client_xml_ok_and_missing(client):
+def test_client_xml_ok_and_missing(client, monkeypatch):
+    _use_directory_company(monkeypatch)
     parsed = client.post("/client/parse", data={"text": ORDER_TEXT})
     review = parsed.json()
     assert review["missing"]["pe1"]["fields"] == []
@@ -184,6 +200,7 @@ def test_client_xml_ok_and_missing(client):
     assert "client.inn" in empty_detail
     assert "cargo.name" in empty_detail
     assert "forwarder.inn" not in empty_detail
+    assert "forwarder.name" not in empty_detail
     assert not os.path.exists(store)
 
 
@@ -211,7 +228,7 @@ def test_sample_workbook_is_labelled_example(client):
     assert str(found["meta.schema"]).startswith("EPD-SHEET")
     assert found["client.inn"] == "ПРИМЕР"
     assert found["client.kpp"] == "ПРИМЕР"
-    assert found["forwarder.inn"] == forwarder_party()["inn"]
+    assert found["forwarder.inn"] == "ПРИМЕР"
     assert "2BM-" not in response.content.decode("latin1", errors="ignore")
     workbook.close()
 
@@ -222,14 +239,17 @@ def test_client_page_and_forwarder(client):
     assert "Вставьте текст заявки" in page.text
     assert "Скачайте Excel и отправьте его экспедитору" in page.text
     assert "В Контур.Диадок загрузите этот XML" in page.text
-    assert "Образец-линия" in page.text
+    assert "Образец-линия" not in page.text
+    assert "Вводить их не нужно" not in page.text
+    assert 'id="forwarder-card"' not in page.text
     assert 'href="/client/sample"' in page.text
     assert client.get("/client/").status_code == 200
-    party = client.get("/client/forwarder").json()["party"]
-    assert party["name"] == forwarder_party()["name"]
-    assert party["inn"] == forwarder_party()["inn"]
-    assert "bank_account" not in party
-    assert "2BM-" not in str(party)
+    listed = client.get("/client/forwarder").json()
+    assert listed["found"] is False
+    assert not listed["party"].get("name")
+    assert "inn" not in listed["party"]
+    assert "bank_account" not in listed["party"]
+    assert "2BM-" not in str(listed)
 
 
 def test_docx_upload_uses_order_parser(client, tmp_path):
@@ -261,7 +281,8 @@ def test_docx_upload_uses_order_parser(client, tmp_path):
     payload = response.json()
     assert payload["parties"]["client"]["inn"] == "0000000025"
     assert payload["order_number"] == "ДОК-1"
-    assert payload["parties"]["forwarder"]["inn"] == forwarder_party()["inn"]
+    assert not payload["parties"]["forwarder"].get("inn")
+    assert any("Профиль компании не задан" in item for item in payload["warnings"])
 
 
 def test_client_sources_do_not_invent_tax_ids():

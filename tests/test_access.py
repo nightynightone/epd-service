@@ -44,7 +44,7 @@ def test_wrong_password_and_demo_do_not_reveal_drivers(monkeypatch, tmp_path):
         assert demo["drivers"][0]["plate"] == "А000АА00"
         assert SEED_PLATE not in str(demo)
         forwarder = client.get("/client/forwarder").json()["party"]
-        assert forwarder["name"] == "ООО «Образец-линия»"
+        assert forwarder["name"] == "ООО «Образец-экспедитор»"
         assert "inn" not in forwarder
         assert "phone" not in forwarder
         review = client.post("/intake/review", json={

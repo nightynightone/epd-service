@@ -17,6 +17,7 @@ from ..generators.etrn import generate_etrn
 from ..generators.ezz import generate_ezz
 from ..generators.pe1 import generate_pe1
 from ..auth import is_work, require_work
+from ..company import box_id
 from ..intake.assemble import prepare, render_xlsm
 from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
 from ..intake.demo_data import demo_directory
@@ -26,6 +27,10 @@ from ..intake.order_parser import parse_order_file, parse_order_text
 from ..xsd_check import OfficialSchemaRejected, xsd_headers
 
 router = APIRouter()
+
+
+def _party_box(party) -> str:
+    return box_id(getattr(party, "edo_id", None) if party is not None else None)
 
 
 class IntakeBody(BaseModel):
@@ -141,12 +146,12 @@ async def parse_driver_endpoint(
 
 @router.post("/intake/review")
 def review_endpoint(body: IntakeBody, request: Request):
-    return _public_review(prepare(body.model_dump(), _directory_for(request)))
+    return _public_review(prepare(body.model_dump(), _directory_for(request), use_profile=is_work(request)))
 
 
 @router.post("/intake/xlsm")
 def xlsm_endpoint(body: IntakeBody, request: Request):
-    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request))
+    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
     _persist(request, prepared)
     number = prepared["values"].get("doc.number") or "ufz"
     return Response(
@@ -163,7 +168,7 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
         raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
     from .main import _ready, _shipment_id, shipments
 
-    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request))
+    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
     _persist(request, prepared)
     gaps = (prepared.get("missing") or {}).get(document, {}).get("fields") or []
     if gaps:
@@ -186,26 +191,24 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
         if is_work(request):
             shipments[shipment_id] = card
         if document == "pe1":
-            xml = generate_pe1(
-                card,
-                card.forwarder.edo_id or "2BM-0000000018-000000001-201801010101010101001",
-                (card.customer.edo_id if card.customer else None) or "2BM-PLACEHOLDER-CLIENT",
-            )
+            xml = generate_pe1(card, _party_box(card.forwarder), _party_box(card.customer))
             encoding = "utf-8"
             filename = f"PE1_{shipment_id}.xml"
         elif document == "ezz":
-            carrier_id = (card.carrier.edo_id if card.carrier else None) or "2BM-PLACEHOLDER-PEREVOZCHIK"
             try:
-                xml = generate_ezz(card, carrier_id)
+                xml = generate_ezz(card, _party_box(card.carrier), _party_box(card.forwarder))
             except UnicodeEncodeError as exc:
                 raise HTTPException(status_code=400, detail="Текст документа не кодируется в windows-1251") from exc
             encoding = "windows-1251"
             filename = f"EZZ_{shipment_id}.xml"
         else:
-            carrier_id = (card.carrier.edo_id if card.carrier else None) or "2BM-PLACEHOLDER-PEREVOZCHIK"
-            consignee_id = card.consignee.edo_id or "2BM-PLACEHOLDER-GP"
             try:
-                xml = generate_etrn(card, carrier_id, consignee_id)
+                xml = generate_etrn(
+                    card,
+                    _party_box(card.carrier),
+                    _party_box(card.consignee),
+                    _party_box(card.forwarder),
+                )
             except UnicodeEncodeError as exc:
                 raise HTTPException(status_code=400, detail="Текст документа не кодируется в windows-1251") from exc
             encoding = "windows-1251"

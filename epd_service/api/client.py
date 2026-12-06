@@ -41,13 +41,18 @@ class ClientOrderBody(BaseModel):
 
 
 def _demo_forwarder() -> dict:
-    return {"name": "ООО «Образец-линия»", "short_name": "Образец-линия", "type": "ЮЛ"}
+    from ..intake.demo_data import demo_directory
 
-
-def _forwarder_directory(request: Request):
-    if is_work(request):
-        return None
-    return {"counterparties": [_demo_forwarder()]}
+    for party in demo_directory()["counterparties"]:
+        blob = f"{party.get('name') or ''} {party.get('short_name') or ''}".casefold()
+        if "экспедитор" in blob:
+            shown = {}
+            for key in ("name", "short_name", "type", "address"):
+                text = str(party.get(key) or "").strip()
+                if text:
+                    shown[key] = text
+            return shown
+    return {"name": "ООО «Образец-экспедитор»", "short_name": "Образец-экспедитор", "type": "ЮЛ"}
 
 
 def _payload(body: ClientOrderBody) -> dict:
@@ -113,22 +118,24 @@ async def parse_client_order(
         finally:
             if os.path.exists(path):
                 os.unlink(path)
-        return public_order(parsed, _forwarder_directory(request))
+        return public_order(parsed, use_profile=is_work(request))
     if text.strip():
-        return public_order(parse_order_text(text), _forwarder_directory(request))
+        return public_order(parse_order_text(text), use_profile=is_work(request))
     raise HTTPException(status_code=400, detail="Вставьте текст заявки или выберите файл.")
 
 
 @router.post("/client/excel")
 def client_excel(body: ClientOrderBody, request: Request):
-    order = public_order(_payload(body), _forwarder_directory(request))
-    content = workbook_bytes(order)
+    work = is_work(request)
+    order = public_order(_payload(body), use_profile=work)
+    content = workbook_bytes(order, use_profile=work)
     return _file(content, excel_filename(order.get("order_number") or ""), _XLSX)
 
 
 @router.post("/client/xml")
 def client_xml(body: ClientOrderBody, request: Request):
-    order = public_order(_payload(body), _forwarder_directory(request))
+    work = is_work(request)
+    order = public_order(_payload(body), use_profile=work)
     missing = order["missing"]["pe1"]["fields"]
     if missing:
         labels = {item["key"]: item["label"] for item in missing}
@@ -136,7 +143,7 @@ def client_xml(body: ClientOrderBody, request: Request):
             status_code=400,
             detail=_format_missing([item["key"] for item in missing], labels),
         )
-    path = _write_temp(workbook_bytes(order))
+    path = _write_temp(workbook_bytes(order, use_profile=work))
     try:
         try:
             card = excel_to_card(path)

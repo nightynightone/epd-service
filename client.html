@@ -46,7 +46,7 @@
 <header>
   <div>
     <h1>Заявка экспедитору</h1>
-    <small>Реквизиты и данные рейса → файл для Образец-линия и черновик поручения экспедитору.</small>
+    <small>Реквизиты и данные рейса → заявка и черновик поручения экспедитору.</small>
   </div>
   <div><a class="button secondary" href="/client/sample">Скачать образец</a></div>
 </header>
@@ -54,8 +54,8 @@
   <section class="card">
     <h2>Как пользоваться</h2>
     <ol>
-      <li>Вставьте текст заявки или загрузите файл Excel, PDF, Word (.docx) или текст. Нажмите «Распознать» и проверьте карточку: название, ИНН, КПП, адрес, телефон, адреса и окна погрузки и выгрузки, груз, вес, объём, места, упаковку, габариты и особые условия. Экспедитор — Образец-линия, его реквизиты берутся из справочника.</li>
-      <li>Скачайте Excel и отправьте его экспедитору Образец-линия по вашей обычной почте. В файле лист «Заявка» для чтения и лист «ДАННЫЕ» для программы экспедитора. Лист «ДАННЫЕ» не удаляйте.</li>
+      <li>Вставьте текст заявки или загрузите файл Excel, PDF, Word (.docx) или текст. Нажмите «Распознать» и проверьте карточку: название, ИНН, КПП, адрес, телефон, адреса и окна погрузки и выгрузки, груз, вес, объём, места, упаковку, габариты и особые условия. Реквизиты экспедитора берутся из профиля компании на сервере.</li>
+      <li>Скачайте Excel и отправьте его экспедитору по вашей обычной почте. В файле лист «Заявка» для чтения и лист «ДАННЫЕ» для программы экспедитора. Лист «ДАННЫЕ» не удаляйте.</li>
       <li>Когда у кнопки XML нет красного списка, скачайте черновик поручения экспедитору (ПЭ, форма 5.01, КНД 1110486). В Контур.Диадок загрузите этот XML как новый документ и подпишите его своей электронной подписью. Если Контур не примет файл, красная строка рядом с кнопкой показывает, каких полей не хватает.</li>
     </ol>
     <p class="hint">Данные нужны только чтобы собрать файл в ответ и на сервере не хранятся. Образец заполнен вымышленными данными со словом «ПРИМЕР» — его не отправляйте.</p>
@@ -75,14 +75,6 @@
       <button id="recognize" type="button">Распознать</button>
     </div>
     <div id="status"></div>
-  </section>
-
-  <section class="card locked" id="forwarder-card">
-    <h2>Экспедитор</h2>
-    <p class="hint">Эти реквизиты подставлены из справочника. Вводить их не нужно.</p>
-    <p id="forwarder-missing" class="err" hidden>В справочнике нет экспедитора «Образец-линия».</p>
-    <dl id="forwarder-list"></dl>
-    <p id="forwarder-edo" class="warn" hidden>В справочнике у экспедитора нет идентификатора ЭДО. Черновик XML можно скачать: в имени файла будет служебная метка программы, в Контуре проверьте отправителя и получателя перед подписью.</p>
   </section>
 
   <form id="card" class="card">
@@ -298,11 +290,18 @@ function setInput(id, value) {
   node.value = value == null ? "" : value;
 }
 
+function isoDate(value) {
+  const text = String(value || "").trim();
+  const russian = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(text);
+  if (!russian) return text;
+  return russian[3] + "-" + russian[2].padStart(2, "0") + "-" + russian[1].padStart(2, "0");
+}
+
 function fill(order) {
   state.extra = Object.assign({}, order.shipment || {});
-  state.forwarder = (order.parties && order.parties.forwarder) || state.forwarder || {};
+  state.forwarder = (order.parties && order.parties.forwarder) || {};
   setInput("order-number", order.order_number || "");
-  setInput("order-date", order.order_date || "");
+  setInput("order-date", isoDate(order.order_date || ""));
   ROLES.forEach((role) => {
     const party = (order.parties && order.parties[role]) || {};
     state.partyExtra[role] = Object.assign({}, party);
@@ -312,38 +311,10 @@ function fill(order) {
     });
   });
   SHIPMENT_FIELDS.forEach(([key, id]) => setInput(id, state.extra[key] == null ? "" : state.extra[key]));
-  renderForwarder();
   renderWarnings(order.warnings || []);
   const box = document.getElementById("download-status");
   box.dataset.auto = "1";
   refreshMissing();
-}
-
-function renderForwarder() {
-  const party = state.forwarder || {};
-  const list = document.getElementById("forwarder-list");
-  list.textContent = "";
-  const rows = [
-    ["Наименование", party.name],
-    ["ИНН", party.inn],
-    ["КПП", party.kpp],
-    ["ОГРН", party.ogrn],
-    ["Адрес", party.address],
-    ["Телефон", party.phone],
-    ["E-mail", party.email],
-    ["Подписант", party.signatory_fio]
-  ];
-  rows.forEach(([label, value]) => {
-    if (!value) return;
-    const term = document.createElement("dt");
-    term.textContent = label;
-    const description = document.createElement("dd");
-    description.textContent = value;
-    list.appendChild(term);
-    list.appendChild(description);
-  });
-  document.getElementById("forwarder-missing").hidden = Boolean(party.name);
-  document.getElementById("forwarder-edo").hidden = !party.name || Boolean(party.edo_id);
 }
 
 function renderWarnings(warnings) {
@@ -462,7 +433,7 @@ document.getElementById("recognize").addEventListener("click", async () => {
     fill(await response.json());
     if (!status.textContent) {
       status.className = "ok";
-      status.textContent = "Проверьте поля. Экспедитор уже подставлен из справочника.";
+      status.textContent = "Проверьте поля.";
     }
     document.getElementById("card").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
@@ -518,16 +489,6 @@ document.getElementById("xml").addEventListener("click", async () => {
 });
 
 document.getElementById("card").addEventListener("submit", (event) => event.preventDefault());
-
-fetch("/client/forwarder")
-  .then((response) => response.json())
-  .then((data) => {
-    state.forwarder = data.party || {};
-    renderForwarder();
-  })
-  .catch(() => {
-    document.getElementById("forwarder-missing").hidden = false;
-  });
 </script>
 <script src="/feedback.js"></script>
 </body>

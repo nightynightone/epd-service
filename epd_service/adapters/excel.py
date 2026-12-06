@@ -285,7 +285,7 @@ def _document_number(sh) -> str:
     return "Без номера"
 
 
-def _document_date(sh) -> date:
+def _document_date(sh) -> date | None:
     parsed = _parse_date(sh["A4"].value)
     if parsed:
         return parsed
@@ -296,7 +296,7 @@ def _document_date(sh) -> date:
             parsed = _parse_date(match.group(1))
             if parsed:
                 return parsed
-    return date.today()
+    return None
 
 
 def _apply_phone(party: Party, phone: str) -> None:
@@ -312,7 +312,7 @@ def _card_from_poruchenie(sh) -> ShipmentCard:
         return sh.cell(row=row, column=col).value
 
     number = val(4) or "Без номера"
-    doc_date = _parse_date(raw(5)) or date.today()
+    doc_date = _parse_date(raw(5))
 
     customer = _parse_party(val(8), val(9), is_ip=(val(11).lower() == "ип"))
     customer.kpp = val(10) or None

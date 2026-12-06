@@ -244,27 +244,35 @@ def _xsd_headers(document: str, xml: str, encoding: str) -> dict:
 def generate_pe1_document(
     shipment_id: str,
     request: Request,
-    expeditor_box_id: str = "2BM-0000000018-000000001-201801010101010101001",
-    client_box_id: str = "2BM-PLACEHOLDER-CLIENT"
+    expeditor_box_id: str = "",
+    client_box_id: str = "",
 ):
     require_work(request)
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
     card = shipments[shipment_id]
     _ready(card, "pe1")
-    xml = generate_pe1(card, expeditor_box_id, client_box_id)
+    xml = generate_pe1(
+        card,
+        expeditor_box_id or (card.forwarder.edo_id if card.forwarder else ""),
+        client_box_id or (card.customer.edo_id if card.customer else ""),
+    )
     return _xml_response(xml, f"PE1_{shipment_id}.xml", "utf-8", "pe1")
 
 
 @app.post("/shipments/{shipment_id}/documents/ezz")
-def generate_ezz_document(shipment_id: str, request: Request, carrier_box_id: str = "2BM-PLACEHOLDER-PEREVOZCHIK"):
+def generate_ezz_document(shipment_id: str, request: Request, carrier_box_id: str = ""):
     require_work(request)
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
     card = shipments[shipment_id]
     _ready(card, "ezz")
     try:
-        xml = generate_ezz(card, carrier_box_id)
+        xml = generate_ezz(
+            card,
+            carrier_box_id or (card.carrier.edo_id if card.carrier else ""),
+            card.forwarder.edo_id if card.forwarder else "",
+        )
     except UnicodeEncodeError as exc:
         raise _encoding_failure("windows-1251", exc) from exc
     return _xml_response(xml, f"EZZ_{shipment_id}.xml", "windows-1251", "ezz")
@@ -274,8 +282,8 @@ def generate_ezz_document(shipment_id: str, request: Request, carrier_box_id: st
 def generate_etrn_document(
     shipment_id: str,
     request: Request,
-    carrier_box_id: str = "2BM-PLACEHOLDER-PEREVOZCHIK",
-    consignee_box_id: str = "2BM-PLACEHOLDER-GP"
+    carrier_box_id: str = "",
+    consignee_box_id: str = "",
 ):
     require_work(request)
     if shipment_id not in shipments:
@@ -283,7 +291,12 @@ def generate_etrn_document(
     card = shipments[shipment_id]
     _ready(card, "etrn")
     try:
-        xml = generate_etrn(card, carrier_box_id, consignee_box_id)
+        xml = generate_etrn(
+            card,
+            carrier_box_id or (card.carrier.edo_id if card.carrier else ""),
+            consignee_box_id or (card.consignee.edo_id if card.consignee else ""),
+            card.forwarder.edo_id if card.forwarder else "",
+        )
     except UnicodeEncodeError as exc:
         raise _encoding_failure("windows-1251", exc) from exc
     return _xml_response(xml, f"ETRN_{shipment_id}.xml", "windows-1251", "etrn")

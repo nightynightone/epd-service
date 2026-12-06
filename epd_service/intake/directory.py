@@ -80,7 +80,6 @@ DRIVER_COLUMNS = (
 )
 DATE_FIELDS = {"passport_issued_date", "license_date"}
 NUMBER_FIELDS = {"capacity_t", "volume_m3"}
-FORWARDER_INN = "0000000018"
 
 # Warehouse contacts from a client order must not replace a legal contact.
 TRIP_FIELDS = {"contact_person", "phone"}
@@ -216,13 +215,10 @@ def driver_key(record: dict) -> str:
 
 
 def default_forwarder(parties: list[dict]) -> dict:
-    for item in parties:
-        if digits(item.get("inn")) == FORWARDER_INN:
-            return dict(item)
-    for item in parties:
-        if "тройка" in fold(item.get("short_name") or "") or "тройка" in fold(item.get("name") or ""):
-            return dict(item)
-    return dict(parties[0]) if parties else {}
+    """The operator's company, or nothing. Never the first directory row."""
+    from ..company import party_from_profile
+
+    return party_from_profile(parties)
 
 
 def clean(value) -> str:
