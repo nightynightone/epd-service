@@ -47,6 +47,14 @@
   <div><a href="/client">Заявка для клиента</a> · <a href="/excel">Excel → XML</a> · <a href="/docs">API</a></div>
 </header>
 <main>
+  <div id="access" class="card">
+    <p id="access-note">Проверяю режим…</p>
+    <form id="login-form" class="actions">
+      <input id="login-password" type="password" autocomplete="current-password" placeholder="Пароль рабочего режима" style="max-width:16rem">
+      <button type="submit">Войти</button>
+    </form>
+    <p class="actions"><button id="logout" type="button" class="secondary" hidden>Выйти</button></p>
+  </div>
   <fieldset>
     <legend>1. Заявка клиента</legend>
     <label>Файл .xls, .xlsx, .xlsm или PDF</label>
@@ -188,7 +196,7 @@ const DRIVER_FIELDS = [
   ["registration", "Прописка"]
 ];
 
-const state = { order: null, carrier: null, driver: null, directory: null, review: null };
+const state = { order: null, carrier: null, driver: null, directory: null, review: null, mode: "demo" };
 const statusBox = document.getElementById("status");
 
 function show(kind, text) {
@@ -217,9 +225,34 @@ async function postForm(url, fields) {
   return response.json();
 }
 
-async function loadDirectory() {
-  const response = await fetch("/intake/directory");
-  if (!response.ok) return;
+async function refreshAccess() {
+  const response = await fetch("/intake/session");
+  const data = response.ok ? await response.json() : { mode: "demo", configured: false };
+  state.mode = data.mode === "work" ? "work" : "demo";
+  const note = document.getElementById("access-note");
+  const form = document.getElementById("login-form");
+  const logout = document.getElementById("logout");
+  if (state.mode === "work") {
+    note.textContent = "Рабочий режим. Справочник и скачанный рейс записываются на сервере.";
+    form.hidden = true;
+    logout.hidden = false;
+    await loadDirectory("/intake/directory");
+    return;
+  }
+  note.textContent = data.configured
+    ? "Демонстрация. В списке только вымышленный водитель Образцов, госномер А000АА00. Настоящий справочник закрыт."
+    : "Демонстрация. Вход не настроен: на сервере нет EPD_AUTH_TOKEN. Настоящий справочник закрыт.";
+  form.hidden = false;
+  logout.hidden = true;
+  await loadDirectory("/intake/demo");
+}
+
+async function loadDirectory(url) {
+  const response = await fetch(url || (state.mode === "work" ? "/intake/directory" : "/intake/demo"));
+  if (!response.ok) {
+    state.directory = { drivers: [], counterparties: [] };
+    return;
+  }
   state.directory = await response.json();
   const select = document.getElementById("driver-pick");
   const current = select.value;
@@ -667,7 +700,27 @@ document.getElementById("xml").addEventListener("click", async () => {
   }
 });
 
-loadDirectory().catch((error) => show("err", error.message || String(error)));
+document.getElementById("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = new FormData();
+  body.append("password", document.getElementById("login-password").value);
+  const response = await fetch("/login", { method: "POST", body });
+  if (!response.ok) {
+    show("err", await readError(response));
+    return;
+  }
+  document.getElementById("login-password").value = "";
+  show("ok", "Вход выполнен.");
+  await refreshAccess();
+});
+
+document.getElementById("logout").addEventListener("click", async () => {
+  await fetch("/logout", { method: "POST" });
+  show("", "Вы вышли. Снова демонстрация.");
+  await refreshAccess();
+});
+
+refreshAccess().catch((error) => show("err", error.message || String(error)));
 </script>
 <script src="/feedback.js"></script>
 </body>

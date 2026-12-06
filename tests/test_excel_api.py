@@ -12,9 +12,11 @@ KIPER_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "kiper_template.x
 
 
 @pytest.fixture()
-def client():
+def client(monkeypatch):
     shipments.clear()
     with TestClient(app) as test_client:
+        from tests.session_login import login_work
+        login_work(test_client, monkeypatch)
         yield test_client
     shipments.clear()
 

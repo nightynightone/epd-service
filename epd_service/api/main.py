@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile, File
 from fastapi.responses import Response, FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.encoders import jsonable_encoder
@@ -12,6 +12,7 @@ from ..generators.ezz import generate_ezz
 from ..generators.etrn import generate_etrn
 from ..adapters.excel import excel_to_card, ExcelTemplateError
 from ..adapters.epd_sheet import ensure_document_ready
+from ..auth import COOKIE, MAX_AGE, issue_session, require_work
 import logging
 import tempfile
 import os
@@ -107,15 +108,45 @@ def excel_page():
     return _excel_page_response()
 
 
+@app.post("/login")
+def login(request: Request, password: str = Form("")):
+    value = issue_session(password)
+    response = JSONResponse({"mode": "work"})
+    response.set_cookie(
+        COOKIE,
+        value,
+        max_age=MAX_AGE,
+        httponly=True,
+        samesite="lax",
+        secure=_https(request),
+        path="/",
+    )
+    return response
+
+
+@app.post("/logout")
+def logout():
+    response = JSONResponse({"mode": "demo"})
+    response.delete_cookie(COOKIE, path="/")
+    return response
+
+
+def _https(request: Request) -> bool:
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    return forwarded.split(",")[0].strip().lower() == "https" or request.url.scheme == "https"
+
+
 @app.post("/shipments", response_model=dict)
-def create_shipment(card: ShipmentCard):
+def create_shipment(card: ShipmentCard, request: Request):
+    require_work(request)
     shipment_id = _shipment_id(card.number)
     shipments[shipment_id] = card
     return {"id": shipment_id, "status": "created"}
 
 
 @app.get("/shipments/{shipment_id}")
-def get_shipment(shipment_id: str):
+def get_shipment(shipment_id: str, request: Request):
+    require_work(request)
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
     return shipments[shipment_id]
@@ -147,7 +178,8 @@ def _encoding_failure(encoding: str, exc: UnicodeEncodeError) -> HTTPException:
 
 
 @app.post("/shipments/from-excel")
-async def create_from_excel(file: UploadFile = File(...)):
+async def create_from_excel(request: Request, file: UploadFile = File(...)):
+    require_work(request)
     filename = (file.filename or "").lower()
     suffix = _excel_suffix(filename)
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
@@ -199,9 +231,11 @@ def _xml_response(xml_content: str, filename: str, encoding: str = "utf-8"):
 @app.post("/shipments/{shipment_id}/documents/pe1")
 def generate_pe1_document(
     shipment_id: str,
+    request: Request,
     expeditor_box_id: str = "2BM-0000000018-000000001-201801010101010101001",
     client_box_id: str = "2BM-PLACEHOLDER-CLIENT"
 ):
+    require_work(request)
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
     card = shipments[shipment_id]
@@ -211,7 +245,8 @@ def generate_pe1_document(
 
 
 @app.post("/shipments/{shipment_id}/documents/ezz")
-def generate_ezz_document(shipment_id: str, carrier_box_id: str = "2BM-PLACEHOLDER-PEREVOZCHIK"):
+def generate_ezz_document(shipment_id: str, request: Request, carrier_box_id: str = "2BM-PLACEHOLDER-PEREVOZCHIK"):
+    require_work(request)
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
     card = shipments[shipment_id]
@@ -226,9 +261,11 @@ def generate_ezz_document(shipment_id: str, carrier_box_id: str = "2BM-PLACEHOLD
 @app.post("/shipments/{shipment_id}/documents/etrn")
 def generate_etrn_document(
     shipment_id: str,
+    request: Request,
     carrier_box_id: str = "2BM-PLACEHOLDER-PEREVOZCHIK",
     consignee_box_id: str = "2BM-PLACEHOLDER-GP"
 ):
+    require_work(request)
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
     card = shipments[shipment_id]

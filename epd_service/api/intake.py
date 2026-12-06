@@ -7,7 +7,7 @@ import tempfile
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
@@ -15,8 +15,10 @@ from ..adapters.excel import ExcelTemplateError, excel_to_card
 from ..generators.etrn import generate_etrn
 from ..generators.ezz import generate_ezz
 from ..generators.pe1 import generate_pe1
+from ..auth import is_work, require_work
 from ..intake.assemble import prepare, render_xlsm
 from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
+from ..intake.demo_data import demo_directory
 from ..intake.directory import load_directory, save_directory
 from ..intake.driver_parser import parse_driver_file, parse_driver_text
 from ..intake.order_parser import parse_order_file, parse_order_text
@@ -62,13 +64,25 @@ def intake_page():
     return _intake_page()
 
 
+@router.get("/intake/session")
+def intake_session(request: Request):
+    return {"mode": "work" if is_work(request) else "demo", "configured": _auth_configured()}
+
+
+@router.get("/intake/demo")
+def intake_demo():
+    return demo_directory()
+
+
 @router.get("/intake/directory")
-def read_directory_endpoint():
+def read_directory_endpoint(request: Request):
+    require_work(request)
     return load_directory()
 
 
 @router.put("/intake/directory")
-def write_directory_endpoint(body: DirectoryBody):
+def write_directory_endpoint(body: DirectoryBody, request: Request):
+    require_work(request)
     data = {"counterparties": body.counterparties, "drivers": body.drivers}
     save_directory(data)
     return {"status": "saved", "counterparties": len(body.counterparties), "drivers": len(body.drivers)}
@@ -124,14 +138,14 @@ async def parse_driver_endpoint(
 
 
 @router.post("/intake/review")
-def review_endpoint(body: IntakeBody):
-    return _public_review(prepare(body.model_dump()))
+def review_endpoint(body: IntakeBody, request: Request):
+    return _public_review(prepare(body.model_dump(), _directory_for(request)))
 
 
 @router.post("/intake/xlsm")
-def xlsm_endpoint(body: IntakeBody):
-    prepared, blob = render_xlsm(body.model_dump())
-    save_directory(prepared["directory"])
+def xlsm_endpoint(body: IntakeBody, request: Request):
+    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request))
+    _persist(request, prepared)
     number = prepared["values"].get("doc.number") or "ufz"
     return Response(
         content=blob,
@@ -141,14 +155,14 @@ def xlsm_endpoint(body: IntakeBody):
 
 
 @router.post("/intake/xml")
-def xml_endpoint(body: IntakeBody, document: str = "pe1"):
+def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
     document = (document or "pe1").lower()
     if document not in {"pe1", "ezz", "etrn"}:
         raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
     from .main import _ready, _shipment_id, shipments
 
-    prepared, blob = render_xlsm(body.model_dump())
-    save_directory(prepared["directory"])
+    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request))
+    _persist(request, prepared)
     path = ""
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsm") as tmp:
@@ -160,7 +174,8 @@ def xml_endpoint(body: IntakeBody, document: str = "pe1"):
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _ready(card, document)
         shipment_id = _shipment_id(card.number)
-        shipments[shipment_id] = card
+        if is_work(request):
+            shipments[shipment_id] = card
         if document == "pe1":
             xml = generate_pe1(
                 card,
@@ -202,6 +217,23 @@ def xml_endpoint(body: IntakeBody, document: str = "pe1"):
 def carrier_choice(parsed: dict, inn: str = "") -> dict:
     """Helper for the UI and tests: the entity selected by 2BM-id or by hand."""
     return choose_entity(parsed, inn=inn, edo_id=parsed.get("edo_id") or "")
+
+
+def _auth_configured() -> bool:
+    from ..auth import configured
+
+    return configured()
+
+
+def _directory_for(request: Request):
+    if is_work(request):
+        return None
+    return demo_directory()
+
+
+def _persist(request: Request, prepared: dict) -> None:
+    if is_work(request):
+        save_directory(prepared["directory"])
 
 
 def _public_review(prepared: dict) -> dict:
