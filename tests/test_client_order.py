@@ -20,7 +20,7 @@ def _use_directory_company(monkeypatch):
     """Point the profile at the directory row the seed already has. The inn is not written here."""
     record = next(
         item for item in load_directory()["counterparties"]
-        if "образец" in (item.get("short_name") or "").casefold()
+        if "образец-экспедитор" in (item.get("short_name") or "").casefold()
     )
     monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps({"inn": record["inn"]}, ensure_ascii=False))
     return record
@@ -28,14 +28,14 @@ def _use_directory_company(monkeypatch):
 ORDER_TEXT = """
 Номер заявки: КЛ-100
 Дата документа: 04.12.2026
-Заказчик: ООО "Образец-заказчик", ИНН 0000000025, КПП 000000002, Адрес: 199106, г. Образцов, ул. Пример, д. 1, тел. +7 (812) 123-45-67
-Экспедитор: ООО «Чужой», ИНН 0000000018
-Грузоотправитель: ООО "Образец-заказчик", ИНН 0000000025, КПП 000000002, Адрес: 199106, г. Образцов, склад, ул. Пример, д. 1
-Контакт ГО: Кладовщик Николай
-Телефон ГО: +7 (812) 123-00-02
-Грузополучатель: ООО «Образец-получатель», ИНН 0000000032, КПП 000000002, ОГРН 0000000000003, Адрес: 152023, г. Переславль-Залесский, пл. Учебная, д. 2Р
-Адрес погрузки: Образцов, Образцовая проток 14 к. 8
-Адрес разгрузки: 152023, г. Переславль-Залесский, пл. Учебная, д. 2Р
+Заказчик: ООО "Образец-заказчик", ИНН 0000000025, КПП 000000002, Адрес: 000000, г. Примерск, ул. Образцовая, д. 1, тел. +7-000-000-00-25
+Экспедитор: ООО «Чужой», ИНН 0000000096
+Грузоотправитель: ООО "Образец-заказчик", ИНН 0000000025, КПП 000000002, Адрес: 000000, г. Примерск, склад, ул. Образцовая, д. 1
+Контакт ГО: Образцов Николай
+Телефон ГО: +7-000-000-00-26
+Грузополучатель: ООО «Образец-получатель», ИНН 0000000032, КПП 000000003, ОГРН 0000000000001, Адрес: 000002, г. Образцов, ул. Учебная, д. 2
+Адрес погрузки: г. Примерск, ул. Образцовая, д. 8
+Адрес разгрузки: г. Образцов, ул. Учебная, д. 2
 Дата/время погрузки: 04.12.2026 с 16:00 до 17:00
 Дата/время разгрузки: 07.12.2026 с 10:00 до 16:00
 Груз: оборудование
@@ -44,9 +44,9 @@ ORDER_TEXT = """
 Мест: 1
 Упаковка: паллет
 Особые условия: выгрузка по времени
-Маршрут: Образцов — Переславль-Залесский
+Маршрут: г. Примерск — г. Образцов
 Договор ТЭО: ТЕО-100 от 01.12.2026
-Подписант заказчика: Иванов Иван Иванович
+Подписант заказчика: Образцов Артём Учебнович
 Вес нетто: 180 кг
 """
 
@@ -76,16 +76,15 @@ def test_text_review_excel_round_trip(client, monkeypatch):
     assert review["parties"]["client"]["inn"] == "0000000025"
     assert review["parties"]["client"]["kpp"] == "000000002"
     assert review["parties"]["client"]["phone"]
-    assert "Пример" in review["parties"]["client"]["address"]
+    assert "Образцовая" in review["parties"]["client"]["address"]
     assert review["parties"]["shipper"]["phone"]
     assert "Николай" in review["parties"]["shipper"]["contact_person"]
     assert review["parties"]["consignee"]["inn"] == "0000000032"
-    assert review["parties"]["consignee"]["ogrn"] == "0000000000003"
+    assert review["parties"]["consignee"]["ogrn"] == "0000000000001"
     assert review["parties"]["forwarder"]["inn"] == forwarder["inn"]
-    assert review["parties"]["forwarder"]["inn"] != "0000000018"
+    assert review["parties"]["forwarder"]["inn"] != "0000000096"
     assert review["parties"]["forwarder"]["name"] == forwarder["name"]
     assert any("профиля компании" in item for item in review["warnings"])
-    assert not any("Образец-линия" in item for item in review["warnings"])
     shipment = review["shipment"]
     assert "Образцовая" in shipment["load.address"]
     assert shipment["load.date_from"] == "2026-12-04"
@@ -100,7 +99,7 @@ def test_text_review_excel_round_trip(client, monkeypatch):
     assert "паллет" in shipment["cargo.packaging"]
     assert shipment["cargo.dimensions"] == "130*80*170 см"
     assert shipment["cargo.special_conditions"] == "выгрузка по времени"
-    assert "Переславль" in shipment["doc.route"]
+    assert "Образцов" in shipment["doc.route"]
     assert review["missing"]["pe1"]["fields"] == []
 
     review["shipment"]["cargo.special_conditions"] = "выгрузка по времени, пропуск на склад"
@@ -127,7 +126,7 @@ def test_text_review_excel_round_trip(client, monkeypatch):
     assert restored["parties"]["shipper"]["address"] == review["parties"]["shipper"]["address"]
     assert restored["parties"]["shipper"]["contact_person"] == review["parties"]["shipper"]["contact_person"]
     assert restored["parties"]["consignee"]["inn"] == "0000000032"
-    assert restored["parties"]["consignee"]["ogrn"] == "0000000000003"
+    assert restored["parties"]["consignee"]["ogrn"] == "0000000000001"
     assert restored["parties"]["forwarder"]["inn"] == forwarder["inn"]
     assert restored["parties"]["forwarder"]["kpp"] == forwarder["kpp"]
     assert restored["parties"]["forwarder"]["name"] == forwarder["name"]
@@ -149,7 +148,7 @@ def test_text_review_excel_round_trip(client, monkeypatch):
     assert got["cargo.dimensions"] == "130*80*170 см"
     assert got["cargo.special_conditions"] == "выгрузка по времени, пропуск на склад"
     assert got["doc.route"] == shipment["doc.route"]
-    assert "0000000018" not in str(restored["parties"]["forwarder"])
+    assert "0000000096" not in str(restored["parties"]["forwarder"])
 
 
 def test_client_xml_ok_and_missing(client, monkeypatch):
@@ -168,7 +167,7 @@ def test_client_xml_ok_and_missing(client, monkeypatch):
     assert 'ВесБрутто="200"' in text
     assert 'ВрДостГр="10:00-16:00+03:00"' in text
     assert "ТЕО-100" in text
-    assert "Иванов" in text
+    assert "Образцов" in text
     assert xml.headers["x-xsd-validation"] == "unavailable"
     assert "1110486" in text
     assert "5.01" in text
@@ -239,7 +238,7 @@ def test_client_page_and_forwarder(client):
     assert "Вставьте текст заявки" in page.text
     assert "Скачайте Excel и отправьте его экспедитору" in page.text
     assert "В Контур.Диадок загрузите этот XML" in page.text
-    assert "Образец-линия" not in page.text
+    assert "2BM-" not in page.text
     assert "Вводить их не нужно" not in page.text
     assert 'id="forwarder-card"' not in page.text
     assert 'href="/client/sample"' in page.text
@@ -256,9 +255,9 @@ def test_docx_upload_uses_order_parser(client, tmp_path):
     path = tmp_path / "order.docx"
     lines = [
         "Заказчик: ООО \"Образец-заказчик\", ИНН 0000000025, КПП 000000002",
-        "Грузополучатель: ООО «Образец-получатель», ИНН 0000000032, КПП 000000002",
-        "Адрес погрузки: Образцов, Образцовая проток 14",
-        "Адрес разгрузки: Переславль-Залесский, пл. Учебная, д. 2Р",
+        "Грузополучатель: ООО «Образец-получатель», ИНН 0000000032, КПП 000000003",
+        "Адрес погрузки: г. Примерск, ул. Образцовая, д. 8",
+        "Адрес разгрузки: г. Образцов, ул. Учебная, д. 2",
         "Груз: оборудование",
         "Номер заявки: ДОК-1",
         "Дата документа: 04.12.2026",

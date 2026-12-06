@@ -22,21 +22,21 @@ from epd_service.adapters.excel import (
 )
 from epd_service.api.main import app, shipments
 
-KIPER_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "kiper_template.xlsx"
+CONTRACT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_contract.xlsx"
 
-FORWARDER_EDO = "2BM-0000000018-000000001-201801010101010101001"
+FORWARDER_EDO = "2BM-0000000018-000000001-000000000000000000001"
 
 
 def _values(**overrides):
     data = {
         "meta.schema": "EPD-SHEET v1",
         "meta.template_version": 1,
-        "doc.number": "1000006",
+        "doc.number": "1001",
         "doc.date": date(2026, 11, 25),
         "doc.trn_number": "ТРН-15",
         "doc.func": "Заявка",
         "doc.city": "г. Образцов",
-        "doc.route": "Образцов, Мос.обл. - Образцов",
+        "doc.route": "г. Примерск — г. Образцов",
         "doc.vehicle_count": 1,
         "contract.name": "Договор ТЭО",
         "contract.number": "105",
@@ -44,8 +44,8 @@ def _values(**overrides):
         "client.type": "ИП",
         "client.name": "ИП Образцов Пётр Учебнович",
         "client.inn": "000000000184",
-        "client.address": "197000, г. Образцов, ул. Примерная, д. 1",
-        "client.phone": "+7-921-000-00-01",
+        "client.address": "000000, г. Образцов, ул. Учебная, д. 1",
+        "client.phone": "+7-000-000-00-01",
         "client.edo_id": "2BM-000000000184-000000000000000000000000001",
         "client.signatory_fio": "Образцов Пётр Учебнович",
         "client.signatory_position": "Индивидуальный предприниматель",
@@ -55,7 +55,7 @@ def _values(**overrides):
         "forwarder.inn": "0000000018",
         "forwarder.kpp": "000000001",
         "forwarder.ogrn": "0000000000001",
-        "forwarder.address": "196000, г. Образцов, ул. Учебная, д. 6",
+        "forwarder.address": "000001, г. Образцов, ул. Учебная, д. 1",
         "forwarder.phone": "+7-000-000-00-01",
         "forwarder.edo_id": FORWARDER_EDO + " ",
         "forwarder.signatory_fio": "Образцов Артём Учебнович",
@@ -65,48 +65,48 @@ def _values(**overrides):
         "shipper.name": "ООО «Образец-склад»",
         "shipper.inn": "0000000057",
         "shipper.kpp": "000000005",
-        "shipper.address": "115230, г. Примерск, 1-й Учебный пр-д, д. 10, стр. 1",
-        "shipper.index": "115230",
-        "shipper.region_code": "77",
+        "shipper.address": "000005, г. Примерск, ул. Образцовая, д. 5",
+        "shipper.index": "000005",
+        "shipper.region_code": "00",
         "shipper.phone": "+7-000-000-00-05",
         "shipper.contact_person": "Диспетчер склада",
-        "shipper.edo_id": "2BM-0000000057-000000005-201801010101010101005",
+        "shipper.edo_id": "2BM-0000000057-000000005-000000000000000000005",
         "consignee.type": "ЮЛ",
-        "consignee.name": "ООО «Образец-банк»",
+        "consignee.name": "ООО «Образец-получатель»",
         "consignee.inn": "0000000032",
         "consignee.kpp": "000000003",
-        "consignee.address": "117312, г. Примерск, ул. Вавилова, д. 19",
-        "consignee.phone": "+7-000-000-00-02",
-        "consignee.contact_person": "Иванов Иван",
-        "consignee.edo_id": "2BM-0000000032-000000003-201801010101010101003",
+        "consignee.address": "000003, г. Образцов, ул. Учебная, д. 3",
+        "consignee.phone": "+7-000-000-00-03",
+        "consignee.contact_person": "Образцова Анна",
+        "consignee.edo_id": "2BM-0000000032-000000003-000000000000000000003",
         "carrier.type": "ЮЛ",
-        "carrier.name": "ООО «Образец-линия»",
-        "carrier.inn": "0000000064",
+        "carrier.name": "ООО «Образец-перевозчик»",
+        "carrier.inn": "0000000040",
         "carrier.kpp": "000000004",
-        "carrier.ogrn": "0000000000004",
-        "carrier.address": "192236, г. Образцов, ул. Учебная, д. 6",
+        "carrier.ogrn": "0000000000002",
+        "carrier.address": "000004, г. Образцов, ул. Учебная, д. 4",
         "carrier.phone": "+7-000-000-00-04",
-        "carrier.edo_id": "2BM-0000000064-000000004-201801010101010101004",
-        "carrier.signatory_fio": "Образцов Артём Учебнович",
+        "carrier.edo_id": "2BM-0000000040-000000004-000000000000000000004",
+        "carrier.signatory_fio": "Образцова Мария Учебна",
         "roles.go_is_forwarder": "да",
         "roles.loader_same_as_go": "2",
         "roles.owner_same_as_go": "2",
         "roles.notify_on_arrival": "да",
         "roles.forwarder_takes_cargo": "нет",
-        "load.address": "140073, Московская обл., г. Образцов, Учебный проезд, д. 3",
-        "load.lat": 55.65431,
-        "load.lon": 37.888459,
+        "load.address": "000008, г. Примерск, ул. Образцовая, д. 8",
+        "load.lat": 0,
+        "load.lon": 0,
         "load.date_from": date(2026, 11, 23),
         "load.time_from": "09:30",
         "load.date_to": date(2026, 11, 23),
         "load.time_to": "18:00",
-        "unload.address": "197376, г. Образцов, пр-кт Учебная, д. 67",
+        "unload.address": "000002, г. Образцов, ул. Учебная, д. 2",
         "unload.date_from": date(2026, 11, 24),
         "unload.time_from": "9:00",
         "unload.time_to": "10:00",
-        "pickup.address": "склад Образцов",
+        "pickup.address": "склад Образец",
         "pickup.datetime": "23.11.2026 09:30",
-        "cargo.name": "Интерактивные панели",
+        "cargo.name": "оборудование",
         "cargo.places": "77",
         "cargo.packaging": "паллеты",
         "cargo.package_code": "PX",
@@ -126,26 +126,26 @@ def _values(**overrides):
         "cargo.documents": "ТН, ТТН",
         "cargo.food_flag": "нет",
         "cargo.sanitary_notes": "Отсутствуют",
-        "vehicle.make": "Mercedes-Benz Actros 254",
-        "vehicle.body_type": "рефрижератор",
-        "vehicle.plate": "А 000 АА 10",
+        "vehicle.make": "ГАЗ 3302",
+        "vehicle.body_type": "тент",
+        "vehicle.plate": "А 000 АА 00",
         "vehicle.ownership": "1",
         "vehicle.capacity_t": 20,
         "vehicle.volume_m3": 82,
-        "vehicle.sts": "7801123456",
+        "vehicle.sts": "00 00 000001",
         "vehicle.kind": "Автомобильный",
-        "trailer.plate": "ВК 4015/47",
+        "trailer.plate": "А000АА90",
         "trailer.type": "полуприцеп",
         "trailer.ownership": "1",
         "driver.last_name": "Образцов",
-        "driver.first_name": "Алексей",
-        "driver.middle_name": "Николаевич",
-        "driver.phone": "8-000-000-00-03",
-        "driver.passport_series": "4020",
+        "driver.first_name": "Дмитрий",
+        "driver.middle_name": "Учебнович",
+        "driver.phone": "+7-000-000-00-03",
+        "driver.passport_series": "0001",
         "driver.passport_number": "000001",
-        "driver.passport_issued_by": "ГУ МВД РОССИИ ПО Г. ОБРАЗЦОВУ",
-        "driver.passport_issued_date": date(2021, 4, 27),
-        "driver.license_series": "9903",
+        "driver.passport_issued_by": "Учебный пункт",
+        "driver.passport_issued_date": date(2010, 1, 1),
+        "driver.license_series": "0001",
         "driver.license_number": "000002",
         "driver.license_date": date(2018, 9, 21),
         "driver.waybill": "ПЛ-10 от 23.11.2026",
@@ -215,12 +215,12 @@ def _write(path, sheets):
 def _assert_mapped(card):
     assert card.schema_version == "EPD-SHEET v1"
     assert card.template_version == "1"
-    assert card.number == "1000006"
+    assert card.number == "1001"
     assert card.date == date(2026, 11, 25)
     assert card.trn_number == "ТРН-15"
     assert card.doc_func == "Заявка"
     assert card.doc_city == "г. Образцов"
-    assert card.route.startswith("Образцов")
+    assert card.route.startswith("г. Примерск")
     assert card.vehicle_count == 1
     assert card.contract_name == "Договор ТЭО"
     assert card.contract_number == "105"
@@ -228,13 +228,13 @@ def _assert_mapped(card):
 
     assert card.customer.is_individual is True
     assert card.customer.last_name == "Образцов"
-    assert card.customer.first_name == "Александр"
+    assert card.customer.first_name == "Пётр"
     assert card.customer.inn == "000000000184"
     assert card.customer.edo_id == "2BM-000000000184-000000000000000000000000001"
     assert card.customer.signer == "Образцов Пётр Учебнович"
     assert card.customer.signer_position == "Индивидуальный предприниматель"
     assert card.customer_signatory == "Образцов Пётр Учебнович"
-    assert "Примерная" in card.customer.address
+    assert "Учебная" in card.customer.address
 
     assert card.forwarder.name.startswith("ООО")
     assert card.forwarder.inn == "0000000018"
@@ -246,21 +246,21 @@ def _assert_mapped(card):
 
     assert "Образец-склад" in card.shipper.name
     assert card.shipper.inn == "0000000057"
-    assert card.shipper.postal_index == "115230"
-    assert card.shipper.region_code == "77"
+    assert card.shipper.postal_index == "000005"
+    assert card.shipper.region_code == "00"
     assert card.shipper_contact == "Диспетчер склада"
 
-    assert card.consignee.name == "ООО «Образец-банк»"
+    assert card.consignee.name == "ООО «Образец-получатель»"
     assert card.consignee.inn == "0000000032"
-    assert card.consignee.phone == "+7-000-000-00-02"
-    assert card.consignee_contact == "Иванов Иван"
+    assert card.consignee.phone == "+7-000-000-00-03"
+    assert card.consignee_contact == "Образцова Анна"
 
     assert card.carrier is not None
-    assert card.carrier.name == "ООО «Образец-линия»"
-    assert card.carrier.inn == "0000000064"
+    assert card.carrier.name == "ООО «Образец-перевозчик»"
+    assert card.carrier.inn == "0000000040"
     assert card.carrier.kpp == "000000004"
-    assert card.carrier.signer == "Образцов Артём Учебнович"
-    assert card.carrier_signatory == "Образцов Артём Учебнович"
+    assert card.carrier.signer == "Образцова Мария Учебна"
+    assert card.carrier_signatory == "Образцова Мария Учебна"
 
     assert card.go_is_forwarder is True
     assert card.forwarder_takes_cargo is False
@@ -268,7 +268,7 @@ def _assert_mapped(card):
     assert card.loader_same_as_go == "2"
     assert card.owner_same_as_go == "2"
 
-    assert "Образцов" in card.loading_address
+    assert "Образцовая" in card.loading_address
     assert "Учебная" in card.unloading_address
     assert card.loading_date == date(2026, 11, 23)
     assert card.loading_date_to == date(2026, 11, 23)
@@ -278,12 +278,12 @@ def _assert_mapped(card):
     assert card.unloading_time_from == "09:00"
     assert card.unloading_time_to == "10:00"
     assert card.loading_window == "с 09:30 до 18:00"
-    assert card.load_lat == pytest.approx(55.65431)
-    assert card.pickup_address == "склад Образцов"
+    assert card.load_lat == pytest.approx(0)
+    assert card.pickup_address == "склад Образец"
     assert card.pickup_datetime == "23.11.2026 09:30"
 
     item = card.cargo_items[0]
-    assert item.name == "Интерактивные панели"
+    assert item.name == "оборудование"
     assert item.places == 77
     assert item.weight_gross == pytest.approx(1234.5)
     assert item.weight_net == pytest.approx(1000.25)
@@ -297,11 +297,11 @@ def _assert_mapped(card):
     assert card.loading_method == "Задняя"
     assert card.accompanying_documents == "ТН, ТТН"
 
-    assert card.vehicle_make == "Mercedes-Benz Actros 254"
-    assert card.vehicle_body_type == "рефрижератор"
-    assert card.vehicle_plate == "А000АА10"
-    assert card.vehicle == "Mercedes-Benz Actros 254, А000АА10"
-    assert card.trailer_plate == "ВК4015/47"
+    assert card.vehicle_make == "ГАЗ 3302"
+    assert card.vehicle_body_type == "тент"
+    assert card.vehicle_plate == "А000АА00"
+    assert card.vehicle == "ГАЗ 3302, А000АА00"
+    assert card.trailer_plate == "А000АА90"
     assert card.trailer_type == "полуприцеп"
     assert card.vehicle_ownership == "1"
     assert card.vehicle_capacity_t == 20
@@ -311,10 +311,10 @@ def _assert_mapped(card):
 
     assert card.driver_name == "Образцов Дмитрий Учебнович"
     assert card.driver_last_name == "Образцов"
-    assert card.driver_phone == "8-000-000-00-03"
-    assert "4020" in card.driver_passport
+    assert card.driver_phone == "+7-000-000-00-03"
+    assert "0001" in card.driver_passport
     assert "000001" in card.driver_passport
-    assert card.driver_passport_issued_date == date(2021, 4, 27)
+    assert card.driver_passport_issued_date == date(2010, 1, 1)
     assert card.driver_license_number == "000002"
     assert card.driver_license_date == date(2018, 9, 21)
     assert card.driver_waybill.startswith("ПЛ-10")
@@ -383,7 +383,7 @@ def test_keys_without_marker_still_select_the_first_matching_sheet(tmp_path):
     path = tmp_path / "no-marker.xlsx"
     _write(path, [("Форма менеджера", _rows(values))])
     card = excel_to_card(str(path))
-    assert card.number == "1000006"
+    assert card.number == "1001"
     assert card.schema_version == "EPD-SHEET v1"
     assert any("meta.schema" in warning for warning in card.warnings)
 
@@ -406,7 +406,7 @@ def test_keys_without_marker_still_select_the_first_matching_sheet(tmp_path):
     assert "Черновик" in message
     assert "Не заполнены" not in message
     assert "1. Поручение" in message
-    assert "Договор-заявка Образец-линия" in message
+    assert "Договор-заявка" in message
 
 
 def test_first_of_several_marker_sheets_is_used_and_reported(tmp_path):
@@ -419,7 +419,7 @@ def test_first_of_several_marker_sheets_is_used_and_reported(tmp_path):
         ("Данные (2)", _rows(second)),
     ])
     card = excel_to_card(str(path))
-    assert card.number == "1000006"
+    assert card.number == "1001"
     assert any("Данные (2)" in warning for warning in card.warnings)
 
 
@@ -438,7 +438,7 @@ def test_missing_required_key_lists_the_key_and_manager_label(tmp_path):
 
 def test_plate_length_and_non_numeric_weight_are_rejected(tmp_path):
     long_plate = _values()
-    long_plate["vehicle.plate"] = "А000АА107"
+    long_plate["vehicle.plate"] = "А000АА0000"
     path = tmp_path / "plate.xlsx"
     _write(path, [("ДАННЫЕ", _rows(long_plate))])
     with pytest.raises(ExcelTemplateError) as plate_error:
@@ -463,14 +463,14 @@ def test_plate_length_and_non_numeric_weight_are_rejected(tmp_path):
 def test_inn_checksum_edo_spaces_and_numeric_inn_are_warnings(tmp_path):
     values = _values()
     values["client.inn"] = "0000000001"
-    values["client.edo_id"] = "2BM-0000000018-000000001-201801010101010101001"
-    values["forwarder.inn"] = 0000000018
-    values["forwarder.edo_id"] = "2BM-0000000018-000000001- 201811270234049747424"
+    values["client.edo_id"] = FORWARDER_EDO
+    values["forwarder.inn"] = 1111111117
+    values["forwarder.edo_id"] = "2BM-0000000018-000000001- 000000000000000000001"
     path = tmp_path / "warn.xlsx"
     _write(path, [("ДАННЫЕ", _rows(values))])
     card = excel_to_card(str(path))
-    assert card.number == "1000006"
-    assert card.forwarder.inn == "0000000018"
+    assert card.number == "1001"
+    assert card.forwarder.inn == "1111111117"
     assert card.forwarder.edo_id == FORWARDER_EDO
     blob = " ".join(card.warnings)
     assert "контрольной суммы" in blob
@@ -506,7 +506,7 @@ def test_legacy_templates_still_win_when_there_is_no_epd_sheet(tmp_path):
     sh.cell(4, 2).value = "ПЭ-СТАРАЯ"
     sh.cell(5, 2).value = datetime(2024, 1, 15)
     sh.cell(8, 2).value = "ООО Ромашка"
-    sh.cell(9, 2).value = "0000000032"
+    sh.cell(9, 2).value = "0000000018"
     sh.cell(30, 2).value = "Примерск"
     sh.cell(31, 2).value = "Казань"
     sh.cell(36, 2).value = "ТНП"
@@ -518,10 +518,10 @@ def test_legacy_templates_still_win_when_there_is_no_epd_sheet(tmp_path):
     assert legacy.customer.name == "ООО Ромашка"
     assert legacy.carrier is None
 
-    kiper = excel_to_card(str(KIPER_FIXTURE))
-    assert kiper.schema_version is None
-    assert kiper.number == "1000004"
-    assert kiper.carrier.inn == "000000000258"
+    contract = excel_to_card(str(CONTRACT_FIXTURE))
+    assert contract.schema_version is None
+    assert contract.number == "1004"
+    assert contract.carrier.inn == "000000000258"
 
 
 def test_legacy_poruchenie_xls_is_still_read(tmp_path):
@@ -532,7 +532,7 @@ def test_legacy_poruchenie_xls_is_still_read(tmp_path):
     sheet.write(3, 1, "ПЭ-XLS")
     sheet.write(4, 1, datetime(2024, 5, 6), style)
     sheet.write(7, 1, "ООО Ромашка")
-    sheet.write(8, 1, "0000000032")
+    sheet.write(8, 1, "0000000018")
     sheet.write(29, 1, "Примерск, склад")
     sheet.write(30, 1, "Казань, терминал")
     sheet.write(35, 1, "ТНП")
@@ -545,7 +545,7 @@ def test_legacy_poruchenie_xls_is_still_read(tmp_path):
     assert card.number == "ПЭ-XLS"
     assert card.date == date(2024, 5, 6)
     assert card.customer.name == "ООО Ромашка"
-    assert card.customer.inn == "0000000032"
+    assert card.customer.inn == "0000000018"
     assert card.loading_address == "Примерск, склад"
     assert card.cargo_items[0].name == "ТНП"
     assert card.cargo_items[0].places == 4
@@ -577,7 +577,7 @@ def test_upload_generates_pe1_ezz_and_etrn(client, tmp_path):
     created = _upload(client, path, "data.xlsx")
     assert created.status_code == 200, created.text
     body = created.json()
-    assert body["number"] == "1000006"
+    assert body["number"] == "1001"
     assert "warnings" not in body
     shipment_id = body["id"]
 
@@ -589,20 +589,20 @@ def test_upload_generates_pe1_ezz_and_etrn(client, tmp_path):
     assert stored_body["schema_version"] == "EPD-SHEET v1"
     assert stored_body["customer"]["edo_id"] == "2BM-000000000184-000000000000000000000000001"
     assert stored_body["customer"]["signer"] == "Образцов Пётр Учебнович"
-    assert stored_body["carrier"]["inn"] == "0000000064"
-    assert stored_body["vehicle_plate"] == "А000АА10"
+    assert stored_body["carrier"]["inn"] == "0000000040"
+    assert stored_body["vehicle_plate"] == "А000АА00"
     assert stored_body["cargo_items"][0]["weight_gross"] == pytest.approx(1234.5)
 
     pe1 = client.post(f"/shipments/{shipment_id}/documents/pe1")
     assert pe1.status_code == 200, pe1.text
     pe1_xml = pe1.content.decode("utf-8")
-    assert "1000006" in pe1_xml
+    assert "1001" in pe1_xml
     assert "Образцов" in pe1_xml
-    assert "Образец" in pe1_xml
+    assert "Образец-экспедитор" in pe1_xml
     assert "Образец-склад" in pe1_xml
-    assert "Образец-банк" in pe1_xml
-    assert "Образцов" in pe1_xml
-    assert "Интерактивные панели" in pe1_xml
+    assert "Образец-получатель" in pe1_xml
+    assert "Примерск" in pe1_xml
+    assert "оборудование" in pe1_xml
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
     assert ezz.status_code == 400, ezz.text
@@ -611,8 +611,8 @@ def test_upload_generates_pe1_ezz_and_etrn(client, tmp_path):
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
     assert etrn.status_code == 200, etrn.text
     etrn_xml = etrn.content.decode("windows-1251")
-    assert "1000006" in etrn_xml
-    assert "Образец" in etrn_xml
+    assert "1001" in etrn_xml
+    assert "Образец-экспедитор" in etrn_xml
 
 
 def test_xls_upload_generates_the_same_documents(client, tmp_path):
@@ -677,7 +677,7 @@ def test_ezz_and_etrn_report_their_own_missing_keys(client, tmp_path):
 def test_inn_warning_is_returned_with_the_upload(client, tmp_path):
     values = _values()
     values["consignee.inn"] = "0000000001"
-    values["consignee.edo_id"] = "2BM-0000000032-000000003-201801010101010101003"
+    values["consignee.edo_id"] = "2BM-0000000032-000000003-000000000000000000003"
     path = tmp_path / "bad-inn.xlsx"
     _write(path, [("ДАННЫЕ", _rows(values))])
     created = _upload(client, path, "bad-inn.xlsx")

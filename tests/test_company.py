@@ -44,7 +44,7 @@ def test_empty_profile_does_not_pick_a_directory_row(monkeypatch):
 def test_profile_inn_uses_the_matching_directory_row(monkeypatch):
     record = next(
         item for item in load_directory()["counterparties"]
-        if "образец" in (item.get("short_name") or "").casefold()
+        if "образец-экспедитор" in (item.get("short_name") or "").casefold()
     )
     monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps({"inn": record["inn"]}, ensure_ascii=False))
     found = party_from_profile(load_directory()["counterparties"])
@@ -61,8 +61,7 @@ def test_profile_name_is_not_taken_from_the_directory(monkeypatch):
     found = party_from_profile(load_directory()["counterparties"])
     assert found["name"] == "ООО «Профиль-образец»"
     assert "inn" not in found
-    assert "Образец" not in found["name"]
-    assert "Образец" not in found["name"]
+    assert found["name"] == "ООО «Профиль-образец»"
 
 
 def test_broken_profile_is_rejected(monkeypatch):
@@ -78,8 +77,7 @@ def test_missing_document_date_is_not_today_and_ids_are_not_invented():
     assert 'ДатаДок=""' in xml
     assert "ДатОтгр" not in xml
     assert "2BM-" not in xml
-    assert "Образец" not in xml
-    assert "Образец" not in xml
+    assert "Образец-экспедитор" not in xml
 
     dated = generate_pe1(_card())
     assert 'ДатаДок="01.12.2026"' in dated
@@ -87,7 +85,7 @@ def test_missing_document_date_is_not_today_and_ids_are_not_invented():
 
     ezz = generate_ezz(_card(date=None))
     assert f'ДатаЗак="{today}"' not in ezz
-    assert "Образец" not in ezz
+    assert "Образец-экспедитор" not in ezz
     assert "2BM-" not in ezz
 
 
@@ -162,6 +160,6 @@ def test_intake_page_keeps_document_date_and_client_rate():
     assert "setDocumentDate(todayIso())" in text
     assert 'replace(/\\s/g, "")' in text
     client = (root / "client.html").read_text(encoding="utf-8")
-    assert "Образец-линия" not in client
+    assert "2BM-" not in client
     assert "Вводить их не нужно" not in client
     assert "isoDate" in client

@@ -9,8 +9,8 @@ from epd_service.api.main import app, shipments
 from epd_service.intake.directory import SEED_PATH, load_directory
 from tests.session_login import WORK_TOKEN, login_work
 
-SEED_PLATE = "А000АА10"
-SEED_PASSPORT = "000001"
+SEED_PLATE = "A000AA02"
+SEED_PASSPORT = "УЧ9003"
 
 
 def test_directory_is_closed_without_a_token(monkeypatch, tmp_path):

@@ -19,7 +19,7 @@ _DATE_FORMATS = (
 
 
 class ExcelTemplateError(ValueError):
-    """Workbook is not EPD-SHEET, «1. Поручение», or a Образец-линия contract."""
+    """Workbook is not EPD-SHEET, «1. Поручение», or a contract sheet."""
 
     def __init__(self, detail: str, sheets: Optional[list[str]] = None):
         super().__init__(detail)
@@ -122,7 +122,7 @@ def _parse_party(name: str, inn: str = "", is_ip: bool = False) -> Party:
     return party
 
 
-KIPER_SHEET = "Договор-заявка Образец-линия"
+CONTRACT_SHEET = "Договор-заявка"
 
 _INN_RE = re.compile(r"ИНН\s*[:.]?\s*(\d{10}|\d{12})\b", re.IGNORECASE)
 _KPP_RE = re.compile(r"КПП\s*[:.]?\s*(\d{9})\b", re.IGNORECASE)
@@ -155,7 +155,7 @@ def _unrecognized_workbook_message(available: list[str]) -> str:
     else:
         listed = "нет листов"
     return (
-        "В файле нет листа EPD-SHEET v1, «1. Поручение» или «Договор-заявка Образец-линия». "
+        "В файле нет листа EPD-SHEET v1, «1. Поручение» или «Договор-заявка». "
         f"Доступные листы: {listed}"
     )
 
@@ -167,16 +167,21 @@ def _find_poruchenie(names: list[str]) -> Optional[str]:
     return None
 
 
-def _is_kiper_sheet(name: str) -> bool:
+def _is_contract_sheet(name: str) -> bool:
+    """A filled УФЗ keeps its own «Договор-заявка ТЭ/ИПК» sheets. Those are output, not this form."""
     title = _fold(name)
-    return "договор-заявка" in title and "образец" in title
+    if "договор-заявка" not in title:
+        return False
+    if title.endswith(" тэ") or title.endswith(" ипк"):
+        return False
+    return True
 
 
-def _find_kiper(names: list[str]) -> Optional[str]:
-    matches = [name for name in names if _is_kiper_sheet(name)]
+def _find_contract_sheet(names: list[str]) -> Optional[str]:
+    matches = [name for name in names if _is_contract_sheet(name)]
     if not matches:
         return None
-    exact = [name for name in matches if _fold(name) == _fold(KIPER_SHEET)]
+    exact = [name for name in matches if _fold(name) == _fold(CONTRACT_SHEET)]
     return exact[0] if exact else matches[0]
 
 
@@ -363,8 +368,8 @@ def _card_from_poruchenie(sh) -> ShipmentCard:
     )
 
 
-def _card_from_kiper(sh) -> ShipmentCard:
-    """Read «Договор-заявка Образец-линия».
+def _card_from_contract(sh) -> ShipmentCard:
+    """Read a «Договор-заявка» sheet.
 
     Columns F–J of that sheet are a scratch area (prompts and pasted
     payment details), not the contract, so they are ignored.
@@ -493,7 +498,7 @@ def excel_to_card(excel_path: str) -> ShipmentCard:
     """Read a shipment card from .xls, .xlsx, or .xlsm.
 
     An EPD-SHEET key-value sheet wins, wherever it sits in the workbook.
-    Without one, the flat «1. Поручение» template and the Образец-линия
+    Without one, the flat «1. Поручение» template and a «Договор-заявка»
     contract sheet are still accepted.
     """
     from .epd_sheet import card_from_universal, find_universal_sheet, load_sheets
@@ -508,7 +513,7 @@ def excel_to_card(excel_path: str) -> ShipmentCard:
     poruchenie = _find_poruchenie(names)
     if poruchenie:
         return _card_from_poruchenie(by_title[poruchenie])
-    kiper = _find_kiper(names)
-    if kiper:
-        return _card_from_kiper(by_title[kiper])
+    contract = _find_contract_sheet(names)
+    if contract:
+        return _card_from_contract(by_title[contract])
     raise ExcelTemplateError(_unrecognized_workbook_message(names), sheets=names)

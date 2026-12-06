@@ -6,12 +6,12 @@ import openpyxl
 from epd_service.adapters.excel import (
     REQUIRED_SHEET,
     ExcelTemplateError,
-    _card_from_kiper,
+    _card_from_contract,
     _parse_date,
     excel_to_card,
 )
 
-KIPER_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "kiper_template.xlsx"
+CONTRACT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_contract.xlsx"
 
 
 def test_excel_serial_dates_are_not_dropped():
@@ -46,11 +46,11 @@ def test_excel_to_card_reads_dates_numbers_and_text(tmp_path):
     sh.cell(4, 2).value = "ПЭ-010"
     sh.cell(5, 2).value = datetime(2024, 1, 15)
     sh.cell(8, 2).value = "ООО Ромашка"
-    sh.cell(9, 2).value = 0000000032  # numeric INN must not become "0000000032.0"
-    sh.cell(10, 2).value = "770701001"
+    sh.cell(9, 2).value = 1111111117  # numeric INN must not become "1111111117.0"
+    sh.cell(10, 2).value = "000000001"
     sh.cell(14, 2).value = "ООО Экспедитор"
-    sh.cell(15, 2).value = "7812345678"
-    sh.cell(16, 2).value = "781201001"
+    sh.cell(15, 2).value = "0000000025"
+    sh.cell(16, 2).value = "000000002"
     sh.cell(30, 2).value = "Примерск, склад"
     sh.cell(31, 2).value = "Казань, терминал"
     sh.cell(32, 2).value = 45352  # 2024-03-01
@@ -68,7 +68,7 @@ def test_excel_to_card_reads_dates_numbers_and_text(tmp_path):
     card = excel_to_card(str(path))
     assert card.number == "ПЭ-010"
     assert card.date == date(2024, 1, 15)
-    assert card.customer.inn == "0000000032"
+    assert card.customer.inn == "1111111117"
     assert card.customer.name == "ООО Ромашка"
     assert card.loading_address == "Примерск, склад"
     assert card.unloading_address == "Казань, терминал"
@@ -101,61 +101,60 @@ def test_missing_sheet_lists_available_sheets(tmp_path):
         raise AssertionError("expected ExcelTemplateError")
 
     assert "1. Поручение" in message
-    assert "Договор-заявка Образец-линия" in message
+    assert "Договор-заявка" in message
     assert "Смета" in message
     assert "Справочник" in message
 
 
-def test_kiper_template_maps_the_contract_sheet():
-    card = excel_to_card(str(KIPER_FIXTURE))
+def test_contract_template_maps_the_contract_sheet():
+    card = excel_to_card(str(CONTRACT_FIXTURE))
 
-    assert card.number == "1000004"
+    assert card.number == "1004"
     assert card.date == date(2025, 3, 21)
     assert card.contract_number is None
     assert card.contract_date is None
 
-    assert card.customer.name == "ООО «Образец-линия»"
-    assert card.customer.inn == "0000000064"
-    assert card.customer.kpp == "000000004"
-    assert card.customer.ogrn == "0000000000004"
+    assert card.customer.name == "ООО «Образец-экспедитор»"
+    assert card.customer.inn == "0000000018"
+    assert card.customer.kpp == "000000001"
+    assert card.customer.ogrn == "0000000000001"
     assert "Учебная" in card.customer.address
     assert "Телефон" not in card.customer.address
-    assert card.customer.phone == "+7-000-000-00-04"
+    assert card.customer.phone == "+7-000-000-00-01"
     assert card.customer.is_individual is False
 
-    assert card.forwarder.name == "ООО «Образец-линия»"
-    assert card.forwarder.inn == "0000000064"
-    assert card.forwarder.kpp == "000000004"
-    assert card.forwarder.ogrn == "0000000000004"
+    assert card.forwarder.name == "ООО «Образец-экспедитор»"
+    assert card.forwarder.inn == "0000000018"
+    assert card.forwarder.kpp == "000000001"
+    assert card.forwarder.ogrn == "0000000000001"
 
     assert card.carrier is not None
     assert card.carrier.is_individual is True
     assert card.carrier.last_name == "Образцов"
-    assert card.carrier.first_name == "Михаил"
-    assert card.carrier.middle_name == "Владимирович"
+    assert card.carrier.first_name == "Пётр"
+    assert card.carrier.middle_name == "Учебнович"
     assert card.carrier.inn == "000000000258"
     assert card.carrier.ogrn == "000000000000002"
     assert card.carrier.phone == "+7-000-000-00-02"
 
-    assert card.shipper.name == 'ООО "Образец-отправка"'
+    assert card.shipper.name == "ООО «Образец-отправка»"
     assert card.shipper.inn == "0000000089"
-    assert card.shipper.kpp == "000000008"
-    assert "Ташкентская" in card.shipper.address
-    assert card.shipper.phone == "8-000-000-00-08"
+    assert "Образцовая" in card.shipper.address
+    assert card.shipper.phone == "+7-000-000-00-08"
     assert card.shipper_contact == "Образцов Сергей"
 
-    assert 'Образец-завод' in card.consignee.name
+    assert "Образец-завод" in card.consignee.name
     assert card.consignee.inn is None
-    assert "Примерский" in card.consignee.address
-    assert card.consignee.phone == "8-000-000-00-10"
-    assert card.consignee_contact == "Алексей Антонов"
+    assert "Учебная" in card.consignee.address
+    assert card.consignee.phone == "+7-000-000-00-10"
+    assert card.consignee_contact == "Образцова Анна"
 
-    assert "Учебный" in card.loading_address
+    assert "Образцовая" in card.loading_address
     assert card.loading_date == date(2025, 3, 24)
     assert "9:00" in card.loading_window
-    assert "Учебная площадка" in card.unloading_address
+    assert "Учебная" in card.unloading_address
     assert card.unloading_date == date(2025, 3, 26)
-    assert card.route == "Дно, Псковская обл. - Казань, Респ.Татарстан"
+    assert card.route == "г. Примерск - г. Образцов"
 
     item = card.cargo_items[0]
     assert item.name == "Генераторы (2 шт)"
@@ -166,8 +165,8 @@ def test_kiper_template_maps_the_contract_sheet():
     assert item.packaging == "подставки"
     assert "150*150*150" in item.dimensions
     assert card.loading_method == "Верхняя"
-    assert card.cargo_value == 3000000
-    assert "01211" in card.insurance_policy
+    assert card.cargo_value == 100000
+    assert "ОБРАЗЕЦ" in card.insurance_policy
     assert card.accompanying_documents == "ТН, ТТН"
     assert card.freight_rate == 100000
     assert card.payment_terms.startswith("без НДС")
@@ -177,34 +176,34 @@ def test_kiper_template_maps_the_contract_sheet():
     assert card.vehicle_count == 1
     assert card.vehicle_note is None
     assert card.vehicle_type == "1"
-    assert card.vehicle.startswith("DAF")
+    assert card.vehicle.startswith("ГАЗ")
     assert card.driver_name == "Учебнов Иван Образцович"
     assert card.driver_phone == "8-000-000-00-03"
-    assert "УМВД" in card.driver_passport
-    assert card.customer_signatory == "Образцов А.У."
-    assert card.carrier_signatory == "Образцов П.У."
+    assert "Учебн" in card.driver_passport
+    assert card.customer_signatory == "А.У. Образцов"
+    assert card.carrier_signatory == "П.У. Образцов"
 
 
-def test_kiper_copy_sheet_and_text_vehicle_do_not_invent_fields(tmp_path):
-    wb = openpyxl.load_workbook(KIPER_FIXTURE)
-    copy = _card_from_kiper(wb[wb.sheetnames[1]])
-    assert copy.number == "1000005"
+def test_contract_copy_sheet_and_text_vehicle_do_not_invent_fields(tmp_path):
+    wb = openpyxl.load_workbook(CONTRACT_FIXTURE)
+    copy = _card_from_contract(wb[wb.sheetnames[1]])
+    assert copy.number == "1005"
     assert copy.date == date(2024, 5, 15)
     assert copy.cargo_items[0].weight_gross == 19600
     assert copy.cargo_items[0].volume == 82
     assert copy.cargo_items[0].places == 7
     assert copy.shipper.inn is None
-    assert "Ташкентская" in copy.shipper.address
+    assert "Образцовая" in copy.shipper.address
     assert copy.consignee.inn == "0000000096"
-    assert "Образцов" in copy.unloading_address
+    assert "Учебная" in copy.unloading_address
 
     del wb[wb.sheetnames[0]]
-    only_copy = tmp_path / "kiper-copy.xlsx"
+    only_copy = tmp_path / "contract-copy.xlsx"
     wb.save(only_copy)
     wb.close()
-    assert excel_to_card(str(only_copy)).number == "1000005"
+    assert excel_to_card(str(only_copy)).number == "1005"
 
-    both = openpyxl.load_workbook(KIPER_FIXTURE)
+    both = openpyxl.load_workbook(CONTRACT_FIXTURE)
     old = both.create_sheet(REQUIRED_SHEET, 0)
     old.cell(4, 2).value = "ПЭ-СТАРАЯ"
     old.cell(8, 2).value = "ООО Ромашка"
@@ -219,7 +218,7 @@ def test_kiper_copy_sheet_and_text_vehicle_do_not_invent_fields(tmp_path):
 
     note = openpyxl.Workbook()
     sheet = note.active
-    sheet.title = "Договор-заявка Образец-линия"
+    sheet.title = "Договор-заявка образец"
     sheet["A3"] = "Договор-заявка №77"
     sheet["A4"] = datetime(2024, 6, 1)
     sheet["A6"] = "Кол-во и тип ТС:"

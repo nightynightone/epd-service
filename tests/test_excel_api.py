@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from epd_service.adapters.excel import REQUIRED_SHEET
 from epd_service.api.main import app, shipments
 
-KIPER_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "kiper_template.xlsx"
+CONTRACT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_contract.xlsx"
 
 
 @pytest.fixture()
@@ -29,9 +29,9 @@ def _order_workbook(path, number="ПЭ-001"):
     sh.cell(5, 2).value = datetime(2024, 5, 6)
     sh.cell(8, 2).value = "ООО Заказчик"
     sh.cell(9, 2).value = "0000000001"
-    sh.cell(10, 2).value = "770101001"
+    sh.cell(10, 2).value = "000000001"
     sh.cell(14, 2).value = "ООО Экспедитор"
-    sh.cell(15, 2).value = "7801234567"
+    sh.cell(15, 2).value = "0000000025"
     sh.cell(16, 2).value = "000000002"
     sh.cell(30, 2).value = "Примерск, склад"
     sh.cell(31, 2).value = "Тула, склад"
@@ -107,7 +107,7 @@ def test_missing_sheet_returns_400_json_with_cors(client, tmp_path):
     assert response.headers["access-control-allow-origin"] == "*"
     detail = response.json()["detail"]
     assert "1. Поручение" in detail
-    assert "Договор-заявка Образец-линия" in detail
+    assert "Договор-заявка" in detail
     assert "Смета" in detail
     assert "Internal Server Error" not in detail
 
@@ -175,19 +175,19 @@ def test_slash_in_number_still_downloads_xml(client, tmp_path):
     assert "б/н" in xml.content.decode("utf-8")
 
 
-def test_kiper_upload_generates_pe1_ezz_and_etrn(client):
-    payload = KIPER_FIXTURE.read_bytes()
+def test_contract_upload_generates_pe1_ezz_and_etrn(client):
+    payload = CONTRACT_FIXTURE.read_bytes()
     created = client.post(
         "/shipments/from-excel",
-        files={"file": ("kiper.xlsx", payload, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        files={"file": ("contract.xlsx", payload, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
         headers={"Origin": "https://epd-service-production.up.railway.app"},
     )
     assert created.status_code == 200, created.text
     assert created.headers["access-control-allow-origin"] == "*"
     body = created.json()
-    assert body["number"] == "1000004"
+    assert body["number"] == "1004"
     shipment_id = body["id"]
-    assert shipment_id == "1000004"
+    assert shipment_id == "1004"
 
     stored = client.get(f"/shipments/{shipment_id}").json()
     assert stored["loading_date"] == "2025-03-24"
@@ -199,12 +199,12 @@ def test_kiper_upload_generates_pe1_ezz_and_etrn(client):
     pe1 = client.post(f"/shipments/{shipment_id}/documents/pe1")
     assert pe1.status_code == 200
     pe1_xml = pe1.content.decode("utf-8")
-    assert "1000004" in pe1_xml
+    assert "1004" in pe1_xml
     assert "Образец-отправка" in pe1_xml
     assert "Образец-завод" in pe1_xml
-    assert "Учебный" in pe1_xml
+    assert "Образцовая" in pe1_xml
     assert "Генераторы" in pe1_xml
-    assert "Образец-линия" in pe1_xml
+    assert "Образец-экспедитор" in pe1_xml
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
     assert ezz.status_code == 400
@@ -213,15 +213,15 @@ def test_kiper_upload_generates_pe1_ezz_and_etrn(client):
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
     assert etrn.status_code == 200
     etrn_xml = etrn.content.decode("windows-1251")
-    assert "1000004" in etrn_xml
-    assert "Образец-линия" in etrn_xml
+    assert "1004" in etrn_xml
+    assert "Образец-экспедитор" in etrn_xml
 
     as_xlsm = client.post(
         "/shipments/from-excel",
-        files={"file": ("kiper.xlsm", payload, "application/vnd.ms-excel.sheet.macroEnabled.12")},
+        files={"file": ("contract.xlsm", payload, "application/vnd.ms-excel.sheet.macroEnabled.12")},
     )
     assert as_xlsm.status_code == 200
-    assert as_xlsm.json()["number"] == "1000004"
+    assert as_xlsm.json()["number"] == "1004"
 
 
 def test_bad_extension_and_corrupt_workbook_are_400_json(client, tmp_path):

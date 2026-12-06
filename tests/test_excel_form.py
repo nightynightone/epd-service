@@ -57,9 +57,9 @@ for (const [raw, expected] of cases) {{
 }}
 
 const httpError = formatHttpError(400, "Bad Request", JSON.stringify({{
-  detail: "В файле нет листа «1. Поручение». Доступные листы: «Договор-заявка Образец-линия»"
+  detail: "В файле нет листа «1. Поручение». Доступные листы: «Договор-заявка образец»"
 }}));
-if (!httpError.includes("HTTP 400") || !httpError.includes("Договор-заявка Образец-линия")) {{
+if (!httpError.includes("HTTP 400") || !httpError.includes("Договор-заявка образец")) {{
   console.error(httpError);
   process.exit(1);
 }}

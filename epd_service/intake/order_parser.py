@@ -29,7 +29,6 @@ _STALE_BANK_MARKERS = (
     "00000000000000000099",
     "000000099",
     "образец-банк",
-    "образец банк",
 )
 _STALE_VAT_RE = re.compile(r"ндс\s*18\s*%", re.IGNORECASE)
 
@@ -77,11 +76,11 @@ def parse_order_workbook(path: str) -> dict:
     from ..adapters.epd_sheet import card_from_universal, find_universal_sheet
     from ..adapters.excel import (
         ExcelTemplateError,
-        _card_from_kiper,
+        _card_from_contract,
         _card_from_poruchenie,
-        _find_kiper,
+        _find_contract_sheet,
         _find_poruchenie,
-        _is_kiper_sheet,
+        _is_contract_sheet,
     )
 
     sheets = load_sheets(path)
@@ -96,12 +95,12 @@ def parse_order_workbook(path: str) -> dict:
     names = [sheet.title for sheet in sheets]
     by_title = {sheet.title: sheet for sheet in sheets}
     client_sheet = _find_order_sheet(sheets)
-    if client_sheet is not None and not _is_kiper_sheet(client_sheet.title):
+    if client_sheet is not None and not _is_contract_sheet(client_sheet.title):
         return _parse_order_sheet(client_sheet)
 
-    kiper_name = _find_kiper(names)
-    if kiper_name:
-        return _order_from_card(_card_from_kiper(by_title[kiper_name]))
+    contract_name = _find_contract_sheet(names)
+    if contract_name:
+        return _order_from_card(_card_from_contract(by_title[contract_name]))
 
     poruchenie_name = _find_poruchenie(names)
     if poruchenie_name:
@@ -391,7 +390,7 @@ def _parse_order_sheet(sheet) -> dict:
 
 
 def _number_from_title_row(sheet, row: int) -> str:
-    """«ПОРУЧЕНИЕ ЭКСПЕДИТОРУ №1000002» or «№» in one cell and the number in the next."""
+    """«ПОРУЧЕНИЕ ЭКСПЕДИТОРУ №1001» or «№» in one cell and the number in the next."""
     cells = [_cell_text(sheet, row, col).strip() for col in range(1, 6)]
     blob = " ".join(cell for cell in cells if cell)
     folded = fold(blob)
@@ -640,7 +639,7 @@ def _note_stale_header(text: str, warnings: list[str]) -> None:
     if any(marker in folded or marker in text for marker in _STALE_BANK_MARKERS):
         message = (
             "Реквизиты банка из шапки заявки проигнорированы: "
-            "у экспедитора в справочнике другой банк, данные Образец-банка не переносятся."
+            "у экспедитора в справочнике свой банк, эти реквизиты не переносятся."
         )
         if message not in warnings:
             warnings.append(message)
