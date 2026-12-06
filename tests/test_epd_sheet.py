@@ -605,10 +605,8 @@ def test_upload_generates_pe1_ezz_and_etrn(client, tmp_path):
     assert "Интерактивные панели" in pe1_xml
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
-    assert ezz.status_code == 200, ezz.text
-    ezz_xml = ezz.content.decode("windows-1251")
-    assert "1000006" in ezz_xml
-    assert "Образец" in ezz_xml
+    assert ezz.status_code == 400, ezz.text
+    assert "ON_ZAKZVGO_1_969_01_05_01_01.xsd" in ezz.json()["detail"]
 
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
     assert etrn.status_code == 200, etrn.text
@@ -624,7 +622,9 @@ def test_xls_upload_generates_the_same_documents(client, tmp_path):
     assert created.status_code == 200, created.text
     shipment_id = created.json()["id"]
     assert client.post(f"/shipments/{shipment_id}/documents/pe1").status_code == 200
-    assert client.post(f"/shipments/{shipment_id}/documents/ezz").status_code == 200
+    refused = client.post(f"/shipments/{shipment_id}/documents/ezz")
+    assert refused.status_code == 400
+    assert "ON_ZAKZVGO_1_969_01_05_01_01.xsd" in refused.json()["detail"]
     assert client.post(f"/shipments/{shipment_id}/documents/etrn").status_code == 200
 
 

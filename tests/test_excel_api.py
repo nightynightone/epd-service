@@ -207,10 +207,8 @@ def test_kiper_upload_generates_pe1_ezz_and_etrn(client):
     assert "Образец-линия" in pe1_xml
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
-    assert ezz.status_code == 200
-    ezz_xml = ezz.content.decode("windows-1251")
-    assert "1000004" in ezz_xml
-    assert "Образец-линия" in ezz_xml
+    assert ezz.status_code == 400
+    assert "ON_ZAKZVGO_1_969_01_05_01_01.xsd" in ezz.json()["detail"]
 
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
     assert etrn.status_code == 200

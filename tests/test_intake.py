@@ -237,7 +237,8 @@ def test_directory_auto_enrichment_keeps_existing_values():
     assert prepared["matches"]["carrier"]["status"] == "new"
     assert prepared["driver_match"]["status"] == "new"
     assert prepared["driver_match"]["key"] == "Образцов А.В. А000АА77"
-    assert prepared["missing"]["pe1"]["fields"] == []
+    missing_keys = {item["key"] for item in prepared["missing"]["pe1"]["fields"]}
+    assert {"contract.number", "contract.date", "client.signatory_fio", "cargo.weight_net_kg"} <= missing_keys
     assert any(item["key"] == "vehicle.ownership" for item in prepared["missing"]["etrn"]["fields"])
 
     parties = prepared["directory"]["counterparties"]
@@ -417,7 +418,10 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     assert review.status_code == 200
     assert review.json()["matches"]["forwarder"]["label"] == "найден в справочнике"
     assert review.json()["matches"]["carrier"]["label"] == "новый — будет добавлен"
-    assert review.json()["missing"]["pe1"]["fields"] == []
+    missing_keys = {item["key"] for item in review.json()["missing"]["pe1"]["fields"]}
+    assert "contract.number" in missing_keys
+    assert "client.signatory_fio" in missing_keys
+    assert "cargo.weight_net_kg" in missing_keys
 
     xlsm = client.post("/intake/xlsm", json=body)
     assert xlsm.status_code == 200
@@ -427,9 +431,9 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     assert any(item.get("inn") == "000000000579" for item in stored["counterparties"])
 
     xml = client.post("/intake/xml?document=pe1", json=body)
-    assert xml.status_code == 200
-    assert b"0000000025" in xml.content
-    assert xml.headers["x-shipment-id"]
+    assert xml.status_code == 400
+    assert "contract.number" in xml.json()["detail"]
+    assert "cargo.weight_net_kg" in xml.json()["detail"]
     etrn = client.post("/intake/xml?document=etrn", json=body)
     assert etrn.status_code == 400
     assert "Тип владения ТС" in etrn.json()["detail"]
@@ -639,6 +643,10 @@ def test_second_live_files_review_xlsm_and_pe1_xml(client):
         "driver": driver.json()["driver"],
         "notices": order_body["warnings"] + carrier.json()["warnings"] + driver.json()["warnings"],
     }
+    body["shipment"]["contract.number"] = "ТЕО-ОБРАЗЕЦ"
+    body["shipment"]["contract.date"] = "2026-01-15"
+    body["shipment"]["cargo.weight_net_kg"] = 400
+    body["parties"]["client"]["signatory_fio"] = "Иванов Иван Иванович"
     review = client.post("/intake/review", json=body)
     assert review.status_code == 200
     reviewed = review.json()

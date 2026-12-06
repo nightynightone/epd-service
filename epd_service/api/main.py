@@ -220,12 +220,24 @@ def _content_disposition(filename: str) -> str:
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
 
 
-def _xml_response(xml_content: str, filename: str, encoding: str = "utf-8"):
+def _xml_response(xml_content: str, filename: str, encoding: str = "utf-8", document: str = ""):
+    headers = {"Content-Disposition": _content_disposition(filename)}
+    if document:
+        headers.update(_xsd_headers(document, xml_content, encoding))
     return Response(
         content=xml_content.encode(encoding),
         media_type="application/xml",
-        headers={"Content-Disposition": _content_disposition(filename)}
+        headers=headers,
     )
+
+
+def _xsd_headers(document: str, xml: str, encoding: str) -> dict:
+    from ..xsd_check import OfficialSchemaRejected, xsd_headers
+
+    try:
+        return xsd_headers(document, xml, encoding)
+    except OfficialSchemaRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/shipments/{shipment_id}/documents/pe1")
@@ -241,7 +253,7 @@ def generate_pe1_document(
     card = shipments[shipment_id]
     _ready(card, "pe1")
     xml = generate_pe1(card, expeditor_box_id, client_box_id)
-    return _xml_response(xml, f"PE1_{shipment_id}.xml", "utf-8")
+    return _xml_response(xml, f"PE1_{shipment_id}.xml", "utf-8", "pe1")
 
 
 @app.post("/shipments/{shipment_id}/documents/ezz")
@@ -255,7 +267,7 @@ def generate_ezz_document(shipment_id: str, request: Request, carrier_box_id: st
         xml = generate_ezz(card, carrier_box_id)
     except UnicodeEncodeError as exc:
         raise _encoding_failure("windows-1251", exc) from exc
-    return _xml_response(xml, f"EZZ_{shipment_id}.xml", "windows-1251")
+    return _xml_response(xml, f"EZZ_{shipment_id}.xml", "windows-1251", "ezz")
 
 
 @app.post("/shipments/{shipment_id}/documents/etrn")
@@ -274,7 +286,7 @@ def generate_etrn_document(
         xml = generate_etrn(card, carrier_box_id, consignee_box_id)
     except UnicodeEncodeError as exc:
         raise _encoding_failure("windows-1251", exc) from exc
-    return _xml_response(xml, f"ETRN_{shipment_id}.xml", "windows-1251")
+    return _xml_response(xml, f"ETRN_{shipment_id}.xml", "windows-1251", "etrn")
 
 
 from .intake import router as intake_router

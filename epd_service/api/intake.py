@@ -11,6 +11,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+from ..adapters.epd_sheet import _format_missing
 from ..adapters.excel import ExcelTemplateError, excel_to_card
 from ..generators.etrn import generate_etrn
 from ..generators.ezz import generate_ezz
@@ -22,6 +23,7 @@ from ..intake.demo_data import demo_directory
 from ..intake.directory import load_directory, save_directory
 from ..intake.driver_parser import parse_driver_file, parse_driver_text
 from ..intake.order_parser import parse_order_file, parse_order_text
+from ..xsd_check import OfficialSchemaRejected, xsd_headers
 
 router = APIRouter()
 
@@ -163,6 +165,13 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
 
     prepared, blob = render_xlsm(body.model_dump(), _directory_for(request))
     _persist(request, prepared)
+    gaps = (prepared.get("missing") or {}).get(document, {}).get("fields") or []
+    if gaps:
+        labels = {item["key"]: item["label"] for item in gaps}
+        raise HTTPException(
+            status_code=400,
+            detail=_format_missing([item["key"] for item in gaps], labels),
+        )
     path = ""
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsm") as tmp:
@@ -201,17 +210,26 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
                 raise HTTPException(status_code=400, detail="Текст документа не кодируется в windows-1251") from exc
             encoding = "windows-1251"
             filename = f"ETRN_{shipment_id}.xml"
+        headers = {
+            "Content-Disposition": _content_disposition(filename),
+            "X-Shipment-Id": shipment_id,
+        }
+        headers.update(_xsd_headers(document, xml, encoding))
         return Response(
             content=xml.encode(encoding),
             media_type="application/xml",
-            headers={
-                "Content-Disposition": _content_disposition(filename),
-                "X-Shipment-Id": shipment_id,
-            },
+            headers=headers,
         )
     finally:
         if path and os.path.exists(path):
             os.unlink(path)
+
+
+def _xsd_headers(document: str, xml: str, encoding: str) -> dict:
+    try:
+        return xsd_headers(document, xml, encoding)
+    except OfficialSchemaRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def carrier_choice(parsed: dict, inn: str = "") -> dict:
@@ -242,6 +260,7 @@ def _public_review(prepared: dict) -> dict:
         "matches": prepared["matches"],
         "driver_match": prepared["driver_match"],
         "missing": prepared["missing"],
+        "checks": prepared["checks"],
         "values": prepared["values"],
         "projected": prepared["projected"],
         "parties": prepared["parties"],

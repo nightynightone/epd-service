@@ -175,6 +175,14 @@ def parse_order_text(text: str) -> dict:
         shipment["cargo.weight_gross_kg"] = weight
     if volume is not None:
         shipment["cargo.volume_m3"] = volume
+    net_text = _labeled_value(raw, ("вес нетто", "масса нетто"))
+    net, _volume = weight_and_volume(net_text)
+    if net is not None:
+        shipment["cargo.weight_net_kg"] = net
+    _apply_contract(shipment, raw)
+    signer = _labeled_value(raw, ("подписант заказчика",))
+    if signer:
+        result["parties"]["client"]["signatory_fio"] = signer.strip()
     shipment["cargo.packaging"] = _labeled_value(raw, ("упаковка", "вид упаковки")).strip()
     places = whole_number(_labeled_value(raw, ("мест", "кол-во мест", "количество мест")))
     if places:
@@ -644,6 +652,24 @@ def _note_stale_vat(text: str, warnings: list[str]) -> None:
     )
     if message not in warnings:
         warnings.append(message)
+
+
+def _apply_contract(shipment: dict, raw: str) -> None:
+    blob = _labeled_value(raw, ("договор тэо", "номер договора тэо", "номер договора"))
+    if blob:
+        match = re.search(r"(.+?)\s+от\s+(\d{1,2}[.\-]\d{1,2}[.\-]\d{2,4})", blob, re.IGNORECASE)
+        if match:
+            shipment["contract.number"] = match.group(1).strip()
+            parsed = parse_iso_date(match.group(2))
+            if parsed:
+                shipment["contract.date"] = parsed.isoformat()
+        else:
+            shipment["contract.number"] = blob.strip()
+    date_text = _labeled_value(raw, ("дата договора тэо", "дата договора"))
+    if date_text:
+        parsed = parse_iso_date(date_text)
+        if parsed:
+            shipment["contract.date"] = parsed.isoformat()
 
 
 def _apply_schedule(shipment: dict, prefix: str, raw: str, warnings: list[str]) -> None:

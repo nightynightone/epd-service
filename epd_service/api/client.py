@@ -16,6 +16,7 @@ from ..adapters.epd_sheet import _format_missing, ensure_document_ready
 from ..auth import is_work
 from ..adapters.excel import ExcelTemplateError, excel_to_card
 from ..generators.pe1 import generate_pe1
+from ..xsd_check import OfficialSchemaRejected, xsd_headers
 from ..intake.client_order import (
     excel_filename,
     forwarder_party,
@@ -147,11 +148,20 @@ def client_xml(body: ClientOrderBody, request: Request):
         if os.path.exists(path):
             os.unlink(path)
     filename = xml_filename(order.get("order_number") or "")
+    headers = {"Content-Disposition": _content_disposition(filename)}
+    headers.update(_xsd_headers(xml))
     return Response(
         content=xml.encode("utf-8"),
         media_type="application/xml; charset=utf-8",
-        headers={"Content-Disposition": _content_disposition(filename)},
+        headers=headers,
     )
+
+
+def _xsd_headers(xml: str) -> dict:
+    try:
+        return xsd_headers("pe1", xml, "utf-8")
+    except OfficialSchemaRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _box_ids(card) -> dict:

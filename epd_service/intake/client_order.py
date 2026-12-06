@@ -21,11 +21,11 @@ from ..adapters.epd_sheet import (
     KEY_LABELS,
     KNOWN_KEYS,
     NUMERIC_KEYS,
-    PE_REQUIRED_KEYS,
     SCHEMA_PREFIX,
+    document_check_keys,
     TIME_KEYS,
 )
-from .common import digits, fold, parse_iso_date
+from .common import digits, fold, needs_ip_confirm, parse_iso_date
 from .directory import load_directory
 
 TEMPLATE_VERSION = "client-order"
@@ -199,7 +199,7 @@ def apply_forwarder(order: dict, directory: dict | None = None) -> dict:
 def missing_fields(order: dict) -> list[dict]:
     values = sheet_values(order)
     missing = []
-    for key in PE_REQUIRED_KEYS:
+    for key in document_check_keys("pe1"):
         if not _filled(values.get(key)):
             missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
     for role in _KPP_ROLES:
@@ -208,6 +208,11 @@ def missing_fields(order: dict) -> list[dict]:
         key = f"{role}.kpp"
         if not _filled(values.get(key)):
             missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+    for role in _PARTY_ROLES:
+        party = (order.get("parties") or {}).get(role) or {}
+        if needs_ip_confirm(party.get("name") or "", party.get("inn") or "", party.get("type") or ""):
+            key = f"{role}.type"
+            missing.append({"key": key, "label": KEY_LABELS.get(key, "подтвердите ИП")})
     return missing
 
 
@@ -263,6 +268,7 @@ def sample_order() -> dict:
             "phone": "+7 000 000-00-00",
             "email": "primer@example.com",
             "contact_person": "Иван Примеров (образец)",
+            "signatory_fio": "Иван Примеров (образец)",
         }
 
     return {
@@ -285,6 +291,9 @@ def sample_order() -> dict:
             "unload.time_to": "16:00",
             "cargo.name": "Образец груза (не настоящий)",
             "cargo.weight_gross_kg": 100,
+            "cargo.weight_net_kg": 80,
+            "contract.number": "ОБРАЗЕЦ-ТЭО",
+            "contract.date": "2026-01-01",
             "cargo.volume_m3": 1,
             "cargo.places": 1,
             "cargo.packaging": "коробка (образец)",
@@ -326,9 +335,9 @@ def _kpp_required(order: dict, role: str) -> bool:
     kind = fold(party.get("type"))
     if kind in {"ип", "фл"}:
         return False
-    inn = digits(party.get("inn"))
-    if len(inn) == 12:
+    if needs_ip_confirm(party.get("name") or "", party.get("inn") or "", party.get("type") or ""):
         return False
+    inn = digits(party.get("inn"))
     if len(inn) != 10 and not _filled(party.get("name")):
         return False
     return True
@@ -339,7 +348,7 @@ def _party_keys(role: str) -> tuple[str, ...]:
 
 
 _HUMAN_GROUPS = (
-    ("Документ", ("doc.number", "doc.date", "doc.route")),
+    ("Документ", ("doc.number", "doc.date", "doc.route", "contract.number", "contract.date")),
     ("Заказчик", _party_keys("client")),
     ("Грузоотправитель", _party_keys("shipper")),
     ("Грузополучатель", _party_keys("consignee")),
@@ -354,6 +363,7 @@ _HUMAN_GROUPS = (
         (
             "cargo.name",
             "cargo.weight_gross_kg",
+            "cargo.weight_net_kg",
             "cargo.volume_m3",
             "cargo.places",
             "cargo.packaging",

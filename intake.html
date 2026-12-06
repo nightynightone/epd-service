@@ -7,7 +7,7 @@
 <style>
   :root { color-scheme: light; }
   body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c1c1c; }
-  header, main { max-width: 980px; margin: 0 auto; padding: 1rem; }
+  header, main { max-width: 1180px; margin: 0 auto; padding: 1rem; }
   header { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
   h1 { font-size: 1.35rem; margin: 0.2rem 0; }
   a { color: #2F5496; }
@@ -30,6 +30,21 @@
   #download-status { flex: 1 1 100%; }
   #download-status:empty { display: none; margin: 0; padding: 0; }
   .warn { background: #fff8e8; color: #6d4c00; }
+  .review-layout { display: flex; gap: 0.9rem; align-items: flex-start; }
+  .review-layout > #form { flex: 1 1 auto; min-width: 0; }
+  #check-panel { flex: 0 0 300px; position: sticky; top: 0.6rem; background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 0.8rem 0.9rem; }
+  #check-panel h2 { font-size: 1rem; margin: 0 0 0.2rem; }
+  #check-panel p { margin: 0.2rem 0 0.6rem; color: #5c6570; font-size: 0.82rem; }
+  #check-panel button.check { display: block; width: 100%; text-align: left; background: transparent; color: inherit; border: 0; border-bottom: 1px solid #eef1f5; border-radius: 0; padding: 0.45rem 0.1rem; }
+  #check-panel button.check.missing, #check-panel button.check.confirm { color: #9b1c1c; }
+  #check-panel button.check.schema { color: #8a4b08; }
+  #check-panel button.check.ok { color: #137333; }
+  .field-note { font-size: 0.78rem; margin: 0.15rem 0 0; }
+  .field-note.missing, .field-note.confirm { color: #9b1c1c; }
+  @media (max-width: 800px) {
+    .review-layout { flex-direction: column; }
+    #check-panel { flex-basis: auto; width: 100%; position: static; }
+  }
   .miss { background: #fdecea; color: #9b1c1c; }
   .ok { background: #e6f4ea; color: #137333; }
   .err { background: #fdecea; color: #9b1c1c; }
@@ -104,8 +119,10 @@
   <section id="review" hidden>
     <div id="badges"></div>
     <div id="warnings"></div>
-    <div id="missing"></div>
-    <div id="form"></div>
+    <div class="review-layout">
+      <div id="form"></div>
+      <aside id="check-panel"></aside>
+    </div>
     <div class="card actions">
       <button id="xlsm" type="button">Скачать заполненный УФЗ (.xlsm)</button>
       <label style="margin:0">XML
@@ -167,7 +184,10 @@ const SHIPMENT_FIELDS = [
   ["cargo.name", "Груз"],
   ["cargo.places", "Мест"],
   ["cargo.packaging", "Упаковка"],
-  ["cargo.weight_gross_kg", "Вес, кг"],
+  ["cargo.weight_gross_kg", "Брутто, кг"],
+  ["cargo.weight_net_kg", "Нетто, кг"],
+  ["contract.number", "Номер договора ТЭО"],
+  ["contract.date", "Дата договора ТЭО"],
   ["cargo.volume_m3", "Объём, м³"],
   ["cargo.dimensions", "Габариты"],
   ["cargo.loading_method", "Погрузка"],
@@ -445,7 +465,27 @@ function numberOrNull(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-function fieldInput(attr, field, label, value, locked) {
+const DRIVER_FIELD_KEY = {
+  last_name: "driver.last_name",
+  first_name: "driver.first_name",
+  middle_name: "driver.middle_name",
+  phone: "driver.phone",
+  plate: "vehicle.plate",
+  make: "vehicle.make",
+  sts: "vehicle.sts",
+  ownership: "vehicle.ownership",
+  capacity_t: "vehicle.capacity_t",
+  volume_m3: "vehicle.volume_m3",
+  body_type: "vehicle.body_type"
+};
+
+function fieldKey(attr, field, role) {
+  if (attr === "ship") return field;
+  if (attr === "driver") return DRIVER_FIELD_KEY[field] || ("driver." + field);
+  return (role || "party") + "." + field;
+}
+
+function fieldInput(attr, field, label, value, locked, role) {
   const wrap = document.createElement("div");
   const caption = document.createElement("label");
   caption.textContent = label;
@@ -453,10 +493,15 @@ function fieldInput(attr, field, label, value, locked) {
   input.value = value || "";
   input.dataset[attr] = field;
   input.dataset.field = field;
+  input.dataset.fieldKey = fieldKey(attr, field, role);
   input.dataset.original = value || "";
   input.dataset.locked = locked ? "1" : "0";
+  const note = document.createElement("p");
+  note.className = "field-note";
+  note.hidden = true;
   wrap.appendChild(caption);
   wrap.appendChild(input);
+  wrap.appendChild(note);
   return wrap;
 }
 
@@ -489,17 +534,6 @@ function renderReview(review) {
     warnings.appendChild(div);
   });
 
-  const missing = document.getElementById("missing");
-  missing.innerHTML = "";
-  Object.keys(review.missing || {}).forEach((code) => {
-    const block = review.missing[code];
-    if (!block.fields || !block.fields.length) return;
-    const div = document.createElement("div");
-    div.className = "miss";
-    div.textContent = "Для " + block.title + " не хватает: " + block.fields.map((item) => item.label + " (" + item.key + ")").join("; ");
-    missing.appendChild(div);
-  });
-
   const form = document.getElementById("form");
   form.innerHTML = "";
   const trip = document.createElement("fieldset");
@@ -507,7 +541,7 @@ function renderReview(review) {
   const tripRow = document.createElement("div");
   tripRow.className = "row";
   SHIPMENT_FIELDS.forEach(([key, label]) => {
-    tripRow.appendChild(fieldInput("ship", key, label, review.values[key] || ""));
+    tripRow.appendChild(fieldInput("ship", key, label, review.values[key] || "", false));
   });
   trip.appendChild(tripRow);
   form.appendChild(trip);
@@ -526,14 +560,14 @@ function renderReview(review) {
     const locked = new Set(info.locked_fields || []);
     const row = document.createElement("div");
     row.className = "row";
-    PARTY_FIELDS.forEach(([key, label]) => row.appendChild(fieldInput("party", key, label, party[key], locked.has(key))));
+    PARTY_FIELDS.forEach(([key, label]) => row.appendChild(fieldInput("party", key, label, party[key], locked.has(key), role)));
     row.querySelectorAll("input").forEach((input) => { input.dataset.party = role; });
     box.appendChild(row);
     const extra = document.createElement("details");
     extra.innerHTML = "<summary>Банк и подписант</summary>";
     const extraRow = document.createElement("div");
     extraRow.className = "row";
-    PARTY_EXTRA.forEach(([key, label]) => extraRow.appendChild(fieldInput("party", key, label, party[key], locked.has(key))));
+    PARTY_EXTRA.forEach(([key, label]) => extraRow.appendChild(fieldInput("party", key, label, party[key], locked.has(key), role)));
     extraRow.querySelectorAll("input").forEach((input) => { input.dataset.party = role; });
     extra.appendChild(extraRow);
     box.appendChild(extra);
@@ -549,7 +583,7 @@ function renderReview(review) {
   DRIVER_FIELDS.forEach(([key, label]) => driverRow.appendChild(fieldInput("driver", key, label, driver[key], lockedDriver.has(key))));
   driverBox.appendChild(driverRow);
   form.appendChild(driverBox);
-  refreshXmlHint();
+  renderCheckPanel();
 }
 
 document.getElementById("build").addEventListener("click", async () => {
@@ -592,8 +626,13 @@ document.getElementById("build").addEventListener("click", async () => {
       body: JSON.stringify(payloadFromSources())
     });
     if (!response.ok) throw new Error(await readError(response));
-    renderReview(await response.json());
-    show("ok", "Карточка собрана. Проверьте поля и скачайте УФЗ или XML.");
+    const review = await response.json();
+    renderReview(review);
+    if (tripIsEmpty(review)) {
+      show("", "В рейсе пока нет данных. Справа список того, чего не хватает для выбранного документа.");
+    } else {
+      show("ok", "Проверьте поля. Справа — что нужно для выбранного документа.");
+    }
   } catch (error) {
     show("err", error.message || String(error));
   } finally {
@@ -630,29 +669,84 @@ function showDownload(kind, text, file) {
   box.scrollIntoView({ block: "nearest" });
 }
 
-function missingText(kind) {
-  const block = state.review && state.review.missing && state.review.missing[kind];
-  if (!block || !block.fields || !block.fields.length) return "";
-  return "Для " + block.title + " не хватает: " +
-    block.fields.map((item) => item.label + " (" + item.key + ")").join("; ") +
-    ". XML пока не собрать — заполните эти поля в карточке ниже.";
+function tripIsEmpty(review) {
+  const parties = review.parties || {};
+  const named = ["client", "shipper", "consignee", "carrier"].some((role) => {
+    const party = parties[role] || {};
+    return String(party.name || party.inn || "").trim();
+  });
+  const values = review.values || {};
+  const trip = ["cargo.name", "load.address", "unload.address", "doc.route"].some((key) => String(values[key] || "").trim());
+  const driver = review.driver || {};
+  return !named && !trip && !String(driver.last_name || driver.plate || "").trim();
 }
 
-function refreshXmlHint() {
-  const box = document.getElementById("download-status");
-  if (!state.review || (box.textContent && box.dataset.auto !== "1")) return;
-  const text = missingText(document.getElementById("xml-kind").value);
-  if (!text) {
-    if (box.dataset.auto === "1") {
-      box.textContent = "";
-      box.className = "";
-      box.dataset.auto = "";
-    }
+function selectedDocument() {
+  return document.getElementById("xml-kind").value || "pe1";
+}
+
+function renderCheckPanel() {
+  const panel = document.getElementById("check-panel");
+  if (!panel) return;
+  panel.innerHTML = "";
+  const kind = selectedDocument();
+  const titles = { pe1: "ПЭ", ezz: "ЭЗЗ", etrn: "ЭТрН" };
+  const heading = document.createElement("h2");
+  heading.textContent = "Что проверить для " + (titles[kind] || kind);
+  panel.appendChild(heading);
+  const review = state.review;
+  const block = review && review.checks && review.checks[kind];
+  if (!review || !block) {
+    const empty = document.createElement("p");
+    empty.textContent = "Соберите карточку, чтобы увидеть проверки.";
+    panel.appendChild(empty);
     return;
   }
-  box.dataset.auto = "1";
-  showDownload("err", text);
-  box.dataset.auto = "1";
+  const note = document.createElement("p");
+  note.textContent = block.ready
+    ? "Поля для этого документа заполнены."
+    : "Строка ведёт к полю. Красное нужно закрыть до скачивания XML.";
+  panel.appendChild(note);
+  (block.rows || []).forEach((row) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "check " + (row.state || "");
+    button.textContent = row.label + " — " + row.source;
+    if (row.key) {
+      button.addEventListener("click", () => focusField(row.key));
+    }
+    panel.appendChild(button);
+  });
+  applyFieldNotes(block.rows || []);
+}
+
+function applyFieldNotes(rows) {
+  const byKey = {};
+  rows.forEach((row) => {
+    if (row.key && (row.state === "missing" || row.state === "confirm")) byKey[row.key] = row;
+  });
+  document.querySelectorAll("#form input").forEach((input) => {
+    const note = input.parentElement.querySelector(".field-note");
+    if (!note) return;
+    const row = byKey[input.dataset.fieldKey];
+    if (!row) {
+      note.hidden = true;
+      note.textContent = "";
+      return;
+    }
+    note.hidden = false;
+    note.className = "field-note " + row.state;
+    note.textContent = row.label + " — " + row.source;
+  });
+}
+
+function focusField(key) {
+  const input = document.querySelector('#form input[data-field-key="' + key + '"]');
+  if (!input) return;
+  const details = input.closest("details");
+  if (details) details.open = true;
+  input.scrollIntoView({ block: "center" });
+  input.focus();
 }
 
 async function download(url, fallbackName) {
@@ -667,6 +761,15 @@ async function download(url, fallbackName) {
   const objectUrl = URL.createObjectURL(blob);
   lastDownloadUrl = objectUrl;
   const filename = filenameFrom(response.headers.get("Content-Disposition"), fallbackName);
+  const xsd = response.headers.get("X-Xsd-Validation");
+  const xsdFile = response.headers.get("X-Xsd-File") || "";
+  if (xsd === "unavailable") {
+    state.xsdNote = " Официальная схема " + xsdFile + " не получена, XML с ней не сверялся.";
+  } else if (xsd === "passed") {
+    state.xsdNote = " XML сверен с официальной схемой " + xsdFile + ".";
+  } else {
+    state.xsdNote = "";
+  }
   const link = document.createElement("a");
   link.href = objectUrl;
   link.download = filename;
@@ -687,14 +790,14 @@ document.getElementById("xlsm").addEventListener("click", async () => {
   }
 });
 
-document.getElementById("xml-kind").addEventListener("change", refreshXmlHint);
+document.getElementById("xml-kind").addEventListener("change", renderCheckPanel);
 
 document.getElementById("xml").addEventListener("click", async () => {
   const kind = document.getElementById("xml-kind").value;
   try {
     showDownload("", "Генерирую XML…");
     const file = await download("/intake/xml?document=" + encodeURIComponent(kind), kind + ".xml");
-    showDownload("ok", "Скачан файл " + file.name + ".", file);
+    showDownload("ok", "Скачан файл " + file.name + "." + (state.xsdNote || ""), file);
   } catch (error) {
     showDownload("err", error.message || String(error));
   }
