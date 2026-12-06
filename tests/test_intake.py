@@ -230,7 +230,7 @@ def test_directory_auto_enrichment_keeps_existing_values():
     prepared = prepare(payload, directory)
 
     assert prepared["matches"]["client"]["status"] == "new"
-    assert prepared["matches"]["client"]["label"] == "новый — будет добавлен"
+    assert prepared["matches"]["client"]["label"] == "только в этом рейсе"
     assert prepared["matches"]["forwarder"]["status"] == "found"
     assert prepared["matches"]["forwarder"]["label"] == "найден в справочнике"
     assert prepared["matches"]["consignee"]["status"] == "new"
@@ -243,22 +243,21 @@ def test_directory_auto_enrichment_keeps_existing_values():
 
     parties = prepared["directory"]["counterparties"]
     inns = [item.get("inn") for item in parties]
-    assert inns.count("0000000025") == 1
-    assert inns.count("0000000032") == 1
-    assert inns.count("000000000579") == 1
+    assert "0000000025" not in inns
+    assert "0000000032" not in inns
+    assert "000000000579" not in inns
     forwarder = next(item for item in parties if item.get("inn") == "0000000018")
     assert forwarder["bank_account"] == "00000000000000000001"
     assert "Образец-банк" in forwarder["bank_name"]
     assert forwarder["edo_id"].startswith("2BM-0000000018")
     assert "00000000000000000099" not in str(parties)
-    nord = next(item for item in parties if item.get("inn") == "0000000025")
-    assert "Иван" in nord["contact_person"]
+    assert "Иван" in prepared["parties"]["shipper"]["contact_person"]
     assert any("склад" in item.lower() for item in prepared["warnings"])
 
     again = prepare(payload, prepared["directory"])
-    assert [item.get("inn") for item in again["directory"]["counterparties"]].count("0000000025") == 1
-    assert again["matches"]["client"]["status"] == "found"
-    assert again["driver_match"]["status"] == "found"
+    assert "0000000025" not in [item.get("inn") for item in again["directory"]["counterparties"]]
+    assert again["matches"]["client"]["status"] == "new"
+    assert again["driver_match"]["status"] == "new"
 
     seeded = {
         "counterparties": [{
@@ -283,7 +282,8 @@ def test_directory_auto_enrichment_keeps_existing_values():
     assert stored["phone"] == "8-900-000-00-00"
     incoming["edited_fields"] = {"carrier": ["phone"]}
     edited = prepare(incoming, seeded)
-    assert edited["directory"]["counterparties"][0]["phone"] == "8-901-111-11-11"
+    assert edited["directory"]["counterparties"][0]["phone"] == "8-900-000-00-00"
+    assert edited["parties"]["carrier"]["phone"] == "8-901-111-11-11"
     assert edited["directory"]["counterparties"][0]["edo_id"] == "2BM-KEEP"
 
 
@@ -417,7 +417,7 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     review = client.post("/intake/review", json=body)
     assert review.status_code == 200
     assert review.json()["matches"]["forwarder"]["label"] == "найден в справочнике"
-    assert review.json()["matches"]["carrier"]["label"] == "новый — будет добавлен"
+    assert review.json()["matches"]["carrier"]["label"] == "только в этом рейсе"
     missing_keys = {item["key"] for item in review.json()["missing"]["pe1"]["fields"]}
     assert "contract.number" in missing_keys
     assert "client.signatory_fio" in missing_keys
@@ -428,7 +428,7 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     assert "UFZ_1000001.xlsm" in xlsm.headers["content-disposition"]
     assert zipfile.ZipFile(io.BytesIO(xlsm.content)).read("xl/vbaProject.bin")
     stored = client.get("/intake/directory").json()
-    assert any(item.get("inn") == "000000000579" for item in stored["counterparties"])
+    assert not any(item.get("inn") == "000000000579" for item in stored["counterparties"])
 
     xml = client.post("/intake/xml?document=pe1", json=body)
     assert xml.status_code == 400

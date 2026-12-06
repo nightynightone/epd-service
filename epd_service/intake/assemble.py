@@ -1,4 +1,7 @@
-"""Merge parsed intake into the directory and the EPD-SHEET value map."""
+"""Build the trip card from the order, the carrier card, the driver card, and the directory.
+
+The directory itself is not changed here. A trip edit stays on the trip.
+"""
 
 from __future__ import annotations
 
@@ -77,6 +80,7 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
     incoming_parties = payload.get("parties") or {}
 
     resolved = {}
+    originals = {}
     matches = {}
     for role in _ROLES:
         incoming = dict(incoming_parties.get(role) or {})
@@ -98,18 +102,17 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
             record["short_name"] = ensure_short_name(record, parties)
             if not clean(record.get("note")):
                 record["note"] = _origin_note(record)
-            parties.append(record)
-            matches[role] = _match_info("new", "новый — будет добавлен", "", [])
+            matches[role] = _match_info("new", "только в этом рейсе", "", [])
             matches[role]["short_name"] = record["short_name"]
         else:
             locked = [key for key, value in found.items() if clean(value)]
-            merged = merge_record(found, incoming, force)
-            merged["short_name"] = found.get("short_name") or ensure_short_name(merged, parties)
-            found.clear()
-            found.update(merged)
-            record = found
+            record = merge_record(dict(found), incoming, force)
+            record["short_name"] = found.get("short_name") or ensure_short_name(record, parties)
+            _prefer_imported_conflicts(record, found, incoming)
+            _overlay_trip_fields(record, incoming, role)
             matches[role] = _match_info("found", "найден в справочнике", how, locked)
             matches[role]["short_name"] = record["short_name"]
+            originals[role] = dict(found)
         resolved[role] = record
 
     driver_in = dict(payload.get("driver") or {})
@@ -129,17 +132,14 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
             driver_record = merge_record({}, driver_in, force)
             driver_record["key"] = clean(driver_record.get("key")) or driver_key(driver_record)
             if not clean(driver_record.get("note")):
-                driver_record["note"] = "Добавлено из карточки водителя"
-            drivers.append(driver_record)
-            driver_match = _match_info("new", "новый — будет добавлен", "", [])
+                driver_record["note"] = "Только в этом рейсе, из карточки водителя"
+            driver_match = _match_info("new", "только в этом рейсе", "", [])
             driver_match["key"] = driver_record["key"]
         else:
             locked = [key for key, value in found.items() if clean(value)]
-            merged = merge_record(found, driver_in, force)
-            merged["key"] = found.get("key") or driver_key(merged)
-            found.clear()
-            found.update(merged)
-            driver_record = found
+            driver_record = merge_record(dict(found), driver_in, force)
+            driver_record["key"] = found.get("key") or driver_key(driver_record)
+            originals["driver"] = dict(found)
             driver_match = _match_info("found", "найден в справочнике", how, locked)
             driver_match["key"] = driver_record["key"]
 
@@ -162,12 +162,17 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
     values["sel.driver"] = driver_record.get("key") or ""
 
     projected = _project(values, resolved, driver_record)
-    checks = _checks(projected, payload, resolved, driver_record)
+    edited_keys = _edited_keys(payload, edited)
+    checks = _checks(projected, payload, resolved, driver_record, edited_keys)
+    sources = _sources(projected, payload, resolved, driver_record, edited_keys)
+    decisions = _decisions(projected, payload, originals)
     return {
         "warnings": warnings,
         "matches": matches,
         "driver_match": driver_match,
         "checks": checks,
+        "decisions": decisions,
+        "sources": sources,
         "missing": _missing(checks),
         "values": {key: _jsonable(value) for key, value in values.items()},
         "projected": {key: _jsonable(value) for key, value in projected.items() if _jsonable(value) not in ("", None)},
@@ -309,18 +314,71 @@ _DRIVER_SOURCE_FIELDS = {
 }
 
 
-def _checks(projected: dict, payload: dict, parties: dict, driver: dict) -> dict:
+_CONFLICT_FIELDS = ("name", "kpp", "ogrn", "address", "edo_id")
+_SOURCE_ORDER = "заявка"
+_SOURCE_DIRECTORY = "справочник"
+_SOURCE_CARRIER = "карточка перевозчика"
+_SOURCE_DRIVER = "данные водителя"
+_SOURCE_TYPED = "введено вручную"
+
+
+def _prefer_imported_conflicts(record: dict, found: dict, incoming: dict) -> None:
+    """When the import and the directory disagree, the trip keeps the imported value."""
+    for field in _CONFLICT_FIELDS:
+        old = clean(found.get(field))
+        new = clean(incoming.get(field))
+        if old and new and fold(old) != fold(new):
+            record[field] = incoming[field]
+
+
+def _overlay_trip_fields(record: dict, incoming: dict, role: str) -> None:
+    """A warehouse phone stays on this trip and is not a directory field."""
+    if role not in {"shipper", "consignee"}:
+        return
+    for field in TRIP_FIELDS:
+        if clean(incoming.get(field)):
+            record[field] = incoming[field]
+
+
+def _edited_keys(payload: dict, edited: dict) -> set[str]:
+    keys = set()
+    for item in payload.get("edited_keys") or []:
+        code = clean(item)
+        if code:
+            keys.add(code)
+    for role, fields in (edited or {}).items():
+        for field in fields or []:
+            if role == "driver":
+                inverse = {value: key for key, value in _DRIVER_SOURCE_FIELDS.items()}
+                keys.add(inverse.get(field, f"driver.{field}"))
+            else:
+                keys.add(f"{role}.{field}")
+    return keys
+
+
+def _excerpt(payload: dict, key: str, fallback) -> str:
+    provided = ((payload.get("excerpts") or {}).get(key) or "")
+    text = clean(provided) or clean(fallback)
+    text = " ".join(text.split())
+    if len(text) > 160:
+        text = text[:157].rstrip() + "…"
+    return text
+
+
+def _checks(projected: dict, payload: dict, parties: dict, driver: dict, edited_keys: set[str] | None = None) -> dict:
     result = {}
     for code, title, _keys in _DOCUMENTS:
         rows = []
         for key in document_check_keys(code):
             value = projected.get(key)
             filled = bool(clean(value))
+            source = _field_source(key, value, payload, parties, driver, edited_keys)
             rows.append({
                 "key": key,
                 "label": _CHECK_LABELS.get(key, KEY_LABELS.get(key, key)),
                 "state": "ok" if filled else "missing",
-                "source": _field_source(key, value, payload, parties, driver),
+                "source": source,
+                "excerpt": _excerpt(payload, key, value),
             })
         for role, record in parties.items():
             if not needs_ip_confirm(
@@ -337,7 +395,9 @@ def _checks(projected: dict, payload: dict, parties: dict, driver: dict) -> dict
                 "source": "подтвердите ИП",
             })
         if code == "pe1":
-            window = _field_source("unload.time_from", projected.get("unload.time_from"), payload, parties, driver)
+            window = _field_source(
+                "unload.time_from", projected.get("unload.time_from"), payload, parties, driver, edited_keys
+            )
             if clean(projected.get("unload.time_from")) or clean(projected.get("unload.time_to")):
                 rows.append({
                     "key": "unload.time_from",
@@ -379,32 +439,126 @@ def _missing(checks: dict) -> dict:
     return result
 
 
-def _field_source(key: str, value, payload: dict, parties: dict, driver: dict) -> str:
+def _field_source(key: str, value, payload: dict, parties: dict, driver: dict, edited_keys: set[str] | None = None) -> str:
+    if key in (edited_keys or set()) and clean(value):
+        return _SOURCE_TYPED
     if not clean(value):
         return "не найдено в заявке"
     shipment = payload.get("shipment") or {}
     if clean(shipment.get(key)):
-        return "взят из заявки"
+        return _SOURCE_ORDER
     if key == "doc.number" and clean(payload.get("doc_number")):
-        return "взят из заявки"
-    if key == "doc.date" and clean(payload.get("doc_date")):
-        return "взят из заявки"
+        return _SOURCE_ORDER
+    if key == "doc.date" and clean(payload.get("doc_date") or payload.get("order_date")):
+        return _SOURCE_ORDER
+    if key == "rate.amount" and payload.get("client_rate") not in (None, ""):
+        return _SOURCE_ORDER
     role, _, field = key.partition(".")
     if role == "driver" or key in _DRIVER_SOURCE_FIELDS:
         incoming = payload.get("driver") or {}
         incoming_field = _DRIVER_SOURCE_FIELDS.get(key, field)
         if clean(incoming.get(incoming_field)):
-            return "взят из карточки водителя"
-        return "из справочника"
+            return _SOURCE_DRIVER
+        return _SOURCE_DIRECTORY
     if role in _ROLES:
         incoming = (payload.get("parties") or {}).get(role) or {}
         if clean(incoming.get(field)):
             if role == "carrier":
-                return "взят из карточки перевозчика"
-            return "взят из заявки"
+                return _SOURCE_CARRIER
+            return _SOURCE_ORDER
         if parties.get(role):
-            return "из справочника"
-    return "взят из заявки"
+            return _SOURCE_DIRECTORY
+    return _SOURCE_ORDER
+
+
+def _sources(projected: dict, payload: dict, parties: dict, driver: dict, edited_keys: set[str]) -> dict:
+    found = {}
+    for key, value in projected.items():
+        if key.startswith("sel.") or key.startswith("meta."):
+            continue
+        found[key] = {
+            "source": _field_source(key, value, payload, parties, driver, edited_keys),
+            "excerpt": _excerpt(payload, key, value),
+        }
+    return found
+
+
+def _kg(value) -> str:
+    try:
+        number = float(str(value).replace(",", ".").replace(" ", ""))
+    except (TypeError, ValueError):
+        return clean(value)
+    if number.is_integer():
+        return str(int(number))
+    return str(number)
+
+
+def _decisions(projected: dict, payload: dict, originals: dict) -> list[dict]:
+    """Only the places a person has to choose. Each item jumps to one field."""
+    items = []
+    shipment = payload.get("shipment") or {}
+    warehouse = clean(shipment.get("unload.address") or projected.get("unload.address"))
+    legal = clean((originals.get("consignee") or {}).get("address"))
+    if warehouse and legal and fold(warehouse) != fold(legal):
+        items.append({
+            "key": "unload.address",
+            "title": "Выгрузка — адрес склада из заявки",
+            "detail": "Адрес склада из заявки и юридический адрес из справочника различаются. В рейс записан адрес склада.",
+            "choices": [
+                {"value": warehouse, "source": _SOURCE_ORDER},
+                {"value": legal, "source": _SOURCE_DIRECTORY},
+            ],
+        })
+    gross = projected.get("cargo.weight_gross_kg")
+    if clean(gross) and not clean(projected.get("cargo.weight_net_kg")):
+        items.append({
+            "key": "cargo.weight_net_kg",
+            "title": f"Брутто — {_kg(gross)} кг из заявки. Укажите нетто для ПЭ",
+            "detail": "Нетто не копируется из брутто.",
+            "choices": [],
+        })
+    incoming_parties = payload.get("parties") or {}
+    for role, original in originals.items():
+        if role == "driver" or not isinstance(original, dict):
+            continue
+        incoming = incoming_parties.get(role) or {}
+        label = _ROLE_LABELS.get(role, role)
+        incoming_source = _SOURCE_CARRIER if role == "carrier" else _SOURCE_ORDER
+        for field in _CONFLICT_FIELDS:
+            old = clean(original.get(field))
+            new = clean(incoming.get(field))
+            if not old or not new or fold(old) == fold(new):
+                continue
+            if field in TRIP_FIELDS:
+                continue
+            items.append({
+                "key": f"{role}.{field}",
+                "title": f"{label}: разные значения {field}",
+                "detail": "Выберите значение для этого рейса. Справочник от этого не меняется.",
+                "choices": [
+                    {"value": new, "source": incoming_source},
+                    {"value": old, "source": _SOURCE_DIRECTORY},
+                ],
+            })
+    for role in ("shipper", "consignee"):
+        original = originals.get(role) or {}
+        incoming = incoming_parties.get(role) or {}
+        for field in TRIP_FIELDS:
+            old = clean(original.get(field))
+            new = clean(incoming.get(field))
+            if old and new and fold(old) != fold(new):
+                label = _ROLE_LABELS.get(role, role)
+                title = "Телефон" if field == "phone" else "Контакт"
+                items.append({
+                    "key": f"{role}.{field}",
+                    "title": f"{label}: {title.lower()} из заявки, только для этого рейса",
+                    "detail": "Этот номер не становится телефоном контрагента в справочнике.",
+                    "choices": [
+                        {"value": new, "source": _SOURCE_ORDER},
+                        {"value": old, "source": _SOURCE_DIRECTORY},
+                    ],
+                })
+    return items
 
 
 def _diff_warnings(role: str, existing: dict | None, incoming: dict, force: set[str]) -> list[str]:
@@ -414,8 +568,8 @@ def _diff_warnings(role: str, existing: dict | None, incoming: dict, force: set[
     if existing is None:
         if trip_role and clean(incoming.get("contact_person")):
             warnings.append(
-                f"{label}: контакт из заявки складской, на этот рейс. "
-                "В справочнике контакта не было, он записан — проверьте, что это не единственный контакт компании."
+                f"{label}: контакт из заявки складской, только на этот рейс. "
+                "В справочник он не записывается."
             )
         return warnings
     comparable = ("name", "address", "inn", "kpp", "ogrn", "edo_id", "bank_account", "phone", "contact_person")
@@ -426,15 +580,11 @@ def _diff_warnings(role: str, existing: dict | None, incoming: dict, force: set[
             continue
         if trip_role and field in TRIP_FIELDS:
             warnings.append(
-                f"{label}: складской контакт из заявки не заменяет уже заполненное поле справочника."
+                f"{label}: складской контакт из заявки относится только к этому рейсу и не меняет справочник."
             )
             continue
         warnings.append(
-            f"{label}: поле «{field}» в справочнике уже заполнено и не перезаписано."
-        )
-    if trip_role and clean(incoming.get("contact_person")) and not clean(existing.get("contact_person")):
-        warnings.append(
-            f"{label}: складской контакт из заявки записан в пустое поле справочника. Проверьте его."
+            f"{label}: поле «{field}» в заявке и в справочнике различается. Для рейса взято значение из заявки."
         )
     return warnings
 

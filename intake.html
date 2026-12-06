@@ -46,6 +46,13 @@
   #check-panel button.check.missing, #check-panel button.check.confirm { color: #9b1c1c; }
   #check-panel button.check.schema { color: #8a4b08; }
   #check-panel button.check.ok { color: #137333; }
+  #check-panel button.check-decision { display: block; width: 100%; text-align: left; background: #fff8e8; color: #6b4a00; border: 1px solid #f0d48a; border-radius: 6px; margin: 0 0 0.35rem; padding: 0.45rem 0.55rem; }
+  #check-panel button.choice { display: block; width: 100%; text-align: left; background: #fff; color: #1c1c1c; border: 1px solid #d9dee7; border-radius: 6px; margin: 0 0 0.45rem; padding: 0.35rem 0.5rem; }
+  .field-actions { display: flex; gap: 0.6rem; margin-top: 0.15rem; }
+  .field-actions button, button.linkish { background: transparent; color: #2F5496; border: 0; padding: 0; font-size: 0.78rem; }
+  #excerpt-box { position: fixed; inset: 0; background: rgba(20,24,33,.45); display: none; align-items: flex-start; justify-content: center; z-index: 25; padding: 1.2rem 1rem; }
+  #excerpt-box.open { display: flex; }
+  #excerpt-box .card { max-width: 520px; width: 100%; }
   .field-note { font-size: 0.78rem; margin: 0.15rem 0 0; }
   .field-note.missing, .field-note.confirm { color: #9b1c1c; }
   @media (max-width: 800px) {
@@ -127,6 +134,7 @@
     <div class="review-layout">
       <div id="form"></div>
       <aside id="check-panel"></aside>
+      <div id="excerpt-box"><div class="card"><h2>Фрагмент источника</h2><p id="excerpt-text"></p><p class="actions"><button type="button" id="excerpt-close" class="secondary">Закрыть</button></p></div></div>
     </div>
     <div class="card actions">
       <button id="xlsm" type="button">Скачать заполненный УФЗ (.xlsm)</button>
@@ -421,7 +429,11 @@ function payloadFromSources() {
     shipment: order.shipment || {},
     parties: Object.assign({}, order.parties || {}, { carrier }),
     driver,
-    notices
+    notices,
+    excerpts: excerptsFromText(),
+    edited_keys: changedKeys(),
+    trial_id: "",
+    changed_fields: []
   };
 }
 
@@ -463,8 +475,54 @@ function payloadFromForm() {
     parties,
     driver,
     edited_fields: edited,
-    notices: (state.review && state.review.warnings) || []
+    notices: (state.review && state.review.warnings) || [],
+    excerpts: excerptsFromText(),
+    edited_keys: changedKeys(),
+    trial_id: (state.review && state.review.trial_id) || "",
+    changed_fields: changedKeys()
   };
+}
+
+function changedKeys() {
+  const keys = [];
+  document.querySelectorAll("#form input[data-field-key]").forEach((input) => {
+    if ((input.value || "") !== (input.dataset.original || "")) keys.push(input.dataset.fieldKey);
+  });
+  return keys;
+}
+
+function excerptsFromText() {
+  const found = {};
+  function take(text, labels) {
+    String(text || "").split(/\n/).forEach((line) => {
+      const folded = line.toLowerCase();
+      Object.keys(labels).forEach((key) => {
+        if (found[key]) return;
+        if (labels[key].some((label) => folded.indexOf(label) !== -1)) {
+          found[key] = line.trim().slice(0, 160);
+        }
+      });
+    });
+  }
+  take(document.getElementById("order-text").value, {
+    "doc.date": ["дата документа", "дата заявки"],
+    "doc.number": ["номер заявки", "номер поручения"],
+    "rate.amount": ["ставка клиенту", "ставка за рейс"],
+    "unload.address": ["адрес разгрузки", "адрес выгрузки"],
+    "load.address": ["адрес погрузки"],
+    "cargo.name": ["груз"],
+    "cargo.weight_gross_kg": ["вес"]
+  });
+  take(document.getElementById("carrier-text").value, {
+    "carrier.name": ["перевозчик", "наименование"],
+    "carrier.kpp": ["кпп"],
+    "carrier.inn": ["инн"]
+  });
+  take(document.getElementById("driver-text").value, {
+    "driver.last_name": ["водитель"],
+    "vehicle.plate": ["госномер", "номер"]
+  });
+  return found;
 }
 
 function numberOrNull(value) {
@@ -600,6 +658,14 @@ function renderReview(review) {
     badge.className = "badge " + (info.status || "empty");
     badge.textContent = info.label || "";
     legend.appendChild(badge);
+    if (state.mode === "work") {
+      const update = document.createElement("button");
+      update.type = "button";
+      update.className = "secondary";
+      update.textContent = "Обновить справочник";
+      update.addEventListener("click", () => updateDirectory(role));
+      legend.appendChild(update);
+    }
     box.appendChild(legend);
     const locked = new Set(info.locked_fields || []);
     const row = document.createElement("div");
@@ -736,6 +802,7 @@ function renderCheckPanel() {
   panel.innerHTML = "";
   const kind = selectedDocument();
   const titles = { pe1: "ПЭ", ezz: "ЭЗЗ", etrn: "ЭТрН" };
+  renderDecisions(panel, kind);
   const heading = document.createElement("h2");
   heading.textContent = "Что проверить для " + (titles[kind] || kind);
   panel.appendChild(heading);
@@ -765,23 +832,116 @@ function renderCheckPanel() {
   applyFieldNotes(block.rows || []);
 }
 
+function renderDecisions(panel, kind) {
+  const decisions = (state.review && state.review.decisions) || [];
+  const shown = decisions.filter((item) => kind === "pe1" || item.key !== "cargo.weight_net_kg");
+  if (!shown.length) return;
+  const title = document.createElement("h2");
+  title.textContent = kind === "pe1" ? "Проверить ПЭ" : "Решения по рейсу";
+  panel.appendChild(title);
+  const note = document.createElement("p");
+  note.textContent = "Только то, что нужно решить. Строка открывает поле. Выбор относится к этому рейсу.";
+  panel.appendChild(note);
+  shown.forEach((item) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "check-decision";
+    button.textContent = item.title;
+    button.addEventListener("click", () => focusField(item.key));
+    panel.appendChild(button);
+    (item.choices || []).forEach((choice) => {
+      const pick = document.createElement("button");
+      pick.type = "button";
+      pick.className = "choice";
+      pick.textContent = choice.source + ": " + choice.value;
+      pick.addEventListener("click", () => chooseValue(item.key, choice.value));
+      panel.appendChild(pick);
+    });
+  });
+}
+
+function chooseValue(key, value) {
+  const input = document.querySelector('#form input[data-field-key="' + key + '"]');
+  if (!input) return;
+  input.value = value;
+  focusField(key);
+}
+
+function showExcerpt(key) {
+  const source = ((state.review && state.review.sources) || {})[key] || {};
+  const box = document.getElementById("excerpt-box");
+  document.getElementById("excerpt-text").textContent = source.excerpt || "Фрагмент для этого поля не сохранился.";
+  box.classList.add("open");
+}
+
+function reportField(key, input) {
+  const source = ((state.review && state.review.sources) || {})[key] || {};
+  const label = input.parentElement.querySelector("label");
+  const report = { code: key, name: label ? label.textContent : "", source: source.source || "" };
+  if (window.epdOpenFeedback) window.epdOpenFeedback(report);
+}
+
+async function updateDirectory(role) {
+  const fields = {};
+  document.querySelectorAll('[data-party="' + role + '"]').forEach((input) => {
+    const field = input.dataset.field;
+    if (field === "phone" || field === "contact_person") return;
+    if (input.value.trim()) fields[field] = input.value.trim();
+  });
+  const response = await fetch("/intake/directory/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ inn: fields.inn || "", name: fields.name || "", fields: fields })
+  });
+  if (!response.ok) {
+    show("err", await readError(response));
+    return;
+  }
+  const data = await response.json();
+  const skipped = (data.skipped || []).length ? " Телефон и контакт рейса не записаны." : "";
+  show("ok", "Справочник обновлён." + skipped);
+  await loadDirectory();
+}
+
 function applyFieldNotes(rows) {
   const byKey = {};
   rows.forEach((row) => {
     if (row.key && (row.state === "missing" || row.state === "confirm")) byKey[row.key] = row;
   });
+  const sources = (state.review && state.review.sources) || {};
   document.querySelectorAll("#form input").forEach((input) => {
     const note = input.parentElement.querySelector(".field-note");
     if (!note) return;
-    const row = byKey[input.dataset.fieldKey];
-    if (!row) {
+    const key = input.dataset.fieldKey;
+    const row = byKey[key];
+    const source = sources[key];
+    if (row) {
+      note.hidden = false;
+      note.className = "field-note " + row.state;
+      note.textContent = row.label + " — " + row.source;
+    } else if (source && source.source) {
+      note.hidden = false;
+      note.className = "field-note";
+      note.textContent = "Источник: " + source.source;
+    } else {
       note.hidden = true;
       note.textContent = "";
-      return;
     }
-    note.hidden = false;
-    note.className = "field-note " + row.state;
-    note.textContent = row.label + " — " + row.source;
+    if (!input.parentElement.querySelector(".field-actions")) {
+      const actions = document.createElement("div");
+      actions.className = "field-actions";
+      const excerpt = document.createElement("button");
+      excerpt.type = "button";
+      excerpt.textContent = "Фрагмент";
+      excerpt.addEventListener("click", () => showExcerpt(key));
+      const report = document.createElement("button");
+      report.type = "button";
+      report.textContent = "Сообщить о проблеме";
+      report.addEventListener("click", () => reportField(key, input));
+      actions.appendChild(excerpt);
+      actions.appendChild(report);
+      input.parentElement.appendChild(actions);
+    }
   });
 }
 
@@ -836,6 +996,9 @@ document.getElementById("xlsm").addEventListener("click", async () => {
 });
 
 document.getElementById("xml-kind").addEventListener("change", renderCheckPanel);
+document.getElementById("excerpt-close").addEventListener("click", () => {
+  document.getElementById("excerpt-box").classList.remove("open");
+});
 
 document.getElementById("xml").addEventListener("click", async () => {
   const kind = document.getElementById("xml-kind").value;

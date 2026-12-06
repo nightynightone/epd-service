@@ -21,7 +21,7 @@ from ..company import box_id
 from ..intake.assemble import prepare, render_xlsm
 from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
 from ..intake.demo_data import demo_directory
-from ..intake.directory import load_directory, save_directory
+from ..intake.directory import load_directory, save_directory, update_counterparty
 from ..intake.driver_parser import parse_driver_file, parse_driver_text
 from ..intake.order_parser import parse_order_file, parse_order_text
 from ..xsd_check import OfficialSchemaRejected, xsd_headers
@@ -45,7 +45,11 @@ class IntakeBody(BaseModel):
     parties: dict[str, dict[str, Any]] = Field(default_factory=dict)
     driver: dict[str, Any] = Field(default_factory=dict)
     edited_fields: dict[str, list[str]] = Field(default_factory=dict)
+    edited_keys: list[str] = Field(default_factory=list)
+    excerpts: dict[str, str] = Field(default_factory=dict)
     notices: list[str] = Field(default_factory=list)
+    trial_id: str = ""
+    changed_fields: list[str] = Field(default_factory=list)
 
 
 class DirectoryBody(BaseModel):
@@ -93,6 +97,44 @@ def write_directory_endpoint(body: DirectoryBody, request: Request):
     data = {"counterparties": body.counterparties, "drivers": body.drivers}
     save_directory(data)
     return {"status": "saved", "counterparties": len(body.counterparties), "drivers": len(body.drivers)}
+
+
+class DirectoryUpdateBody(BaseModel):
+    inn: str = ""
+    name: str = ""
+    fields: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/intake/directory/update")
+def update_directory_endpoint(body: DirectoryUpdateBody, request: Request):
+    require_work(request)
+    directory = load_directory()
+    try:
+        result = update_counterparty(directory, body.inn, body.name, body.fields)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    save_directory(directory)
+    return result
+
+
+@router.get("/intake/trial.json")
+def trial_json(request: Request):
+    require_work(request)
+    from ..trial import export_rows
+
+    return {"rows": export_rows()}
+
+
+@router.get("/intake/trial.csv")
+def trial_csv(request: Request):
+    require_work(request)
+    from ..trial import export_csv
+
+    return Response(
+        content=export_csv(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=\"trial.csv\""},
+    )
 
 
 @router.post("/intake/parse/order")
@@ -146,13 +188,18 @@ async def parse_driver_endpoint(
 
 @router.post("/intake/review")
 def review_endpoint(body: IntakeBody, request: Request):
-    return _public_review(prepare(body.model_dump(), _directory_for(request), use_profile=is_work(request)))
+    prepared = prepare(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    if is_work(request):
+        from ..trial import start_trial
+
+        prepared["trial_id"] = start_trial()
+    return _public_review(prepared)
 
 
 @router.post("/intake/xlsm")
 def xlsm_endpoint(body: IntakeBody, request: Request):
     prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
-    _persist(request, prepared)
+    _finish_trial(request, body, "xlsm")
     number = prepared["values"].get("doc.number") or "ufz"
     return Response(
         content=blob,
@@ -169,7 +216,6 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
     from .main import _ready, _shipment_id, shipments
 
     prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
-    _persist(request, prepared)
     gaps = (prepared.get("missing") or {}).get(document, {}).get("fields") or []
     if gaps:
         labels = {item["key"]: item["label"] for item in gaps}
@@ -218,6 +264,7 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
             "X-Shipment-Id": shipment_id,
         }
         headers.update(_xsd_headers(document, xml, encoding))
+        _finish_trial(request, body, document)
         return Response(
             content=xml.encode(encoding),
             media_type="application/xml",
@@ -252,9 +299,12 @@ def _directory_for(request: Request):
     return demo_directory()
 
 
-def _persist(request: Request, prepared: dict) -> None:
-    if is_work(request):
-        save_directory(prepared["directory"])
+def _finish_trial(request: Request, body: IntakeBody, document: str) -> None:
+    if not is_work(request) or not body.trial_id:
+        return
+    from ..trial import finish_trial
+
+    finish_trial(body.trial_id, body.changed_fields, document)
 
 
 def _public_review(prepared: dict) -> dict:
@@ -264,6 +314,9 @@ def _public_review(prepared: dict) -> dict:
         "driver_match": prepared["driver_match"],
         "missing": prepared["missing"],
         "checks": prepared["checks"],
+        "decisions": prepared.get("decisions") or [],
+        "sources": prepared.get("sources") or {},
+        "trial_id": prepared.get("trial_id") or "",
         "values": prepared["values"],
         "projected": prepared["projected"],
         "parties": prepared["parties"],

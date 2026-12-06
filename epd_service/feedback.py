@@ -73,7 +73,23 @@ def configured() -> bool:
     return bool(os.environ.get("GITHUB_TOKEN", "").strip())
 
 
-def submit_feedback(*, page: str, text: str, fields: str = "") -> dict:
+_SOURCES = {
+    "заявка",
+    "справочник",
+    "карточка перевозчика",
+    "данные водителя",
+    "введено вручную",
+}
+
+
+def submit_feedback(
+    *,
+    page: str,
+    text: str,
+    fields: str = "",
+    field_name: str = "",
+    source: str = "",
+) -> dict:
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if not token:
         raise FeedbackError(
@@ -90,7 +106,13 @@ def submit_feedback(*, page: str, text: str, fields: str = "") -> dict:
         message = message[:MAX_TEXT].rstrip() + "\n…(текст обрезан)"
     label = normalized.strip("/")
     title = _title(message, normalized)
-    body = _body(message=message, page=normalized, fields=field_codes(fields))
+    body = _body(
+        message=message,
+        page=normalized,
+        fields=field_codes(fields),
+        field_name=_field_name(field_name),
+        source=_source(source),
+    )
     _ensure_labels(repo, token, ("feedback", label))
     created = _create_issue(repo, token, title, body, ["feedback", label])
     number = created.get("number")
@@ -145,7 +167,19 @@ def field_codes(raw: str) -> list[str]:
     return found
 
 
-def _body(*, message: str, page: str, fields: list[str]) -> str:
+def _field_name(value: str) -> str:
+    text = " ".join((value or "").split())[:80]
+    if re.search(r"\d{6,}", text) or "2BM" in text or "2MH" in text:
+        return ""
+    return text
+
+
+def _source(value: str) -> str:
+    text = " ".join((value or "").split())
+    return text if text in _SOURCES else ""
+
+
+def _body(*, message: str, page: str, fields: list[str], field_name: str = "", source: str = "") -> str:
     version = _version()
     commit = _commit()
     version_line = version if not commit else f"{version} ({commit})"
@@ -156,11 +190,21 @@ def _body(*, message: str, page: str, fields: list[str]) -> str:
         "",
         "## Поля",
         listed,
+    ]
+    if field_name or source:
+        parts.extend([
+            "",
+            "## Поле",
+            f"- Код: `{fields[0] if fields else ''}`",
+            f"- Название: {field_name or 'не указано'}",
+            f"- Источник: {source or 'не указан'}",
+        ])
+    parts.extend([
         "",
         "## Где",
         f"- Страница: `{page}`",
         f"- Версия: {version_line}",
-    ]
+    ])
     return "\n".join(parts)
 
 

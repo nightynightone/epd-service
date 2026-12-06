@@ -45,8 +45,17 @@
     backdrop.classList.remove("open");
   }
 
+  let fieldReport = null;
+
+  function openFor(report) {
+    fieldReport = report || null;
+    openDialog();
+  }
+
+  window.epdOpenFeedback = openFor;
+
   document.querySelectorAll("[data-feedback]").forEach((button) => {
-    button.addEventListener("click", openDialog);
+    button.addEventListener("click", () => openFor(null));
   });
   backdrop.querySelector("#feedback-close").addEventListener("click", closeDialog);
   backdrop.addEventListener("click", (event) => {
@@ -97,7 +106,9 @@
     const body = new FormData();
     body.append("page", page);
     body.append("text", text);
-    body.append("fields", fieldCodes());
+    body.append("fields", fieldReport && fieldReport.code ? fieldReport.code : fieldCodes());
+    if (fieldReport && fieldReport.name) body.append("field_name", fieldReport.name);
+    if (fieldReport && fieldReport.source) body.append("source", fieldReport.source);
     try {
       const response = await fetch("/feedback", { method: "POST", body });
       if (!response.ok) throw new Error(await readError(response));

@@ -98,6 +98,50 @@ def load_directory() -> dict:
         return json.loads(SEED_PATH.read_text(encoding="utf-8"))
 
 
+# Legal directory columns. A warehouse phone and a one-off contact are not among them.
+UPDATE_FIELDS = frozenset({
+    "name", "short_name", "type", "inn", "kpp", "ogrn", "address", "index",
+    "edo_id", "signatory_fio", "signatory_position", "signatory_basis",
+    "bank_name", "bank_bik", "bank_account", "bank_corr", "email",
+})
+
+
+def update_counterparty(directory: dict, inn: str, name: str, fields: dict) -> dict:
+    """Write legal fields the user explicitly sent. Trip phone and contact are skipped."""
+    skipped = []
+    allowed = {}
+    for key, value in (fields or {}).items():
+        if key in TRIP_FIELDS or key not in UPDATE_FIELDS:
+            skipped.append(key)
+            continue
+        text = clean(value)
+        if text:
+            allowed[key] = text
+    raw_inn = clean(inn or allowed.get("inn"))
+    target_inn = digits(raw_inn)
+    parties = directory.setdefault("counterparties", [])
+    found = None
+    for item in parties:
+        if target_inn and digits(item.get("inn")) == target_inn:
+            found = item
+            break
+        if raw_inn and clean(item.get("inn")) == raw_inn:
+            found = item
+            break
+    if found is None:
+        if not allowed.get("name") or not raw_inn:
+            raise ValueError("Чтобы добавить контрагента, нужны наименование и ИНН.")
+        found = {"inn": raw_inn, "name": allowed["name"]}
+        parties.append(found)
+    for key, value in allowed.items():
+        if key in TRIP_FIELDS:
+            continue
+        found[key] = value
+    if raw_inn:
+        found["inn"] = target_inn or raw_inn
+    return {"updated": True, "inn": found.get("inn") or "", "skipped": skipped}
+
+
 def save_directory(data: dict) -> None:
     path = store_path()
     path.parent.mkdir(parents=True, exist_ok=True)
