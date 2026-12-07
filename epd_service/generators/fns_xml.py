@@ -219,7 +219,11 @@ def require_party(gaps: Gaps, party: Party | None, role: str, *, kpp: bool, phon
             if kpp:
                 gaps.add(f"КПП {role}")
         elif not KPP_RE.fullmatch(raw_kpp):
-            gaps.add(f"КПП {role} «{raw_kpp}» не проходит шаблон XSD: первые две цифры не могут быть 00")
+            if raw_kpp.isdigit() and len(raw_kpp) == 9:
+                reason = "не проходит шаблон XSD: первые две цифры не могут быть 00"
+            else:
+                reason = "нужно 9 цифр, первые две не могут быть 00"
+            gaps.add(f"КПП {role} «{raw_kpp}»: {reason}")
     if phone_limit and not phone(party.phone, phone_limit):
         gaps.add(f"телефон {role}")
 

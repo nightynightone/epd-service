@@ -2,50 +2,111 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<title>Excel → XML (Поручение экспедитору)</title>
+<title>Документы из Excel-заявки</title>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; background: #f7f7f8; }
-  h1 { font-size: 1.4rem; }
-  .card { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 1.5rem; }
-  input[type="file"] { margin: 1rem 0; }
-  button { background: #2F5496; color: #fff; border: none; padding: 0.7rem 1.4rem; border-radius: 6px; font-size: 1rem; cursor: pointer; }
-  button:disabled { opacity: 0.6; cursor: not-allowed; }
-  .status { margin-top: 1rem; padding: 0.8rem; border-radius: 6px; display: none; white-space: pre-wrap; word-break: break-word; }
-  .ok { background: #e6f4ea; color: #137333; }
-  .err { background: #fce8e6; color: #c5221f; }
-  small { color: #666; }
-  code { background: #eee; padding: 0.1rem 0.3rem; border-radius: 3px; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c1c1c; }
+  header, main { max-width: 920px; margin: 0 auto; padding: 16px; }
+  header { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+  header > div:last-child { white-space: nowrap; }
+  @media (max-width: 720px) {
+    header { flex-direction: column; align-items: flex-start; }
+    header > div:last-child { white-space: normal; }
+  }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  a { color: #2F5496; }
+  .card { background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 16px; margin: 12px 0; }
+  label { display: block; font-size: 13px; margin: 10px 0 4px; color: #333; }
+  input[type="text"] { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #c5cdd8; border-radius: 6px; }
+  input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .file-pick { display: inline-block; background: #fff; color: #2F5496; border: 1px solid #2F5496; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  .file-pick.disabled { opacity: 0.45; pointer-events: none; }
+  button { background: #2F5496; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  button.secondary { background: #fff; color: #2F5496; border: 1px solid #2F5496; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .doc { border-top: 1px solid #e6ebf2; padding: 12px 0; }
+  .doc h3 { font-size: 1rem; margin: 0 0 6px; }
+  .ok { background: #e6f4ea; color: #137333; padding: 8px 10px; border-radius: 6px; }
+  .err { background: #fdecea; color: #9b1c1c; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; }
+  .warn { background: #fff8e8; color: #8a5a00; padding: 8px 10px; border-radius: 6px; }
+  small, .hint { color: #5c6570; }
+  ol, ul { margin: 8px 0 0; padding-left: 1.2rem; }
+  li { margin: 4px 0; }
+  details { margin: 12px 0 24px; }
+  summary { cursor: pointer; color: #5c6570; }
+  code { font-size: 13px; }
 </style>
 </head>
 <body>
-<h1>Excel → XML</h1>
-<p><a href="/intake">Собрать УФЗ из заявки</a></p>
-<p><small>Загрузите Excel с листом EPD-SHEET v1 или старый лист поручения / договор-заявки и скачайте XML для Контура.</small></p>
+<header>
+  <div>
+    <h1>Документы из Excel-заявки</h1>
+    <small>Файл заявки в Excel → три документа для Контур.Диадока: поручение экспедитору, заказ на перевозку и транспортная накладная.</small>
+  </div>
+  <div><a href="/intake">Сборка УФЗ</a> · <a href="/client">Заявка для клиента</a></div>
+</header>
+<main>
+  <section class="card">
+    <h2>Как пользоваться</h2>
+    <ol>
+      <li>Войдите. Без входа заявка не читается и документы не скачиваются.</li>
+      <li>Выберите файл заявки и нажмите «Прочитать заявку».</li>
+      <li>Скачайте готовые документы. Если полей не хватает, список будет в строке документа.</li>
+    </ol>
+  </section>
 
-<div class="card">
-  <form id="form">
-    <label>Файл Excel (.xls, .xlsx, .xlsm)</label><br>
-    <input type="file" name="file" accept=".xls,.xlsx,.xlsm" required>
-    <br>
-    <button type="submit" id="btn">Загрузить заявку</button>
-    <p>
-      <button type="button" id="doc-pe1" disabled>Скачать ПЭ</button>
-      <button type="button" id="doc-ezz" disabled>Скачать ЭЗЗ</button>
-      <button type="button" id="doc-etrn" disabled>Скачать ЭТрН</button>
-    </p>
-    <p id="readiness"><small>После загрузки у каждой кнопки будет ответ: файл прошёл XSD либо список недостающих полей.</small></p>
-  </form>
-  <div id="status" class="status"></div>
-</div>
+  <section class="card" id="access">
+    <h2>1. Вход</h2>
+    <p id="access-note" class="warn">Проверяю, выполнен ли вход…</p>
+  </section>
 
-<p style="margin-top:2rem"><small>
-  Сервер: <code id="api-url"></code><br>
-  По умолчанию используется адрес этой страницы. Если API на другом хосте — укажите его ниже
-  (можно без https://, лишний /excel в конце будет убран).
-</small></p>
-<label>Адрес API</label>
-<input id="api" autocomplete="url" spellcheck="false" style="width:100%;padding:0.4rem;margin-top:0.3rem">
+  <section class="card">
+    <h2>Что можно загрузить</h2>
+    <ul>
+      <li>УФЗ, которую собрала <a href="/intake">страница сборки заявки</a>, — файл Excel .xlsm.</li>
+      <li>Старое поручение в Excel: лист с названием «1. Поручение».</li>
+      <li>Старая договор-заявка в Excel: лист с названием «Договор-заявка».</li>
+    </ul>
+    <p class="hint">Подойдут файлы .xls, .xlsx и .xlsm. Листы «Договор-заявка ТЭ» и «Договор-заявка ИПК» внутри готовой УФЗ программа не читает как заявку: это уже печатные формы. Данные УФЗ лежат на отдельном листе с пометкой EPD-SHEET v1 — искать его не нужно.</p>
+    <p><a href="/client/sample">Скачать образец заявки</a> — вымышленные данные со словом «ПРИМЕР». По нему видно, каких полей не хватает. В Контур его не отправляйте.</p>
+  </section>
 
+  <section class="card">
+    <h2>2. Файл заявки</h2>
+    <form id="form">
+      <input id="file" type="file" name="file" accept=".xls,.xlsx,.xlsm" required disabled>
+      <div class="row">
+        <label id="file-label" class="file-pick disabled" for="file">Выбрать файл</label>
+        <span id="file-name" class="hint">Файл не выбран</span>
+      </div>
+      <div class="row">
+        <button id="btn" type="submit" disabled>Прочитать заявку</button>
+      </div>
+    </form>
+    <p id="status"></p>
+  </section>
+
+  <section class="card" id="results" hidden>
+    <h2>3. Что получите</h2>
+    <p class="hint">Заполненный УФЗ (Excel) эта страница не собирает. Его скачивают на <a href="/intake">странице сборки заявки</a>.</p>
+    <div id="docs"></div>
+    <div class="row">
+      <button id="download-all" type="button" class="secondary" disabled>Скачать все</button>
+      <span class="hint">Архив zip из тех XML, которые готовы.</span>
+    </div>
+  </section>
+
+  <details>
+    <summary>Для разработчика</summary>
+    <div class="card">
+      <p>Сервер: <code id="api-url"></code></p>
+      <label for="api">Адрес API</label>
+      <input id="api" type="text" autocomplete="off">
+      <p class="hint">Оставьте поле пустым, чтобы использовать адрес этой страницы. В конце не должно быть /excel.</p>
+    </div>
+  </details>
+</main>
 <script>
 /* __PURE_START__ */
 function pageOrigin() {
@@ -116,117 +177,242 @@ function errorFromThrown(err) {
 }
 /* __PURE_END__ */
 
-const form = document.getElementById("form");
-const status = document.getElementById("status");
-const btn = document.getElementById("btn");
-const apiInput = document.getElementById("api");
-const apiUrlLabel = document.getElementById("api-url");
-let shipmentId = "";
-
-function showApi(value) {
-  apiUrlLabel.textContent = value;
-}
-
-const initialApi = pageOrigin();
-apiInput.value = initialApi;
-showApi(initialApi);
-
-async function errorFromResponse(response) {
-  let body = "";
-  try {
-    body = await response.text();
-  } catch (e) {
-    body = "";
+const DOCS = [
+  {
+    kind: "pe1",
+    title: "ПЭ — поручение экспедитору",
+    where: "В Контур.Диадок загрузите XML как поручение экспедитору и подпишите его своей электронной подписью."
+  },
+  {
+    kind: "ezz",
+    title: "ЭЗЗ — электронный заказ (заявка) на перевозку",
+    where: "В Контур.Диадок загрузите XML как заказ и заявку на перевозку и подпишите его своей электронной подписью."
+  },
+  {
+    kind: "etrn",
+    title: "ЭТрН — транспортная накладная (титул грузоотправителя)",
+    where: "В Контур.Диадок загрузите XML как титул грузоотправителя транспортной накладной и подпишите его своей электронной подписью."
   }
-  return formatHttpError(response.status, response.statusText, body);
+];
+
+const apiInput = document.getElementById("api");
+const apiUrl = document.getElementById("api-url");
+const form = document.getElementById("form");
+const fileInput = document.getElementById("file");
+const fileLabel = document.getElementById("file-label");
+const fileName = document.getElementById("file-name");
+const submitButton = document.getElementById("btn");
+const statusNode = document.getElementById("status");
+const accessNote = document.getElementById("access-note");
+const results = document.getElementById("results");
+const docsNode = document.getElementById("docs");
+const downloadAll = document.getElementById("download-all");
+let shipmentId = "";
+let signedIn = false;
+
+function apiBase() {
+  return normalizeApiBase(apiInput.value);
 }
 
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const file = form.file.files[0];
-  if (!file) return;
+function showApi() {
+  apiUrl.textContent = apiBase() || "не задан";
+}
 
-  const API = normalizeApiBase(apiInput.value);
-  apiInput.value = API;
-  showApi(API);
+function setStatus(text, kind) {
+  statusNode.textContent = text || "";
+  statusNode.className = kind || "";
+}
 
-  status.style.display = "block";
-  status.className = "status";
-  status.textContent = "Загрузка...";
-  btn.disabled = true;
+function setUploadEnabled(on) {
+  fileInput.disabled = !on;
+  submitButton.disabled = !on;
+  fileLabel.classList.toggle("disabled", !on);
+}
 
+function showLoginBanner(text) {
+  accessNote.className = "warn";
+  accessNote.textContent = "";
+  accessNote.append(document.createTextNode(text + " "));
+  const link = document.createElement("a");
+  link.href = "/intake";
+  link.textContent = "Войти на странице сборки заявки";
+  accessNote.append(link);
+  accessNote.append(document.createTextNode("."));
+  setUploadEnabled(false);
+  signedIn = false;
+}
+
+async function refreshAccess() {
+  let data = { mode: "demo", configured: false };
   try {
-    const fd = new FormData();
-    fd.append("file", file);
+    const response = await fetch("/intake/session");
+    if (response.ok) data = await response.json();
+  } catch (e) {}
+  if (data.mode === "work") {
+    signedIn = true;
+    accessNote.className = "ok";
+    accessNote.textContent = "Вы вошли. Можно загружать заявку и скачивать документы.";
+    setUploadEnabled(true);
+    return;
+  }
+  signedIn = false;
+  const text = data.configured
+    ? "Вход не выполнен. Заявку можно прочитать только после входа, иначе сервер ответит отказом."
+    : "Вход на сервере не настроен. Без него заявка не читается.";
+  showLoginBanner(text);
+}
 
-    let r1;
-    try {
-      r1 = await fetch(API + "/shipments/from-excel", { method: "POST", body: fd });
-    } catch (err) {
-      throw new Error(errorFromThrown(err));
+async function readError(response) {
+  const text = await response.text();
+  return formatHttpError(response.status, response.statusText, text);
+}
+
+function saveBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function filenameFrom(response, fallback) {
+  const header = response.headers.get("Content-Disposition") || "";
+  const star = header.match(/filename\*=UTF-8''([^;]+)/i);
+  if (star) {
+    try { return decodeURIComponent(star[1]); } catch (e) { return star[1]; }
+  }
+  const plain = header.match(/filename="([^"]+)"/i);
+  return (plain && plain[1]) || fallback;
+}
+
+function renderDocuments(report) {
+  docsNode.textContent = "";
+  let anyReady = false;
+  DOCS.forEach((doc) => {
+    const item = (report && report[doc.kind]) || { ready: false, detail: "Статус не получен." };
+    if (item.ready) anyReady = true;
+    const block = document.createElement("div");
+    block.className = "doc";
+    const title = document.createElement("h3");
+    title.textContent = doc.title;
+    const status = document.createElement("p");
+    status.className = item.ready ? "ok" : "err";
+    status.textContent = item.ready ? "Готов." : (item.detail || "Не хватает полей.");
+    const where = document.createElement("p");
+    where.className = "hint";
+    where.textContent = doc.where;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Скачать XML";
+    button.disabled = !item.ready;
+    button.addEventListener("click", () => downloadDocument(doc.kind, button));
+    block.append(title, status, button, where);
+    docsNode.append(block);
+  });
+  downloadAll.disabled = !anyReady;
+  results.hidden = false;
+}
+
+async function loadReadiness() {
+  const response = await fetch(apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/readiness", {
+    method: "POST"
+  });
+  if (response.status === 401 || response.status === 503) {
+    showLoginBanner("Сессия не действует. Войдите заново, затем прочитайте заявку ещё раз.");
+    throw new Error(await readError(response));
+  }
+  if (!response.ok) throw new Error(await readError(response));
+  renderDocuments(await response.json());
+}
+
+fileInput.addEventListener("change", () => {
+  const picked = fileInput.files && fileInput.files[0];
+  fileName.textContent = picked ? picked.name : "Файл не выбран";
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!signedIn) {
+    showLoginBanner("Сначала войдите. Без входа файл не отправляется.");
+    return;
+  }
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) {
+    setStatus("Выберите файл Excel.", "err");
+    return;
+  }
+  submitButton.disabled = true;
+  setStatus("Читаю заявку…", "");
+  results.hidden = true;
+  try {
+    const body = new FormData();
+    body.append("file", file);
+    const response = await fetch(apiBase() + "/shipments/from-excel", { method: "POST", body });
+    if (response.status === 401 || response.status === 503) {
+      showLoginBanner("Сначала войдите. Без входа сервер не принимает заявку.");
+      throw new Error(await readError(response));
     }
-    if (!r1.ok) throw new Error(await errorFromResponse(r1));
-    const created = await r1.json();
-    shipmentId = created.id;
-    ["doc-pe1", "doc-ezz", "doc-etrn"].forEach((item) => {
-      document.getElementById(item).disabled = false;
-    });
-    status.className = "status ok";
-    status.textContent = "Заявка загружена, ID: " + shipmentId + ". Выберите документ.";
-  } catch (err) {
-    status.className = "status err";
-    status.textContent = "Ошибка: " + (err && err.message ? err.message : err);
+    if (!response.ok) throw new Error(await readError(response));
+    const data = await response.json();
+    shipmentId = data.id;
+    const warnings = (data.warnings || []).filter(Boolean);
+    setStatus(
+      "Заявка прочитана" + (data.number ? ": " + data.number : "") + ".",
+      warnings.length ? "warn" : "ok"
+    );
+    if (warnings.length) {
+      statusNode.append(document.createTextNode(" " + warnings.join(" ")));
+    }
+    await loadReadiness();
+  } catch (error) {
+    setStatus(errorFromThrown(error, apiBase()), "err");
   } finally {
-    btn.disabled = false;
+    setUploadEnabled(signedIn);
   }
 });
 
 async function downloadDocument(kind, button) {
   if (!shipmentId) return;
-  const API = normalizeApiBase(apiInput.value);
   button.disabled = true;
-  status.style.display = "block";
-  status.className = "status";
-  status.textContent = "Проверяю " + kind + "…";
   try {
-    const response = await fetch(
-      API + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/" + kind,
-      { method: "POST" }
-    );
-    if (!response.ok) throw new Error(await errorFromResponse(response));
+    const response = await fetch(apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/" + kind, {
+      method: "POST"
+    });
+    if (!response.ok) throw new Error(await readError(response));
     const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    const header = response.headers.get("Content-Disposition") || "";
-    const named = /filename\*=UTF-8''([^;]+)/i.exec(header);
-    link.href = url;
-    link.download = named ? decodeURIComponent(named[1]) : (kind + ".xml");
-    link.click();
-    URL.revokeObjectURL(url);
-    const schema = response.headers.get("X-Xsd-File") || "";
-    status.className = "status ok";
-    status.textContent = "Скачан " + link.download + (schema ? ". Сверен с " + schema + "." : ".");
-  } catch (err) {
-    status.className = "status err";
-    status.textContent = err && err.message ? err.message : String(err);
+    saveBlob(blob, filenameFrom(response, kind + ".xml"));
+    setStatus("Файл скачан.", "ok");
+  } catch (error) {
+    setStatus(errorFromThrown(error, apiBase()), "err");
   } finally {
     button.disabled = false;
   }
 }
 
-document.getElementById("doc-pe1").addEventListener("click", function () { downloadDocument("pe1", this); });
-document.getElementById("doc-ezz").addEventListener("click", function () { downloadDocument("ezz", this); });
-document.getElementById("doc-etrn").addEventListener("click", function () { downloadDocument("etrn", this); });
-
-apiInput.addEventListener("input", () => {
-  showApi(apiInput.value.trim() || pageOrigin());
+downloadAll.addEventListener("click", async () => {
+  if (!shipmentId) return;
+  downloadAll.disabled = true;
+  try {
+    const response = await fetch(apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/archive", {
+      method: "POST"
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    const blob = await response.blob();
+    saveBlob(blob, filenameFrom(response, "dokumenty.zip"));
+    setStatus("Архив скачан. В нём готовые XML. Если какого-то документа не хватает, в архиве есть файл «чего-не-хватает.txt».", "ok");
+  } catch (error) {
+    setStatus(errorFromThrown(error, apiBase()), "err");
+  } finally {
+    downloadAll.disabled = false;
+  }
 });
 
-apiInput.addEventListener("change", () => {
-  const normalized = normalizeApiBase(apiInput.value);
-  apiInput.value = normalized;
-  showApi(normalized);
-});
+apiInput.addEventListener("input", showApi);
+showApi();
+refreshAccess();
 </script>
 </body>
 </html>

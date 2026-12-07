@@ -267,6 +267,92 @@ def test_unhandled_error_is_json_with_cors(client, monkeypatch):
     assert response.json()["detail"] == "Internal Server Error"
 
 
+def test_excel_page_says_what_to_upload_and_what_comes_out(client):
+    page = client.get("/excel")
+    text = page.text
+    assert "<h1>Документы из Excel-заявки</h1>" in text
+    assert "Что можно загрузить" in text
+    assert "лист с названием «1. Поручение»" in text
+    assert "лист с названием «Договор-заявка»" in text
+    assert 'href="/client/sample"' in text
+    assert 'href="/intake"' in text
+    assert "ПЭ — поручение экспедитору" in text
+    assert "ЭЗЗ — электронный заказ (заявка) на перевозку" in text
+    assert "ЭТрН — транспортная накладная (титул грузоотправителя)" in text
+    assert "Скачать XML" in text
+    assert "Скачать все" in text
+    assert "<summary>Для разработчика</summary>" in text
+    assert "Адрес API" in text
+    heading = text.split("<h2>Что можно загрузить</h2>", 1)[0]
+    assert "EPD-SHEET" not in heading
+    assert "EPD-SHEET v1" in text
+
+
+def test_client_sample_is_accepted_and_reports_gaps(client):
+    sample = client.get("/client/sample")
+    assert sample.status_code == 200
+    response = client.post(
+        "/shipments/from-excel",
+        files={"file": ("Образец-заявки.xlsx", sample.content, "application/octet-stream")},
+    )
+    assert response.status_code == 200, response.text
+    ready = client.post(f"/shipments/{response.json()['id']}/documents/readiness")
+    assert ready.status_code == 200
+    assert ready.json()["pe1"]["ready"] is False
+    assert "Не заполнены обязательные поля" in ready.json()["pe1"]["detail"]
+
+
+def test_readiness_and_archive_for_a_complete_card(client):
+    import io
+    import zipfile
+
+    from tests.test_xsd_documents import _card
+
+    created = client.post("/shipments", json=_card().model_dump(mode="json"))
+    assert created.status_code == 200
+    shipment_id = created.json()["id"]
+    ready = client.post(f"/shipments/{shipment_id}/documents/readiness")
+    assert ready.status_code == 200
+    assert ready.json() == {
+        "pe1": {"ready": True, "detail": ""},
+        "ezz": {"ready": True, "detail": ""},
+        "etrn": {"ready": True, "detail": ""},
+    }
+    archive = client.post(f"/shipments/{shipment_id}/documents/archive")
+    assert archive.status_code == 200
+    assert "zip" in archive.headers["content-type"]
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as packed:
+        names = packed.namelist()
+    assert any(name.startswith("ON_POREXPKLT") and name.endswith(".xml") for name in names)
+    assert any(name.startswith("ON_ZAKZVGO") and name.endswith(".xml") for name in names)
+    assert any(name.startswith("ON_TRNACLGROT") and name.endswith(".xml") for name in names)
+    assert "чего-не-хватает.txt" not in names
+
+
+def test_archive_leaves_out_a_document_that_is_not_ready(client):
+    import io
+    import zipfile
+
+    from tests.test_xsd_documents import _card
+
+    created = client.post(
+        "/shipments",
+        json=_card(contract_number=None, contract_date=None).model_dump(mode="json"),
+    )
+    shipment_id = created.json()["id"]
+    ready = client.post(f"/shipments/{shipment_id}/documents/readiness")
+    assert ready.json()["pe1"]["ready"] is False
+    assert "договор" in ready.json()["pe1"]["detail"]
+    archive = client.post(f"/shipments/{shipment_id}/documents/archive")
+    assert archive.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as packed:
+        names = packed.namelist()
+        note = packed.read("чего-не-хватает.txt").decode("utf-8")
+    assert not any(name.startswith("ON_POREXPKLT") for name in names)
+    assert any(name.startswith("ON_ZAKZVGO") for name in names)
+    assert "договор" in note
+
+
 def test_validation_error_stays_422_json(client):
     response = client.post(
         "/shipments",
