@@ -158,23 +158,12 @@ def test_client_xml_ok_and_missing(client, monkeypatch):
     assert review["missing"]["pe1"]["fields"] == []
 
     xml = client.post("/client/xml", json=review)
-    assert xml.status_code == 200
-    text = xml.content.decode("utf-8")
-    assert text.startswith("<?xml")
-    assert 'encoding="UTF-8"' in text
-    assert "ON_POREXPKLT" in text
-    assert 'ВесНетто="180"' in text
-    assert 'ВесБрутто="200"' in text
-    assert 'ВрДостГр="10:00-16:00+03:00"' in text
-    assert "ТЕО-100" in text
-    assert "Образцов" in text
-    assert xml.headers["x-xsd-validation"] == "unavailable"
-    assert "1110486" in text
-    assert "5.01" in text
-    assert "0000000025" in text
-    assert forwarder_party()["inn"] in text
-    assert "0000000000" not in text
-    assert 'КПП="000000000"' not in text
+    assert xml.status_code == 400
+    detail = xml.json()["detail"]
+    assert "Не заполнены обязательные поля" in detail
+    assert "не проходит шаблон XSD" in detail
+    assert "0000000000" not in detail
+    assert "000000000" not in detail
     assert shipments == {}
     store = os.environ["EPD_DIRECTORY_PATH"]
     assert not os.path.exists(store)

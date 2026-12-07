@@ -103,19 +103,26 @@ def forwarder_party(directory: dict | None = None) -> dict:
 def public_order(payload: dict | None, directory: dict | None = None, *, use_profile: bool = True) -> dict:
     """Parsed or edited order, with the company profile applied in work mode."""
     order = apply_forwarder(normalize_order(payload), directory, use_profile=use_profile)
-    missing = missing_fields(order)
     order["missing"] = {
         "pe1": {
             "title": "Поручение экспедитору (ПЭ)",
-            "fields": missing,
-        }
+            "fields": missing_for_document(order, "pe1"),
+        },
+        "ezz": {
+            "title": "Заказ и заявка (ЭЗЗ)",
+            "fields": missing_for_document(order, "ezz"),
+        },
+        "etrn": {
+            "title": "Транспортная накладная (ЭТрН)",
+            "fields": missing_for_document(order, "etrn"),
+        },
     }
     forwarder = order["parties"]["forwarder"]
     order["forwarder_locked"] = bool(use_profile and (forwarder.get("name") or forwarder.get("inn")))
     if (forwarder.get("name") or forwarder.get("inn")) and not forwarder.get("edo_id"):
         note = (
             "У экспедитора нет идентификатора ЭДО. "
-            "Черновик XML можно скачать: в имени файла вместо идентификатора будет 000. "
+            "Черновик XML можно скачать: сегмент получателя в имени файла останется пустым. "
             "В Контуре проверьте отправителя и получателя перед подписью."
         )
         if note not in order["warnings"]:
@@ -192,6 +199,17 @@ def apply_forwarder(order: dict, directory: dict | None = None, *, use_profile: 
     updated["parties"] = parties
     updated["warnings"] = warnings
     return updated
+
+
+def missing_for_document(order: dict, document: str) -> list[dict]:
+    if document == "pe1":
+        return missing_fields(order)
+    values = sheet_values(order)
+    missing = []
+    for key in document_check_keys(document):
+        if not _filled(values.get(key)):
+            missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+    return missing
 
 
 def missing_fields(order: dict) -> list[dict]:

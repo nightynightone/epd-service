@@ -146,18 +146,14 @@ def test_excel_to_xml_generation(client, tmp_path):
     assert stored_body["cargo_items"][0]["weight_gross"] == 250.5
 
     xml = client.post(f"/shipments/{shipment_id}/documents/pe1")
-    assert xml.status_code == 200
-    assert "xml" in xml.headers["content-type"]
-    assert "attachment" in xml.headers["content-disposition"]
-    text = xml.content.decode("utf-8")
-    assert "ПЭ 001" in text
-    assert "Примерск, склад" in text
-    assert "Оборудование" in text
-    assert "ООО Заказчик" in text
-    assert "0000000001" in text
-    disposition = xml.headers["content-disposition"]
-    disposition.encode("latin-1")
-    assert "filename*=UTF-8''" in disposition
+    assert xml.status_code == 400
+    detail = xml.json()["detail"]
+    assert "Не заполнены обязательные поля" in detail
+    assert "вес нетто" in detail
+    assert "подписанта" in detail
+    assert "не проходит шаблон XSD" in detail
+    assert "0000000000" not in detail
+    assert "0000000001" in detail
 
 
 def test_slash_in_number_still_downloads_xml(client, tmp_path):
@@ -171,8 +167,8 @@ def test_slash_in_number_still_downloads_xml(client, tmp_path):
     shipment_id = created.json()["id"]
     assert "/" not in shipment_id
     xml = client.post(f"/shipments/{shipment_id}/documents/pe1")
-    assert xml.status_code == 200
-    assert "б/н" in xml.content.decode("utf-8")
+    assert xml.status_code == 400
+    assert "Не заполнены обязательные поля" in xml.json()["detail"]
 
 
 def test_contract_upload_generates_pe1_ezz_and_etrn(client):
@@ -197,24 +193,20 @@ def test_contract_upload_generates_pe1_ezz_and_etrn(client):
     assert stored["contract_number"] is None
 
     pe1 = client.post(f"/shipments/{shipment_id}/documents/pe1")
-    assert pe1.status_code == 200
-    pe1_xml = pe1.content.decode("utf-8")
-    assert "1004" in pe1_xml
-    assert "Образец-отправка" in pe1_xml
-    assert "Образец-завод" in pe1_xml
-    assert "Образцовая" in pe1_xml
-    assert "Генераторы" in pe1_xml
-    assert "Образец-экспедитор" in pe1_xml
+    assert pe1.status_code == 400
+    pe1_detail = pe1.json()["detail"]
+    assert "Не заполнены обязательные поля" in pe1_detail
+    assert "вес нетто" in pe1_detail
+    assert "договор" in pe1_detail
+    assert "подписанта" in pe1_detail
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
     assert ezz.status_code == 400
-    assert "ON_ZAKZVGO_1_969_01_05_01_01.xsd" in ezz.json()["detail"]
+    assert "Не заполнены обязательные поля" in ezz.json()["detail"]
 
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
-    assert etrn.status_code == 200
-    etrn_xml = etrn.content.decode("windows-1251")
-    assert "1004" in etrn_xml
-    assert "Образец-экспедитор" in etrn_xml
+    assert etrn.status_code == 400
+    assert "Не заполнены обязательные поля" in etrn.json()["detail"]
 
     as_xlsm = client.post(
         "/shipments/from-excel",

@@ -27,7 +27,13 @@
     <label>Файл Excel (.xls, .xlsx, .xlsm)</label><br>
     <input type="file" name="file" accept=".xls,.xlsx,.xlsm" required>
     <br>
-    <button type="submit" id="btn">Скачать XML</button>
+    <button type="submit" id="btn">Загрузить заявку</button>
+    <p>
+      <button type="button" id="doc-pe1" disabled>Скачать ПЭ</button>
+      <button type="button" id="doc-ezz" disabled>Скачать ЭЗЗ</button>
+      <button type="button" id="doc-etrn" disabled>Скачать ЭТрН</button>
+    </p>
+    <p id="readiness"><small>После загрузки у каждой кнопки будет ответ: файл прошёл XSD либо список недостающих полей.</small></p>
   </form>
   <div id="status" class="status"></div>
 </div>
@@ -115,6 +121,7 @@ const status = document.getElementById("status");
 const btn = document.getElementById("btn");
 const apiInput = document.getElementById("api");
 const apiUrlLabel = document.getElementById("api-url");
+let shipmentId = "";
 
 function showApi(value) {
   apiUrlLabel.textContent = value;
@@ -160,27 +167,12 @@ form.addEventListener("submit", async (e) => {
     }
     if (!r1.ok) throw new Error(await errorFromResponse(r1));
     const created = await r1.json();
-    const id = created.id;
-
-    status.textContent = "Генерация XML...";
-    let r2;
-    try {
-      r2 = await fetch(API + "/shipments/" + encodeURIComponent(id) + "/documents/pe1", { method: "POST" });
-    } catch (err) {
-      throw new Error(errorFromThrown(err));
-    }
-    if (!r2.ok) throw new Error(await errorFromResponse(r2));
-
-    const blob = await r2.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = (id || "poruchenie") + ".xml";
-    a.click();
-    URL.revokeObjectURL(url);
-
+    shipmentId = created.id;
+    ["doc-pe1", "doc-ezz", "doc-etrn"].forEach((item) => {
+      document.getElementById(item).disabled = false;
+    });
     status.className = "status ok";
-    status.textContent = "Готово. XML скачан. ID: " + id;
+    status.textContent = "Заявка загружена, ID: " + shipmentId + ". Выберите документ.";
   } catch (err) {
     status.className = "status err";
     status.textContent = "Ошибка: " + (err && err.message ? err.message : err);
@@ -188,6 +180,43 @@ form.addEventListener("submit", async (e) => {
     btn.disabled = false;
   }
 });
+
+async function downloadDocument(kind, button) {
+  if (!shipmentId) return;
+  const API = normalizeApiBase(apiInput.value);
+  button.disabled = true;
+  status.style.display = "block";
+  status.className = "status";
+  status.textContent = "Проверяю " + kind + "…";
+  try {
+    const response = await fetch(
+      API + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/" + kind,
+      { method: "POST" }
+    );
+    if (!response.ok) throw new Error(await errorFromResponse(response));
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const header = response.headers.get("Content-Disposition") || "";
+    const named = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    link.href = url;
+    link.download = named ? decodeURIComponent(named[1]) : (kind + ".xml");
+    link.click();
+    URL.revokeObjectURL(url);
+    const schema = response.headers.get("X-Xsd-File") || "";
+    status.className = "status ok";
+    status.textContent = "Скачан " + link.download + (schema ? ". Сверен с " + schema + "." : ".");
+  } catch (err) {
+    status.className = "status err";
+    status.textContent = err && err.message ? err.message : String(err);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.getElementById("doc-pe1").addEventListener("click", function () { downloadDocument("pe1", this); });
+document.getElementById("doc-ezz").addEventListener("click", function () { downloadDocument("ezz", this); });
+document.getElementById("doc-etrn").addEventListener("click", function () { downloadDocument("etrn", this); });
 
 apiInput.addEventListener("input", () => {
   showApi(apiInput.value.trim() || pageOrigin());

@@ -237,29 +237,34 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
         shipment_id = _shipment_id(card.number)
         if is_work(request):
             shipments[shipment_id] = card
+        from .main import _document_xml, _fns_filename
+
         if document == "pe1":
-            xml = generate_pe1(card, _party_box(card.forwarder), _party_box(card.customer))
+            xml = _document_xml(
+                lambda: generate_pe1(card, _party_box(card.forwarder), _party_box(card.customer)),
+                "utf-8",
+            )
             encoding = "utf-8"
-            filename = f"PE1_{shipment_id}.xml"
+            filename = _fns_filename(xml, f"PE1_{shipment_id}.xml")
         elif document == "ezz":
-            try:
-                xml = generate_ezz(card, _party_box(card.carrier), _party_box(card.forwarder))
-            except UnicodeEncodeError as exc:
-                raise HTTPException(status_code=400, detail="Текст документа не кодируется в windows-1251") from exc
+            xml = _document_xml(
+                lambda: generate_ezz(card, _party_box(card.carrier), _party_box(card.forwarder)),
+                "windows-1251",
+            )
             encoding = "windows-1251"
-            filename = f"EZZ_{shipment_id}.xml"
+            filename = _fns_filename(xml, f"EZZ_{shipment_id}.xml")
         else:
-            try:
-                xml = generate_etrn(
+            xml = _document_xml(
+                lambda: generate_etrn(
                     card,
                     _party_box(card.carrier),
                     _party_box(card.consignee),
                     _party_box(card.forwarder),
-                )
-            except UnicodeEncodeError as exc:
-                raise HTTPException(status_code=400, detail="Текст документа не кодируется в windows-1251") from exc
+                ),
+                "windows-1251",
+            )
             encoding = "windows-1251"
-            filename = f"ETRN_{shipment_id}.xml"
+            filename = _fns_filename(xml, f"ETRN_{shipment_id}.xml")
         headers = {
             "Content-Disposition": _content_disposition(filename),
             "X-Shipment-Id": shipment_id,

@@ -13,15 +13,13 @@ from lxml import etree
 
 OFFICIAL_DIR = Path(__file__).resolve().parent / "schemas" / "official"
 
-# Names from the orders. ``xx`` in the order is the schema version.
-# The ЭЗЗ shipper file below is the one inside the FNS zip
-# xsd_fns108_251224.zip on the page of приказ 13.02.2023 № ЕД-7-26/108@.
-# The ПЭ and ЭТрН names are the ones the orders publish; those files were
-# not on the FNS file path (HTTP 404) and are not in this directory.
+# Names of the files downloaded from nalog.gov.ru. Nothing else is treated
+# as an official schema. ЭТрН is the _02 file of 05.02.2025: the FNS archive
+# has no _01 file.
 OFFICIAL_FILENAMES = {
     "pe1": "ON_POREXPKLT_1_958_05_05_01_01.xsd",
     "ezz": "ON_ZAKZVGO_1_969_01_05_01_01.xsd",
-    "etrn": "ON_TRNACLGROT_1_973_01_05_01_01.xsd",
+    "etrn": "ON_TRNACLGROT_1_973_01_05_01_02.xsd",
 }
 
 _cache: dict[str, etree.XMLSchema] = {}

@@ -146,6 +146,10 @@
         </select>
       </label>
       <button id="xml" class="secondary" type="button">Сгенерировать XML</button>
+      <button id="xml-pe1" class="secondary" type="button">Скачать ПЭ</button>
+      <button id="xml-ezz" class="secondary" type="button">Скачать ЭЗЗ</button>
+      <button id="xml-etrn" class="secondary" type="button">Скачать ЭТрН</button>
+      <p id="doc-readiness"></p>
       <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
       <div id="download-status"></div>
     </div>
@@ -845,6 +849,20 @@ function renderCheckPanel() {
     panel.appendChild(button);
   });
   applyFieldNotes(block.rows || []);
+  renderReadiness();
+}
+
+function renderReadiness() {
+  const box = document.getElementById("doc-readiness");
+  if (!box) return;
+  const missing = (state.review && state.review.missing) || {};
+  const titles = { pe1: "ПЭ", ezz: "ЭЗЗ", etrn: "ЭТрН" };
+  box.textContent = ["pe1", "ezz", "etrn"].map((code) => {
+    const fields = ((missing[code] || {}).fields) || [];
+    if (!state.review) return "";
+    if (!fields.length) return titles[code] + ": можно скачивать";
+    return titles[code] + ": не хватает " + fields.map((item) => item.label).join(", ");
+  }).filter(Boolean).join("\n");
 }
 
 function renderDecisions(panel, kind) {
@@ -1015,8 +1033,7 @@ document.getElementById("excerpt-close").addEventListener("click", () => {
   document.getElementById("excerpt-box").classList.remove("open");
 });
 
-document.getElementById("xml").addEventListener("click", async () => {
-  const kind = document.getElementById("xml-kind").value;
+async function downloadXml(kind) {
   try {
     showDownload("", "Генерирую XML…");
     const file = await download("/intake/xml?document=" + encodeURIComponent(kind), kind + ".xml");
@@ -1024,7 +1041,12 @@ document.getElementById("xml").addEventListener("click", async () => {
   } catch (error) {
     showDownload("err", error.message || String(error));
   }
-});
+}
+
+document.getElementById("xml").addEventListener("click", () => downloadXml(document.getElementById("xml-kind").value));
+document.getElementById("xml-pe1").addEventListener("click", () => downloadXml("pe1"));
+document.getElementById("xml-ezz").addEventListener("click", () => downloadXml("ezz"));
+document.getElementById("xml-etrn").addEventListener("click", () => downloadXml("etrn"));
 
 document.getElementById("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
