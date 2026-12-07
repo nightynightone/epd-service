@@ -25,6 +25,7 @@ from ..intake.client_order import (
     workbook_bytes,
     xml_filename,
 )
+from ..intake.common import sniff_bytes
 from ..intake.order_parser import parse_order_file, parse_order_text
 
 router = APIRouter()
@@ -101,18 +102,19 @@ async def parse_client_order(
     text: str = Form(""),
 ):
     if file is not None and file.filename:
-        suffix = os.path.splitext(file.filename.lower())[1]
+        suffix = os.path.splitext(file.filename.lower())[1].strip()
         if suffix == ".doc":
             raise HTTPException(
                 status_code=400,
                 detail="Файл .doc не читается. Сохраните его как .docx.",
             )
-        if suffix not in _UPLOAD_SUFFIXES:
-            raise HTTPException(
-                status_code=400,
-                detail="Нужен файл Excel, PDF, Word (.docx) или текст.",
-            )
-        path = await _store_upload(file, suffix)
+        data = await file.read()
+        # Magic bytes win: a PDF named "blob" or "card.txt" is still a PDF.
+        if sniff_bytes(data[:8192]) == "pdf":
+            suffix = ".pdf"
+        elif suffix not in _UPLOAD_SUFFIXES:
+            suffix = ".bin"
+        path = await _store_bytes(data, suffix)
         try:
             parsed = parse_order_file(path)
         finally:
@@ -194,9 +196,9 @@ def _file(content: bytes, filename: str, media_type: str) -> Response:
     )
 
 
-async def _store_upload(upload: UploadFile, suffix: str) -> str:
-    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix or ".txt") as tmp:
-        tmp.write(await upload.read())
+async def _store_bytes(data: bytes, suffix: str) -> str:
+    with tempfile.NamedTemporaryFile(delete=False, suffix=suffix or ".bin") as tmp:
+        tmp.write(data)
         return tmp.name
 
 

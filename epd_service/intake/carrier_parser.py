@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 from .common import (
     SCAN_WARNING,
+    UNREADABLE_WARNING,
     classify_party,
     clean_text,
     compact_edo,
     digits,
     edo_inn,
     fold,
+    guard_payload,
+    is_garbage_text,
+    open_document,
     party_from_blob,
-    pdf_text,
     soften_caps,
 )
 
@@ -47,24 +49,30 @@ _FIELD_KEYS = {
 
 
 def parse_carrier_file(path: str, edo_id: str = "") -> dict:
-    ext = os.path.splitext(path)[1].lower()
-    if ext == ".pdf":
-        text, warnings = pdf_text(path)
-        if not text:
-            parsed = empty_carrier(warnings or [SCAN_WARNING])
-            parsed["edo_id"] = compact_edo(edo_id)
-            return parsed
-        parsed = parse_carrier_text(text, edo_id=edo_id)
-        parsed["warnings"] = list(warnings) + list(parsed["warnings"])
-        return parsed
-    text = open(path, encoding="utf-8", errors="replace").read()
-    return parse_carrier_text(text, edo_id=edo_id)
+    kind, text, warnings = open_document(path)
+    if kind == "excel":
+        result = empty_carrier([
+            "Карточка перевозчика в Excel здесь не читается. "
+            "Вставьте текст или загрузите PDF с текстовым слоем."
+        ])
+        result["edo_id"] = compact_edo(edo_id)
+        return result
+    if not text:
+        result = empty_carrier(warnings or [SCAN_WARNING if kind == "pdf" else UNREADABLE_WARNING])
+        result["edo_id"] = compact_edo(edo_id)
+        return result
+    parsed = parse_carrier_text(text, edo_id=edo_id)
+    parsed["warnings"] = list(warnings) + [item for item in parsed["warnings"] if item not in warnings]
+    return guard_payload(parsed)
 
 
 def parse_carrier_text(text: str, edo_id: str = "") -> dict:
     raw = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
     result = empty_carrier()
     result["edo_id"] = compact_edo(edo_id)
+    if is_garbage_text(raw):
+        result["warnings"].append(UNREADABLE_WARNING)
+        return result
     if not raw:
         result["warnings"].append("Текст карточки перевозчика пуст.")
         return result
@@ -86,7 +94,7 @@ def parse_carrier_text(text: str, edo_id: str = "") -> dict:
                 f"В карточке «{entity['name']}» написано «ОРГНИП» — прочитано как ОГРНИП {entity['ogrn']}."
             )
     _select_entity(result)
-    return result
+    return guard_payload(result)
 
 
 def empty_carrier(warnings: list | None = None) -> dict:

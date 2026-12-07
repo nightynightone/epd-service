@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
-import os
 import re
 
-from .common import SCAN_WARNING, clean_text, normalize_plate, parse_iso_date, pdf_text, soften_caps
+from .common import (
+    SCAN_WARNING,
+    UNREADABLE_WARNING,
+    clean_text,
+    guard_payload,
+    is_garbage_text,
+    normalize_plate,
+    open_document,
+    parse_iso_date,
+    soften_caps,
+)
 
 _FIO_RE = re.compile(
     r"(?:водитель|фио(?:[ \t]+водителя)?)\s*[:\-–]\s*"
@@ -86,25 +95,23 @@ _FIO_SKIP_RE = re.compile(
 
 
 def parse_driver_file(path: str) -> dict:
-    ext = os.path.splitext(path)[1].lower()
-    if ext == ".pdf":
-        text, warnings = pdf_text(path)
-        if not text:
-            return empty_driver(warnings or [SCAN_WARNING])
-        parsed = parse_driver_text(text)
-        parsed["warnings"] = list(warnings) + list(parsed["warnings"])
-        parsed["scan_without_text"] = False
-        return parsed
-    if ext in {".xls", ".xlsx", ".xlsm"}:
+    kind, text, warnings = open_document(path)
+    if kind == "excel":
         return empty_driver([
             "Карточка водителя в Excel здесь не читается. Вставьте текст или загрузите PDF с текстовым слоем."
         ])
-    text = open(path, encoding="utf-8", errors="replace").read()
-    return parse_driver_text(text)
+    if not text:
+        return empty_driver(warnings or [SCAN_WARNING if kind == "pdf" else UNREADABLE_WARNING])
+    parsed = parse_driver_text(text)
+    parsed["warnings"] = list(warnings) + [item for item in parsed["warnings"] if item not in warnings]
+    parsed["scan_without_text"] = False
+    return guard_payload(parsed)
 
 
 def parse_driver_text(text: str) -> dict:
     raw = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if is_garbage_text(raw):
+        return empty_driver([UNREADABLE_WARNING])
     result = empty_driver()
     if not raw:
         result["warnings"].append("Текст карточки водителя пуст.")
@@ -158,7 +165,7 @@ def parse_driver_text(text: str) -> dict:
             "В тексте не найдены ФИО водителя и госномер. Заполните поля вручную — данные не выдуманы."
         )
     result["driver"] = {key: value for key, value in driver.items() if value not in ("", None)}
-    return result
+    return guard_payload(result)
 
 
 def empty_driver(warnings: list | None = None) -> dict:

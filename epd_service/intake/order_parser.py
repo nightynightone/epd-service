@@ -6,21 +6,21 @@ consignee on the right. PDF and pasted text use the same labels.
 
 from __future__ import annotations
 
-import os
 import re
-import zipfile
 from datetime import date, datetime
-from xml.etree import ElementTree as ET
 
 from ..adapters.epd_sheet import load_sheets
 from .common import (
     SCAN_WARNING,
+    UNREADABLE_WARNING,
     clean_text,
     fold,
+    guard_payload,
+    is_garbage_text,
+    open_document,
     parse_iso_date,
     parse_schedule,
     party_from_blob,
-    pdf_text,
     weight_and_volume,
     whole_number,
 )
@@ -34,42 +34,16 @@ _STALE_VAT_RE = re.compile(r"ндс\s*18\s*%", re.IGNORECASE)
 
 
 def parse_order_file(path: str) -> dict:
-    ext = os.path.splitext(path)[1].lower()
-    if ext == ".pdf":
-        text, warnings = pdf_text(path)
-        if not text:
+    kind, text, warnings = open_document(path)
+    if kind == "excel":
+        return guard_payload(parse_order_workbook(path))
+    if not text:
+        if kind == "pdf":
             return _empty_order(warnings or [SCAN_WARNING])
-        parsed = parse_order_text(text)
-        parsed["warnings"] = list(warnings) + list(parsed["warnings"])
-        return parsed
-    if ext in {".xls", ".xlsx", ".xlsm"}:
-        return parse_order_workbook(path)
-    if ext == ".docx":
-        text = docx_text(path)
-        if not text:
-            return _empty_order(["Не удалось прочитать текст из файла Word."])
-        return parse_order_text(text)
-    text = open(path, encoding="utf-8", errors="replace").read()
-    return parse_order_text(text)
-
-
-def docx_text(path: str) -> str:
-    """Paragraph text from a .docx. Word files are zip archives, not plain text."""
-    namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-    try:
-        with zipfile.ZipFile(path) as archive:
-            xml = archive.read("word/document.xml")
-    except (OSError, zipfile.BadZipFile, KeyError):
-        return ""
-    try:
-        root = ET.fromstring(xml)
-    except ET.ParseError:
-        return ""
-    paragraphs = []
-    for paragraph in root.iter(f"{namespace}p"):
-        chunks = [node.text or "" for node in paragraph.iter(f"{namespace}t")]
-        paragraphs.append("".join(chunks))
-    return "\n".join(paragraphs).strip()
+        return _empty_order(warnings or [UNREADABLE_WARNING])
+    parsed = parse_order_text(text)
+    parsed["warnings"] = list(warnings) + [item for item in parsed["warnings"] if item not in warnings]
+    return guard_payload(parsed)
 
 
 def parse_order_workbook(path: str) -> dict:
@@ -116,6 +90,8 @@ def parse_order_workbook(path: str) -> dict:
 
 def parse_order_text(text: str) -> dict:
     raw = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if is_garbage_text(raw):
+        return _empty_order([UNREADABLE_WARNING])
     result = _empty_order()
     if not raw:
         result["warnings"].append("Текст заявки пуст.")
@@ -208,7 +184,7 @@ def parse_order_text(text: str) -> dict:
         result["order_number"] = number.strip()
     _finish_parties(result)
     result["shipment"] = {key: value for key, value in shipment.items() if value not in ("", None)}
-    return result
+    return guard_payload(result)
 
 
 def _parse_order_sheet(sheet) -> dict:

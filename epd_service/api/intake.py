@@ -23,6 +23,7 @@ from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_car
 from ..intake.demo_data import demo_directory
 from ..intake.directory import load_directory, save_directory, update_counterparty
 from ..intake.driver_parser import parse_driver_file, parse_driver_text
+from ..intake.common import sniff_bytes
 from ..intake.order_parser import parse_order_file, parse_order_text
 from ..xsd_check import OfficialSchemaRejected, xsd_headers
 
@@ -326,12 +327,17 @@ def _public_review(prepared: dict) -> dict:
 
 
 async def _store_upload(upload: UploadFile) -> str:
+    data = await upload.read()
     name = (upload.filename or "").lower()
-    suffix = os.path.splitext(name)[1]
-    if suffix not in {".xls", ".xlsx", ".xlsm", ".pdf", ".docx", ".txt", ".text"}:
+    suffix = os.path.splitext(name)[1].strip()
+    # A phone or a browser often sends the PDF as "blob" or "file" with no
+    # extension. The bytes, not the name, decide that it is a PDF.
+    if sniff_bytes(data[:8192]) == "pdf":
+        suffix = ".pdf"
+    elif suffix not in {".xls", ".xlsx", ".xlsm", ".pdf", ".docx", ".txt", ".text"}:
         suffix = ".bin"
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-        tmp.write(await upload.read())
+        tmp.write(data)
         return tmp.name
 
 
