@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import re
+import zipfile
 from datetime import date, datetime
+from xml.etree import ElementTree as ET
 
 _LATIN_TO_CYRILLIC = str.maketrans({
     "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "K": "К",
@@ -56,6 +59,18 @@ SCAN_WARNING = (
     "Распознать данные нельзя — вставьте текст или заполните поля вручную. "
     "Значения не подставлены."
 )
+# Shown when the file was decoded as bytes, or the extracted layer is junk.
+# There is no OCR in this service: a photo or a scan without a text layer
+# cannot be read, and the raw bytes must never land in «Распознано».
+UNREADABLE_WARNING = (
+    "Не удалось распознать текст. "
+    "Загрузите Excel или вставьте текст вручную. "
+    "Скан и фото без текстового слоя здесь не читаются, байты файла не показываются."
+)
+
+_PDF_TOKEN_RE = re.compile(r"%PDF|endstream|endobj|/FlateDecode|/Filter\b|startxref")
+_STREAM_RUN_RE = re.compile(r"(?:[-+]?\d+(?:\.\d+)?[\s]+){6,}")
+_EXCEL_EXTENSIONS = {".xls", ".xlsx", ".xlsm"}
 
 
 def fold(text: str) -> str:
@@ -328,6 +343,224 @@ def normalize_plate(value: str) -> tuple[str, list[str]]:
     return converted, warnings
 
 
+def _plain_error(exc: BaseException) -> str:
+    text = "".join(ch if ch.isprintable() else " " for ch in str(exc))
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:160] or "файл повреждён"
+
+
+def sniff_bytes(data: bytes) -> str:
+    """What the leading bytes actually are, regardless of the file name."""
+    window = (data or b"")[:16].lstrip(b"\xef\xbb\xbf\r\n\t ")
+    if window.startswith(b"%PDF"):
+        return "pdf"
+    if window.startswith(b"PK\x03\x04") or window.startswith(b"PK\x05\x06"):
+        return "zip"
+    if window.startswith(b"\xd0\xcf\x11\xe0"):
+        return "ole"
+    if (
+        window.startswith(b"\xff\xd8\xff")
+        or window.startswith(b"\x89PNG")
+        or window.startswith(b"GIF8")
+        or window.startswith(b"BM")
+        or window.startswith(b"II*\x00")
+        or window.startswith(b"MM\x00*")
+        or (window.startswith(b"RIFF") and b"WEBP" in (data or b"")[:16])
+    ):
+        return "image"
+    sample = (data or b"")[:4096]
+    if not sample:
+        return "text"
+    if b"\x00" in sample:
+        return "binary"
+    weird = sum(1 for byte in sample if byte < 9 or 13 < byte < 32)
+    if weird / len(sample) > 0.05:
+        return "binary"
+    return "text"
+
+
+def is_garbage_text(text: str) -> bool:
+    """True when a string is a PDF dump or an unreadable text layer.
+
+    Short requisites (an INN, a phone, a plate) are not garbage. A decoded
+    content stream is: PDF tokens, replacement and control characters, a long
+    run of positioning numbers, or letters from a CID font without ToUnicode.
+    """
+    sample = (text or "")[:12000]
+    if not sample.strip():
+        return False
+    if _PDF_TOKEN_RE.search(sample):
+        return True
+    length = len(sample)
+    controls = sum(1 for ch in sample if (ord(ch) < 32 and ch not in "\n\r\t") or ord(ch) == 0xFFFD)
+    private = sum(1 for ch in sample if 0xE000 <= ord(ch) <= 0xF8FF or 0xFFF0 <= ord(ch) <= 0xFFFF)
+    if controls >= 2 or (length and controls / length > 0.005):
+        return True
+    if private and private / length > 0.02:
+        return True
+    run = _STREAM_RUN_RE.search(sample)
+    letters = [ch for ch in sample if ch.isalpha()]
+    if run and len(run.group(0)) >= 24 and (not letters or len(letters) / length < 0.35):
+        return True
+    if length >= 160 and (not letters or len(letters) / length < 0.08):
+        return True
+    if not letters:
+        return False
+    familiar = 0
+    exotic = False
+    for ch in letters:
+        code = ord(ch)
+        if 0x0041 <= code <= 0x024F or 0x0400 <= code <= 0x04FF:
+            familiar += 1
+        elif code > 0x024F:
+            exotic = True
+    if familiar == 0 and exotic:
+        return True
+    return len(letters) >= 4 and familiar / len(letters) < 0.5
+
+
+def _zip_office_kind(path: str) -> str:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return ""
+    if any(name.startswith("word/") for name in names):
+        return "docx"
+    if any(name.startswith("xl/") for name in names):
+        return "excel"
+    return ""
+
+
+def document_kind(path: str) -> str:
+    """pdf, excel, docx, text, or binary. Magic bytes win over the file name."""
+    ext = os.path.splitext(path)[1].lower()
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(8192)
+    except OSError:
+        return "binary"
+    sniffed = sniff_bytes(head)
+    if sniffed == "pdf":
+        return "pdf"
+    if sniffed == "image":
+        return "binary"
+    if sniffed == "ole":
+        return "excel"
+    if sniffed == "zip" or ext in {".xlsx", ".xlsm", ".docx"}:
+        office = _zip_office_kind(path)
+        if office:
+            return office
+        if ext == ".docx":
+            return "docx"
+        if ext in {".xlsx", ".xlsm"}:
+            return "excel"
+        if sniffed == "zip":
+            return "binary"
+    if ext == ".pdf":
+        return "pdf"
+    if ext in _EXCEL_EXTENSIONS:
+        return "excel"
+    if sniffed == "binary":
+        return "binary"
+    return "text"
+
+
+def docx_text(path: str) -> str:
+    """Paragraph text from a .docx. Word files are zip archives, not plain text."""
+    namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    try:
+        with zipfile.ZipFile(path) as archive:
+            xml = archive.read("word/document.xml")
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return ""
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return ""
+    paragraphs = []
+    for paragraph in root.iter(f"{namespace}p"):
+        chunks = [node.text or "" for node in paragraph.iter(f"{namespace}t")]
+        paragraphs.append("".join(chunks))
+    return "\n".join(paragraphs).strip()
+
+
+def open_document(path: str) -> tuple[str, str, list[str]]:
+    """Read a card the way its bytes require.
+
+    A PDF always goes through the PDF extractor, even when the name is
+    ``blob``, ``.bin`` or ``.txt``. Pictures and other binary files are not
+    decoded as text.
+    """
+    kind = document_kind(path)
+    if kind == "pdf":
+        text, warnings = pdf_text(path)
+        return kind, text, warnings
+    if kind == "excel":
+        return kind, "", []
+    if kind == "docx":
+        text = docx_text(path)
+        if is_garbage_text(text):
+            return "binary", "", [UNREADABLE_WARNING]
+        if not text:
+            return kind, "", ["Не удалось прочитать текст из файла Word."]
+        return kind, text, []
+    if kind == "binary":
+        return kind, "", [UNREADABLE_WARNING]
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return "binary", "", [UNREADABLE_WARNING]
+    if is_garbage_text(text):
+        return "binary", "", [UNREADABLE_WARNING]
+    return "text", text, []
+
+
+def _blank_garbage(node) -> bool:
+    replaced = False
+    if isinstance(node, dict):
+        for key, value in list(node.items()):
+            if key == "warnings":
+                continue
+            if isinstance(value, str):
+                if is_garbage_text(value):
+                    node[key] = ""
+                    replaced = True
+            elif isinstance(value, (dict, list)):
+                replaced = _blank_garbage(value) or replaced
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            if isinstance(value, str) and is_garbage_text(value):
+                node[index] = ""
+                replaced = True
+            elif isinstance(value, (dict, list)):
+                replaced = _blank_garbage(value) or replaced
+    return replaced
+
+
+def guard_payload(payload: dict) -> dict:
+    """Last line of defence: a recognition response never carries binary junk."""
+    if not isinstance(payload, dict):
+        return payload
+    replaced = _blank_garbage(payload)
+    entities = payload.get("entities")
+    if isinstance(entities, list):
+        kept = []
+        for entity in entities:
+            if isinstance(entity, dict) and (entity.get("name") or entity.get("inn")):
+                kept.append(entity)
+            else:
+                replaced = True
+        if len(kept) != len(entities):
+            payload["entities"] = kept
+            selected = payload.get("selected_inn") or ""
+            if selected and not any(item.get("inn") == selected for item in kept):
+                payload["selected_inn"] = kept[0].get("inn", "") if kept else ""
+    if replaced and UNREADABLE_WARNING not in (payload.get("warnings") or []):
+        payload.setdefault("warnings", []).append(UNREADABLE_WARNING)
+    return payload
+
+
 def pdf_text(path: str) -> tuple[str, list[str]]:
     warnings: list[str] = []
     try:
@@ -346,9 +579,12 @@ def pdf_text(path: str) -> tuple[str, list[str]]:
             chunks.append(page.extract_text() or "")
         text = "\n".join(chunks).strip()
     except Exception as exc:
-        return "", [f"Не удалось прочитать PDF: {exc}. Вставьте текст вручную."]
+        return "", [f"Не удалось прочитать PDF: {_plain_error(exc)}. Вставьте текст вручную."]
     if not text:
         warnings.append(SCAN_WARNING)
+        return "", warnings
+    if is_garbage_text(text):
+        return "", [UNREADABLE_WARNING]
     return text, warnings
 
 

@@ -363,11 +363,23 @@ function renderEntities() {
   renderCarrierSummary();
 }
 
+function showRecognitionWarning(host, warnings) {
+  const text = (warnings || []).filter(Boolean).join("\n");
+  if (!text) return;
+  const box = document.createElement("div");
+  box.className = "warn";
+  box.textContent = text;
+  host.appendChild(box);
+}
+
 function renderCarrierSummary() {
   const summary = document.getElementById("carrier-summary");
   summary.innerHTML = "";
   const entity = selectedCarrier();
-  if (!entity || (!entity.name && !entity.inn)) return;
+  if (!entity || (!entity.name && !entity.inn)) {
+    showRecognitionWarning(summary, state.carrier && state.carrier.warnings);
+    return;
+  }
   const parts = [entity.name || "без названия", "ИНН " + (entity.inn || "—")];
   if (entity.address) parts.push(entity.address);
   if (entity.phone) parts.push("тел. " + entity.phone);
@@ -385,7 +397,10 @@ function renderDriverSummary() {
   const host = document.getElementById("driver-summary");
   host.innerHTML = "";
   const driver = (state.driver && state.driver.driver) || {};
-  if (!driver.last_name && !driver.plate && !driver.make && !driver.phone) return;
+  if (!driver.last_name && !driver.plate && !driver.make && !driver.phone) {
+    showRecognitionWarning(host, state.driver && state.driver.warnings);
+    return;
+  }
   const fio = [driver.last_name, driver.first_name, driver.middle_name].filter(Boolean).join(" ");
   const parts = [];
   if (fio) parts.push(fio);
