@@ -13,9 +13,12 @@ from ..generators.etrn import generate_etrn
 from ..adapters.excel import excel_to_card, ExcelTemplateError
 from ..adapters.epd_sheet import ensure_document_ready
 from ..auth import COOKIE, MAX_AGE, issue_session, require_work
+import io
 import logging
+import re
 import tempfile
 import os
+import zipfile
 from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
@@ -220,6 +223,25 @@ def _content_disposition(filename: str) -> str:
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{utf8_name}"
 
 
+def _fns_filename(xml_content: str, fallback: str) -> str:
+    match = re.search(r'ИдФайл="([^"]+)"', xml_content)
+    name = match.group(1) if match else fallback
+    if not name.lower().endswith(".xml"):
+        name += ".xml"
+    return name
+
+
+def _document_xml(builder, encoding: str) -> str:
+    from ..generators.fns_xml import DocumentIncomplete
+
+    try:
+        return builder()
+    except DocumentIncomplete as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UnicodeEncodeError as exc:
+        raise _encoding_failure(encoding, exc) from exc
+
+
 def _xml_response(xml_content: str, filename: str, encoding: str = "utf-8", document: str = ""):
     headers = {"Content-Disposition": _content_disposition(filename)}
     if document:
@@ -240,6 +262,130 @@ def _xsd_headers(document: str, xml: str, encoding: str) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _edo(party) -> str:
+    if party is None:
+        return ""
+    return party.edo_id or ""
+
+
+def _checked_document(
+    card,
+    kind: str,
+    *,
+    expeditor_box_id: str = "",
+    client_box_id: str = "",
+    carrier_box_id: str = "",
+    consignee_box_id: str = "",
+) -> tuple[str, str]:
+    """XML that passed the required fields and the official schema, plus its encoding."""
+    _ready(card, kind)
+    if kind == "pe1":
+        encoding = "utf-8"
+        xml = _document_xml(
+            lambda: generate_pe1(
+                card,
+                expeditor_box_id or _edo(card.forwarder),
+                client_box_id or _edo(card.customer),
+            ),
+            encoding,
+        )
+    elif kind == "ezz":
+        encoding = "windows-1251"
+        xml = _document_xml(
+            lambda: generate_ezz(
+                card,
+                carrier_box_id or _edo(card.carrier),
+                _edo(card.forwarder),
+            ),
+            encoding,
+        )
+    elif kind == "etrn":
+        encoding = "windows-1251"
+        xml = _document_xml(
+            lambda: generate_etrn(
+                card,
+                carrier_box_id or _edo(card.carrier),
+                consignee_box_id or _edo(card.consignee),
+                _edo(card.forwarder),
+            ),
+            encoding,
+        )
+    else:
+        raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
+    _xsd_headers(kind, xml, encoding)
+    return xml, encoding
+
+
+def _document_attempt(card, kind: str) -> dict:
+    try:
+        xml, encoding = _checked_document(card, kind)
+    except HTTPException as exc:
+        if exc.status_code != 400:
+            raise
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        return {"ready": False, "detail": detail, "xml": "", "encoding": "", "filename": ""}
+    return {
+        "ready": True,
+        "detail": "",
+        "xml": xml,
+        "encoding": encoding,
+        "filename": _fns_filename(xml, f"{kind}.xml"),
+    }
+
+
+def _card_or_404(shipment_id: str):
+    if shipment_id not in shipments:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+    return shipments[shipment_id]
+
+
+@app.post("/shipments/{shipment_id}/documents/readiness")
+def document_readiness(shipment_id: str, request: Request):
+    """Whether each XML can be downloaded, with the missing-field list."""
+    require_work(request)
+    card = _card_or_404(shipment_id)
+    return {
+        kind: {"ready": attempt["ready"], "detail": attempt["detail"]}
+        for kind, attempt in (
+            (kind, _document_attempt(card, kind)) for kind in ("pe1", "ezz", "etrn")
+        )
+    }
+
+
+@app.post("/shipments/{shipment_id}/documents/archive")
+def document_archive(shipment_id: str, request: Request):
+    """Zip of the XML files that pass. A note lists the ones that do not."""
+    require_work(request)
+    card = _card_or_404(shipment_id)
+    titles = {
+        "pe1": "ПЭ — поручение экспедитору",
+        "ezz": "ЭЗЗ — электронный заказ (заявка) на перевозку",
+        "etrn": "ЭТрН — транспортная накладная (титул грузоотправителя)",
+    }
+    ready = []
+    notes = []
+    for kind, title in titles.items():
+        attempt = _document_attempt(card, kind)
+        if attempt["ready"]:
+            ready.append((attempt["filename"], attempt["xml"].encode(attempt["encoding"])))
+        else:
+            notes.append(f"{title}\n{attempt['detail']}")
+    if not ready:
+        raise HTTPException(status_code=400, detail="\n\n".join(notes))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in ready:
+            archive.writestr(name, payload)
+        if notes:
+            archive.writestr("чего-не-хватает.txt", "\n\n".join(notes).encode("utf-8"))
+    filename = f"dokumenty-{shipment_id}.zip"
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": _content_disposition(filename)},
+    )
+
+
 @app.post("/shipments/{shipment_id}/documents/pe1")
 def generate_pe1_document(
     shipment_id: str,
@@ -248,34 +394,19 @@ def generate_pe1_document(
     client_box_id: str = "",
 ):
     require_work(request)
-    if shipment_id not in shipments:
-        raise HTTPException(status_code=404, detail="Shipment not found")
-    card = shipments[shipment_id]
-    _ready(card, "pe1")
-    xml = generate_pe1(
-        card,
-        expeditor_box_id or (card.forwarder.edo_id if card.forwarder else ""),
-        client_box_id or (card.customer.edo_id if card.customer else ""),
+    card = _card_or_404(shipment_id)
+    xml, encoding = _checked_document(
+        card, "pe1", expeditor_box_id=expeditor_box_id, client_box_id=client_box_id
     )
-    return _xml_response(xml, f"PE1_{shipment_id}.xml", "utf-8", "pe1")
+    return _xml_response(xml, _fns_filename(xml, f"PE1_{shipment_id}.xml"), encoding, "pe1")
 
 
 @app.post("/shipments/{shipment_id}/documents/ezz")
 def generate_ezz_document(shipment_id: str, request: Request, carrier_box_id: str = ""):
     require_work(request)
-    if shipment_id not in shipments:
-        raise HTTPException(status_code=404, detail="Shipment not found")
-    card = shipments[shipment_id]
-    _ready(card, "ezz")
-    try:
-        xml = generate_ezz(
-            card,
-            carrier_box_id or (card.carrier.edo_id if card.carrier else ""),
-            card.forwarder.edo_id if card.forwarder else "",
-        )
-    except UnicodeEncodeError as exc:
-        raise _encoding_failure("windows-1251", exc) from exc
-    return _xml_response(xml, f"EZZ_{shipment_id}.xml", "windows-1251", "ezz")
+    card = _card_or_404(shipment_id)
+    xml, encoding = _checked_document(card, "ezz", carrier_box_id=carrier_box_id)
+    return _xml_response(xml, _fns_filename(xml, f"EZZ_{shipment_id}.xml"), encoding, "ezz")
 
 
 @app.post("/shipments/{shipment_id}/documents/etrn")
@@ -286,20 +417,11 @@ def generate_etrn_document(
     consignee_box_id: str = "",
 ):
     require_work(request)
-    if shipment_id not in shipments:
-        raise HTTPException(status_code=404, detail="Shipment not found")
-    card = shipments[shipment_id]
-    _ready(card, "etrn")
-    try:
-        xml = generate_etrn(
-            card,
-            carrier_box_id or (card.carrier.edo_id if card.carrier else ""),
-            consignee_box_id or (card.consignee.edo_id if card.consignee else ""),
-            card.forwarder.edo_id if card.forwarder else "",
-        )
-    except UnicodeEncodeError as exc:
-        raise _encoding_failure("windows-1251", exc) from exc
-    return _xml_response(xml, f"ETRN_{shipment_id}.xml", "windows-1251", "etrn")
+    card = _card_or_404(shipment_id)
+    xml, encoding = _checked_document(
+        card, "etrn", carrier_box_id=carrier_box_id, consignee_box_id=consignee_box_id
+    )
+    return _xml_response(xml, _fns_filename(xml, f"ETRN_{shipment_id}.xml"), encoding, "etrn")
 
 
 from .intake import router as intake_router

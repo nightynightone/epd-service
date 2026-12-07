@@ -357,10 +357,11 @@ def test_xlsm_keeps_workbook_and_round_trips_to_xml(tmp_path):
     assert card.cargo_items[0].weight_gross == 280
     assert card.cargo_value is None
     assert card.load_lat is None
-    xml = generate_pe1(card)
-    assert "0000000025" in xml
-    assert "0000000032" in xml
-    assert "1001" in xml
+    from epd_service.generators.fns_xml import DocumentIncomplete
+    with pytest.raises(DocumentIncomplete) as exc:
+        generate_pe1(card)
+    assert "не проходит шаблон XSD" in str(exc.value)
+    assert "0000000000" not in str(exc.value)
     assert "00000000000000000099" not in blob.decode("latin1", errors="ignore")
     assert prepared["values"]["sel.carrier"]
 
@@ -662,14 +663,11 @@ def test_second_live_files_review_xlsm_and_pe1_xml(client):
     assert zipfile.ZipFile(io.BytesIO(xlsm.content)).read("xl/vbaProject.bin")
 
     xml = client.post("/intake/xml?document=pe1", json=body)
-    assert xml.status_code == 200, xml.text
-    assert "xml" in xml.headers["content-type"]
-    text = xml.content.decode("utf-8")
-    assert text.lstrip().startswith("<?xml")
-    assert "0000000064" in text
-    assert "0000000071" in text
-    assert "1002" in text
-    assert "<Файл" in text
+    assert xml.status_code == 400, xml.text
+    detail = xml.json()["detail"]
+    assert "не проходит шаблон XSD" in detail
+    assert "0000000000" not in detail
+    assert "0000000064" in detail
 
 
 def test_print_sheets_fill_driver_and_carrier(client):

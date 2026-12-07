@@ -24,7 +24,7 @@ from epd_service.api.main import app, shipments
 
 CONTRACT_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sample_contract.xlsx"
 
-FORWARDER_EDO = "2BM-0000000018-000000001-000000000000000000001"
+FORWARDER_EDO = "2BM-9696000180-969601001-000000000000000000001"
 
 
 def _values(**overrides):
@@ -43,17 +43,17 @@ def _values(**overrides):
         "contract.date": date(2026, 10, 26),
         "client.type": "ИП",
         "client.name": "ИП Образцов Пётр Учебнович",
-        "client.inn": "000000000184",
+        "client.inn": "969600018425",
         "client.address": "000000, г. Образцов, ул. Учебная, д. 1",
         "client.phone": "+7-000-000-00-01",
-        "client.edo_id": "2BM-000000000184-000000000000000000000000001",
+        "client.edo_id": "2BM-969600018425-000000000000000000000000001",
         "client.signatory_fio": "Образцов Пётр Учебнович",
         "client.signatory_position": "Индивидуальный предприниматель",
         "client.signatory_basis": "УКЭП",
         "forwarder.type": "ЮЛ",
         "forwarder.name": 'ООО «Образец-экспедитор»',
-        "forwarder.inn": "0000000018",
-        "forwarder.kpp": "000000001",
+        "forwarder.inn": "9696000180",
+        "forwarder.kpp": "969601001",
         "forwarder.ogrn": "0000000000001",
         "forwarder.address": "000001, г. Образцов, ул. Учебная, д. 1",
         "forwarder.phone": "+7-000-000-00-01",
@@ -63,36 +63,37 @@ def _values(**overrides):
         "forwarder.signatory_basis": "УКЭП",
         "shipper.type": "ЮЛ",
         "shipper.name": "ООО «Образец-склад»",
-        "shipper.inn": "0000000057",
-        "shipper.kpp": "000000005",
+        "shipper.inn": "9696000575",
+        "shipper.kpp": "969605001",
         "shipper.address": "000005, г. Примерск, ул. Образцовая, д. 5",
         "shipper.index": "000005",
         "shipper.region_code": "00",
         "shipper.phone": "+7-000-000-00-05",
         "shipper.contact_person": "Диспетчер склада",
-        "shipper.edo_id": "2BM-0000000057-000000005-000000000000000000005",
+        "shipper.edo_id": "2BM-9696000575-969605001-000000000000000000005",
         "consignee.type": "ЮЛ",
         "consignee.name": "ООО «Образец-получатель»",
-        "consignee.inn": "0000000032",
-        "consignee.kpp": "000000003",
+        "consignee.inn": "9696000328",
+        "consignee.kpp": "969603001",
         "consignee.address": "000003, г. Образцов, ул. Учебная, д. 3",
         "consignee.phone": "+7-000-000-00-03",
         "consignee.contact_person": "Образцова Анна",
-        "consignee.edo_id": "2BM-0000000032-000000003-000000000000000000003",
+        "consignee.edo_id": "2BM-9696000328-969603001-000000000000000000003",
         "carrier.type": "ЮЛ",
         "carrier.name": "ООО «Образец-перевозчик»",
-        "carrier.inn": "0000000040",
-        "carrier.kpp": "000000004",
+        "carrier.inn": "9696000409",
+        "carrier.kpp": "969604001",
         "carrier.ogrn": "0000000000002",
         "carrier.address": "000004, г. Образцов, ул. Учебная, д. 4",
         "carrier.phone": "+7-000-000-00-04",
-        "carrier.edo_id": "2BM-0000000040-000000004-000000000000000000004",
+        "carrier.edo_id": "2BM-9696000409-969604001-000000000000000000004",
         "carrier.signatory_fio": "Образцова Мария Учебна",
         "roles.go_is_forwarder": "да",
         "roles.loader_same_as_go": "2",
         "roles.owner_same_as_go": "2",
         "roles.notify_on_arrival": "да",
         "roles.forwarder_takes_cargo": "нет",
+        "roles.redirect_party": "Грузоотправитель",
         "load.address": "000008, г. Примерск, ул. Образцовая, д. 8",
         "load.lat": 0,
         "load.lon": 0,
@@ -106,6 +107,8 @@ def _values(**overrides):
         "unload.time_to": "10:00",
         "pickup.address": "склад Образец",
         "pickup.datetime": "23.11.2026 09:30",
+        "load.arrived_at": "23.11.2026 10:00",
+        "load.departed_at": "23.11.2026 12:00",
         "cargo.name": "оборудование",
         "cargo.places": "77",
         "cargo.packaging": "паллеты",
@@ -124,6 +127,12 @@ def _values(**overrides):
         "cargo.special_conditions": "ремни",
         "cargo.loading_method": "Задняя",
         "cargo.documents": "ТН, ТТН",
+        "cargo.mass_method": "01",
+        "cargo.height_m": 1.7,
+        "cargo.length_m": 1.2,
+        "cargo.width_m": 0.8,
+        "cargo.distributable": "0",
+        "cargo.divisible": "0",
         "cargo.food_flag": "нет",
         "cargo.sanitary_notes": "Отсутствуют",
         "vehicle.make": "ГАЗ 3302",
@@ -229,36 +238,36 @@ def _assert_mapped(card):
     assert card.customer.is_individual is True
     assert card.customer.last_name == "Образцов"
     assert card.customer.first_name == "Пётр"
-    assert card.customer.inn == "000000000184"
-    assert card.customer.edo_id == "2BM-000000000184-000000000000000000000000001"
+    assert card.customer.inn == "969600018425"
+    assert card.customer.edo_id == "2BM-969600018425-000000000000000000000000001"
     assert card.customer.signer == "Образцов Пётр Учебнович"
     assert card.customer.signer_position == "Индивидуальный предприниматель"
     assert card.customer_signatory == "Образцов Пётр Учебнович"
     assert "Учебная" in card.customer.address
 
     assert card.forwarder.name.startswith("ООО")
-    assert card.forwarder.inn == "0000000018"
-    assert card.forwarder.kpp == "000000001"
+    assert card.forwarder.inn == "9696000180"
+    assert card.forwarder.kpp == "969601001"
     assert card.forwarder.ogrn == "0000000000001"
     assert card.forwarder.edo_id == FORWARDER_EDO
     assert card.forwarder.signer == "Образцов Артём Учебнович"
     assert card.forwarder.is_individual is False
 
     assert "Образец-склад" in card.shipper.name
-    assert card.shipper.inn == "0000000057"
+    assert card.shipper.inn == "9696000575"
     assert card.shipper.postal_index == "000005"
     assert card.shipper.region_code == "00"
     assert card.shipper_contact == "Диспетчер склада"
 
     assert card.consignee.name == "ООО «Образец-получатель»"
-    assert card.consignee.inn == "0000000032"
+    assert card.consignee.inn == "9696000328"
     assert card.consignee.phone == "+7-000-000-00-03"
     assert card.consignee_contact == "Образцова Анна"
 
     assert card.carrier is not None
     assert card.carrier.name == "ООО «Образец-перевозчик»"
-    assert card.carrier.inn == "0000000040"
-    assert card.carrier.kpp == "000000004"
+    assert card.carrier.inn == "9696000409"
+    assert card.carrier.kpp == "969604001"
     assert card.carrier.signer == "Образцова Мария Учебна"
     assert card.carrier_signatory == "Образцова Мария Учебна"
 
@@ -471,7 +480,7 @@ def test_inn_checksum_edo_spaces_and_numeric_inn_are_warnings(tmp_path):
     card = excel_to_card(str(path))
     assert card.number == "1001"
     assert card.forwarder.inn == "1111111117"
-    assert card.forwarder.edo_id == FORWARDER_EDO
+    assert card.forwarder.edo_id == "2BM-0000000018-000000001-000000000000000000001"
     blob = " ".join(card.warnings)
     assert "контрольной суммы" in blob
     assert "0000000001" in blob
@@ -587,14 +596,15 @@ def test_upload_generates_pe1_ezz_and_etrn(client, tmp_path):
     assert "source_keys" not in stored_body
     assert "key_labels" not in stored_body
     assert stored_body["schema_version"] == "EPD-SHEET v1"
-    assert stored_body["customer"]["edo_id"] == "2BM-000000000184-000000000000000000000000001"
+    assert stored_body["customer"]["edo_id"] == "2BM-969600018425-000000000000000000000000001"
     assert stored_body["customer"]["signer"] == "Образцов Пётр Учебнович"
-    assert stored_body["carrier"]["inn"] == "0000000040"
+    assert stored_body["carrier"]["inn"] == "9696000409"
     assert stored_body["vehicle_plate"] == "А000АА00"
     assert stored_body["cargo_items"][0]["weight_gross"] == pytest.approx(1234.5)
 
     pe1 = client.post(f"/shipments/{shipment_id}/documents/pe1")
     assert pe1.status_code == 200, pe1.text
+    assert pe1.headers["x-xsd-validation"] == "passed"
     pe1_xml = pe1.content.decode("utf-8")
     assert "1001" in pe1_xml
     assert "Образцов" in pe1_xml
@@ -603,16 +613,27 @@ def test_upload_generates_pe1_ezz_and_etrn(client, tmp_path):
     assert "Образец-получатель" in pe1_xml
     assert "Примерск" in pe1_xml
     assert "оборудование" in pe1_xml
+    assert 'ИННЮЛ="0000000000"' not in pe1_xml
+    assert 'ИННФЛ="000000000000"' not in pe1_xml
+    assert 'КПП="000000000"' not in pe1_xml
+    assert "ON_POREXPKLT_" in pe1.headers["content-disposition"]
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
-    assert ezz.status_code == 400, ezz.text
-    assert "ON_ZAKZVGO_1_969_01_05_01_01.xsd" in ezz.json()["detail"]
+    assert ezz.status_code == 200, ezz.text
+    assert ezz.headers["x-xsd-validation"] == "passed"
+    ezz_xml = ezz.content.decode("windows-1251")
+    assert "1110361" in ezz_xml
+    assert "Образец-экспедитор" in ezz_xml
+    assert "PLACEHOLDER" not in ezz_xml
 
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
     assert etrn.status_code == 200, etrn.text
+    assert etrn.headers["x-xsd-validation"] == "passed"
     etrn_xml = etrn.content.decode("windows-1251")
     assert "1001" in etrn_xml
+    assert "1110339" in etrn_xml
     assert "Образец-экспедитор" in etrn_xml
+    assert "PLACEHOLDER" not in etrn_xml
 
 
 def test_xls_upload_generates_the_same_documents(client, tmp_path):
@@ -622,9 +643,7 @@ def test_xls_upload_generates_the_same_documents(client, tmp_path):
     assert created.status_code == 200, created.text
     shipment_id = created.json()["id"]
     assert client.post(f"/shipments/{shipment_id}/documents/pe1").status_code == 200
-    refused = client.post(f"/shipments/{shipment_id}/documents/ezz")
-    assert refused.status_code == 400
-    assert "ON_ZAKZVGO_1_969_01_05_01_01.xsd" in refused.json()["detail"]
+    assert client.post(f"/shipments/{shipment_id}/documents/ezz").status_code == 200
     assert client.post(f"/shipments/{shipment_id}/documents/etrn").status_code == 200
 
 
@@ -646,8 +665,6 @@ def test_ezz_and_etrn_report_their_own_missing_keys(client, tmp_path):
         "driver.last_name",
         "driver.first_name",
         "driver.phone",
-        "load.date_from",
-        "load.time_from",
     ):
         values.pop(key)
     path = tmp_path / "pe-only.xlsx"

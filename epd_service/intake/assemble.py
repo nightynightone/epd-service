@@ -421,8 +421,6 @@ def _checks(projected: dict, payload: dict, parties: dict, driver: dict, edited_
                 "source": f"файл {schema['filename']} не получен, это не проверка XSD",
             })
         blocking = [row for row in rows if row["state"] in {"missing", "confirm"}]
-        if schema["available"]:
-            blocking.append({"state": "schema"})
         result[code] = {"title": title, "ready": not blocking, "rows": rows}
     return result
 

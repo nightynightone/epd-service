@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field
 from ..adapters.epd_sheet import _format_missing, ensure_document_ready
 from ..auth import is_work
 from ..adapters.excel import ExcelTemplateError, excel_to_card
+from ..generators.etrn import generate_etrn
+from ..generators.ezz import generate_ezz
 from ..generators.pe1 import generate_pe1
 from ..xsd_check import OfficialSchemaRejected, xsd_headers
 from ..intake.client_order import (
@@ -135,10 +137,13 @@ def client_excel(body: ClientOrderBody, request: Request):
 
 
 @router.post("/client/xml")
-def client_xml(body: ClientOrderBody, request: Request):
+def client_xml(body: ClientOrderBody, request: Request, document: str = "pe1"):
+    document = (document or "pe1").lower()
+    if document not in {"pe1", "ezz", "etrn"}:
+        raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
     work = is_work(request)
     order = public_order(_payload(body), use_profile=work)
-    missing = order["missing"]["pe1"]["fields"]
+    missing = (order.get("missing") or {}).get(document, {}).get("fields") or []
     if missing:
         labels = {item["key"]: item["label"] for item in missing}
         raise HTTPException(
@@ -146,29 +151,44 @@ def client_xml(body: ClientOrderBody, request: Request):
             detail=_format_missing([item["key"] for item in missing], labels),
         )
     path = _write_temp(workbook_bytes(order, use_profile=work))
+    encoding = "utf-8" if document == "pe1" else "windows-1251"
     try:
         try:
             card = excel_to_card(path)
-            ensure_document_ready(card, "pe1")
+            ensure_document_ready(card, document)
         except ExcelTemplateError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        xml = generate_pe1(card, **_box_ids(card))
+        from .main import _document_xml, _fns_filename
+
+        xml = _document_xml(lambda: _generate_client_xml(card, document), encoding)
     finally:
         if os.path.exists(path):
             os.unlink(path)
-    filename = xml_filename(order.get("order_number") or "")
+    filename = _fns_filename(xml, xml_filename(order.get("order_number") or ""))
     headers = {"Content-Disposition": _content_disposition(filename)}
-    headers.update(_xsd_headers(xml))
+    headers.update(_xsd_headers(document, xml, encoding))
     return Response(
-        content=xml.encode("utf-8"),
-        media_type="application/xml; charset=utf-8",
+        content=xml.encode(encoding),
+        media_type=f"application/xml; charset={encoding}",
         headers=headers,
     )
 
 
-def _xsd_headers(xml: str) -> dict:
+def _generate_client_xml(card, document: str) -> str:
+    forwarder = (card.forwarder.edo_id or "").strip() if card.forwarder else ""
+    if document == "ezz":
+        carrier = (card.carrier.edo_id or "").strip() if card.carrier else ""
+        return generate_ezz(card, carrier, forwarder)
+    if document == "etrn":
+        carrier = (card.carrier.edo_id or "").strip() if card.carrier else ""
+        consignee = (card.consignee.edo_id or "").strip() if card.consignee else ""
+        return generate_etrn(card, carrier, consignee, forwarder)
+    return generate_pe1(card, **_box_ids(card))
+
+
+def _xsd_headers(document: str, xml: str, encoding: str) -> dict:
     try:
-        return xsd_headers("pe1", xml, "utf-8")
+        return xsd_headers(document, xml, encoding)
     except OfficialSchemaRejected as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

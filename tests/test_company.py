@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from epd_service.api.main import app, shipments
 from epd_service.company import company_profile, party_from_profile
 from epd_service.generators.ezz import generate_ezz
+from epd_service.generators.fns_xml import DocumentIncomplete
 from epd_service.generators.pe1 import generate_pe1
 from epd_service.intake.directory import default_forwarder, load_directory
 from epd_service.models.shipment import CargoItem, Party, ShipmentCard
@@ -72,21 +73,16 @@ def test_broken_profile_is_rejected(monkeypatch):
 
 def test_missing_document_date_is_not_today_and_ids_are_not_invented():
     today = date.today().strftime("%d.%m.%Y")
-    xml = generate_pe1(_card(date=None))
-    assert f'ДатаДок="{today}"' not in xml
-    assert 'ДатаДок=""' in xml
-    assert "ДатОтгр" not in xml
-    assert "2BM-" not in xml
-    assert "Образец-экспедитор" not in xml
+    with pytest.raises(DocumentIncomplete) as exc:
+        generate_pe1(_card(date=None))
+    assert today not in str(exc.value)
+    assert "дата поручения" in str(exc.value)
+    assert "2BM-" not in str(exc.value)
 
-    dated = generate_pe1(_card())
-    assert 'ДатаДок="01.12.2026"' in dated
-    assert "ДатОтгр" not in dated
-
-    ezz = generate_ezz(_card(date=None))
-    assert f'ДатаЗак="{today}"' not in ezz
-    assert "Образец-экспедитор" not in ezz
-    assert "2BM-" not in ezz
+    with pytest.raises(DocumentIncomplete) as ezz_exc:
+        generate_ezz(_card(date=None))
+    assert today not in str(ezz_exc.value)
+    assert "2BM-" not in str(ezz_exc.value)
 
 
 def test_demo_does_not_receive_the_company_profile(monkeypatch, tmp_path):

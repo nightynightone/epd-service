@@ -182,11 +182,14 @@
 
     <div class="actions">
       <button id="excel" type="button">Скачать заявку Excel</button>
-      <button id="xml" class="secondary" type="button">Скачать черновик ПЭ (XML)</button>
+      <button id="xml" class="secondary" type="button">Скачать ПЭ</button>
+      <button id="xml-ezz" class="secondary" type="button">Скачать ЭЗЗ</button>
+      <button id="xml-etrn" class="secondary" type="button">Скачать ЭТрН</button>
       <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
       <div id="download-status"></div>
     </div>
-    <p class="hint">Excel можно скачать сразу и отправить экспедитору. XML скачивается, когда обязательные поля заполнены: иначе красная строка перечисляет, чего не хватает.</p>
+    <p id="doc-ready" class="hint"></p>
+    <p class="hint">Excel можно скачать сразу и отправить экспедитору. ПЭ, ЭЗЗ и ЭТрН скачиваются, когда документ проходит проверку: иначе красная строка перечисляет, чего не хватает.</p>
   </form>
 </main>
 <script>
@@ -312,6 +315,7 @@ function fill(order) {
   });
   SHIPMENT_FIELDS.forEach(([key, id]) => setInput(id, state.extra[key] == null ? "" : state.extra[key]));
   renderWarnings(order.warnings || []);
+  renderDocumentStatus(order);
   const box = document.getElementById("download-status");
   box.dataset.auto = "1";
   refreshMissing();
@@ -334,6 +338,18 @@ function missingItems() {
     const needed = item[3] ? item[3]() : true;
     return needed && !String(item[2]() || "").trim();
   });
+}
+
+function renderDocumentStatus(order) {
+  const box = document.getElementById("doc-ready");
+  if (!box) return;
+  const missing = (order && order.missing) || {};
+  const titles = { pe1: "ПЭ", ezz: "ЭЗЗ", etrn: "ЭТрН" };
+  box.textContent = ["pe1", "ezz", "etrn"].map((code) => {
+    const fields = ((missing[code] || {}).fields) || [];
+    if (!fields.length) return titles[code] + ": поля заявки заполнены";
+    return titles[code] + ": не хватает " + fields.map((item) => item.label + " (" + item.key + ")").join(", ");
+  }).join("\n");
 }
 
 function missingText() {
@@ -474,10 +490,10 @@ document.getElementById("excel").addEventListener("click", async () => {
   }
 });
 
-document.getElementById("xml").addEventListener("click", async () => {
+async function downloadXml(kind, fallback) {
   try {
     showDownload("", "Генерирую XML…");
-    const file = await download("/client/xml", "Черновик-ПЭ.xml");
+    const file = await download("/client/xml?document=" + encodeURIComponent(kind), fallback);
     const box = document.getElementById("download-status");
     showDownload("ok", "Скачан файл " + file.name + ".", file);
     box.dataset.auto = "0";
@@ -486,7 +502,11 @@ document.getElementById("xml").addEventListener("click", async () => {
     showDownload("err", error.message || String(error));
     box.dataset.auto = "0";
   }
-});
+}
+
+document.getElementById("xml").addEventListener("click", () => downloadXml("pe1", "PE.xml"));
+document.getElementById("xml-ezz").addEventListener("click", () => downloadXml("ezz", "EZZ.xml"));
+document.getElementById("xml-etrn").addEventListener("click", () => downloadXml("etrn", "ETRN.xml"));
 
 document.getElementById("card").addEventListener("submit", (event) => event.preventDefault());
 </script>

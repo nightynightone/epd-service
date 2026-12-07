@@ -9,6 +9,7 @@ from epd_service.adapters.epd_sheet import ensure_document_ready
 from epd_service.adapters.excel import ExcelTemplateError
 from epd_service.api.main import app
 from epd_service.generators.ezz import generate_ezz
+from epd_service.generators.fns_xml import DocumentIncomplete
 from epd_service.generators.pe1 import generate_pe1
 from epd_service.intake.assemble import prepare
 from epd_service.intake.common import classify_party, needs_ip_confirm, party_from_blob
@@ -44,14 +45,41 @@ def _card(**kwargs) -> ShipmentCard:
     return ShipmentCard(**data)
 
 
+def _ready_card(**kwargs) -> ShipmentCard:
+    """A fictional card whose ПЭ has every element the official schema requires."""
+    company = {
+        "inn": "9696000180",
+        "kpp": "969601001",
+        "signer": "Образцов Артём Учебнович",
+    }
+    data = {
+        "customer": _party(signer="Образцов Пётр Учебнович", inn="9696000254", kpp="969602001"),
+        "forwarder": _party(**company),
+        "shipper": _party(inn="9696000575", kpp="969605001", signer="Образцов Артём Учебнович"),
+        "consignee": _party(inn="9696000328", kpp="969603001"),
+        "loading_date": date(2026, 12, 1),
+        "contract_number": "ТЕО-ОБРАЗЕЦ",
+        "contract_date": date(2026, 1, 15),
+        "cargo_items": [CargoItem(
+            name="Образец груза",
+            weight_gross=480,
+            weight_net=400,
+            marking="Отсутствует",
+        )],
+    }
+    data.update(kwargs)
+    return _card(**data)
+
+
 def test_netto_is_not_copied_from_brutto():
-    xml = generate_pe1(_card())
-    assert 'ВесБрутто="480"' in xml
-    assert "ВесНетто" not in xml
+    with pytest.raises(DocumentIncomplete) as exc:
+        generate_pe1(_card())
+    assert "вес нетто" in str(exc.value)
+    assert "480" not in str(exc.value)
 
 
 def test_unload_window_is_written():
-    xml = generate_pe1(_card(
+    xml = generate_pe1(_ready_card(
         unloading_date=date(2026, 12, 2),
         unloading_time_from="10:00",
         unloading_time_to="16:00",
@@ -71,11 +99,20 @@ def test_contract_and_signer_are_required_and_emitted_when_present():
     assert "client.signatory_fio" in text
     assert "cargo.weight_net_kg" in text
 
-    filled = _card(
-        customer=_party(signer="Иванов Иван Иванович"),
+    filled = _ready_card(
+        customer=_party(
+            inn="9696000254",
+            kpp="969602001",
+            signer="Иванов Иван Иванович",
+        ),
         contract_number="ТЕО-ОБРАЗЕЦ",
         contract_date=date(2026, 1, 15),
-        cargo_items=[CargoItem(name="Образец груза", weight_gross=480, weight_net=400)],
+        cargo_items=[CargoItem(
+            name="Образец груза",
+            weight_gross=480,
+            weight_net=400,
+            marking="Отсутствует",
+        )],
         source_keys={
             "doc.number": "ОБРАЗЕЦ-1",
             "doc.date": "01.12.2026",
@@ -129,22 +166,20 @@ def test_twelve_digits_do_not_make_an_ip():
 
 def test_official_schemas_are_only_the_fns_files():
     pe1 = official_status("pe1")
-    assert pe1["available"] is False
+    assert pe1["available"] is True
     assert pe1["filename"] == "ON_POREXPKLT_1_958_05_05_01_01.xsd"
     etrn = official_status("etrn")
-    assert etrn["available"] is False
-    assert etrn["filename"] == "ON_TRNACLGROT_1_973_01_05_01_01.xsd"
+    assert etrn["available"] is True
+    assert etrn["filename"] == "ON_TRNACLGROT_1_973_01_05_01_02.xsd"
 
     ezz = official_status("ezz")
     assert ezz["available"] is True
     assert ezz["filename"] == "ON_ZAKZVGO_1_969_01_05_01_01.xsd"
-    result = validate_xml("ezz", generate_ezz(_card()), "windows-1251")
-    assert result["ok"] is False
-    assert result["errors"]
-
-    missed = validate_xml("pe1", generate_pe1(_card()))
-    assert missed["available"] is False
-    assert missed["errors"] == []
+    with pytest.raises(DocumentIncomplete):
+        generate_ezz(_card())
+    passed = validate_xml("pe1", generate_pe1(_ready_card()))
+    assert passed["available"] is True
+    assert passed["ok"] is True
 
 
 def test_intake_page_has_one_check_panel():

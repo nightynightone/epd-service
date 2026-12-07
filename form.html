@@ -120,6 +120,8 @@
       <div><label>Вес брутто, кг</label><input name="weight_gross" type="number" step="0.01"></div>
       <div><label>Вес нетто, кг</label><input name="weight_net" type="number" step="0.01"></div>
     </div>
+    <label>Маркировка</label>
+    <input name="cargo_marking">
   </fieldset>
 
   <fieldset>
@@ -128,9 +130,14 @@
       <div><label>Номер</label><input name="contract_number"></div>
       <div><label>Дата</label><input name="contract_date" type="date"></div>
     </div>
+    <label>ФИО подписанта заказчика</label>
+    <input name="customer_signer" placeholder="Фамилия Имя Отчество">
   </fieldset>
 
-  <button type="submit">Скачать XML</button>
+  <button type="submit">Скачать ПЭ</button>
+  <button type="button" id="ezz">Скачать ЭЗЗ</button>
+  <button type="button" id="etrn">Скачать ЭТрН</button>
+  <p id="readiness">Каждая кнопка скачивает файл, только если он проходит XSD. Иначе здесь будет список недостающих полей.</p>
 </form>
 
 <div id="status" class="status"></div>
@@ -138,16 +145,11 @@
 <script>
 const API = "";
 
-document.getElementById("form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const status = document.getElementById("status");
-  status.style.display = "block";
-  status.className = "status";
-  status.textContent = "Отправка...";
+let shipmentId = "";
 
-  const fd = new FormData(e.target);
+async function saveCard() {
+  const fd = new FormData(document.getElementById("form"));
   const data = Object.fromEntries(fd.entries());
-
   const isIp = (t) => t === "ip";
   const party = (prefix) => ({
     name: data[prefix + "_name"] || "Не указано",
@@ -155,7 +157,6 @@ document.getElementById("form").addEventListener("submit", async (e) => {
     kpp: data[prefix + "_kpp"] || null,
     is_individual: isIp(data[prefix + "_type"]),
   });
-
   const payload = {
     number: data.number,
     date: data.date,
@@ -169,43 +170,58 @@ document.getElementById("form").addEventListener("submit", async (e) => {
     unloading_date: data.unloading_date || null,
     cargo_items: [{
       name: data.cargo_name,
-      places: parseInt(data.places || "1"),
+      places: parseInt(data.places || "1", 10),
       weight_gross: parseFloat(data.weight_gross) || null,
       weight_net: parseFloat(data.weight_net) || null,
+      marking: data.cargo_marking || null,
     }],
     contract_number: data.contract_number || null,
     contract_date: data.contract_date || null,
   };
+  if (data.customer_signer) payload.customer.signer = data.customer_signer;
+  const response = await fetch(API + "/shipments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (!response.ok) throw new Error(await response.text());
+  const created = await response.json();
+  shipmentId = created.id;
+  return shipmentId;
+}
 
+async function downloadDocument(kind) {
+  const status = document.getElementById("status");
+  status.style.display = "block";
+  status.className = "status";
+  status.textContent = "Проверяю " + kind + "…";
   try {
-    const r1 = await fetch(API + "/shipments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-    if (!r1.ok) throw new Error(await r1.text());
-    const created = await r1.json();
-    const id = created.id;
-
-    status.textContent = "Генерация XML...";
-    const r2 = await fetch(API + "/shipments/" + encodeURIComponent(id) + "/documents/pe1", { method: "POST" });
-    if (!r2.ok) throw new Error(await r2.text());
-
-    const blob = await r2.blob();
+    const id = await saveCard();
+    const response = await fetch(API + "/shipments/" + encodeURIComponent(id) + "/documents/" + kind, { method: "POST" });
+    if (!response.ok) throw new Error(await response.text());
+    const blob = await response.blob();
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = (id || "poruchenie") + ".xml";
-    a.click();
+    const link = document.createElement("a");
+    const header = response.headers.get("Content-Disposition") || "";
+    const named = /filename\*=UTF-8''([^;]+)/i.exec(header);
+    link.href = url;
+    link.download = named ? decodeURIComponent(named[1]) : (kind + ".xml");
+    link.click();
     URL.revokeObjectURL(url);
-
     status.className = "status ok";
-    status.textContent = "Готово. XML скачан.";
+    status.textContent = "Скачан " + link.download + ".";
   } catch (err) {
     status.className = "status err";
-    status.textContent = "Ошибка: " + err.message;
+    status.textContent = "Ошибка: " + (err && err.message ? err.message : err);
   }
+}
+
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  await downloadDocument("pe1");
 });
+document.getElementById("ezz").addEventListener("click", () => downloadDocument("ezz"));
+document.getElementById("etrn").addEventListener("click", () => downloadDocument("etrn"));
 </script>
 </body>
 </html>

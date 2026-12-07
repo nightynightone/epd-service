@@ -44,6 +44,14 @@ class CargoItem(BaseModel):
     currency_code: Optional[str] = None
     food_flag: Optional[str] = None
     sanitary_notes: Optional[str] = None
+    # Numeric cargo facts the ЭЗЗ and ЭТрН schemas require and the text
+    # "dimensions" cell does not carry.
+    height_m: Optional[float] = None
+    length_m: Optional[float] = None
+    width_m: Optional[float] = None
+    mass_method: Optional[str] = None
+    distributable: Optional[str] = None
+    divisible: Optional[str] = None
 
 
 class ShipmentCard(BaseModel):
@@ -107,6 +115,9 @@ class ShipmentCard(BaseModel):
     load_lon: Optional[float] = None
     pickup_address: Optional[str] = None
     pickup_datetime: Optional[str] = None
+    loading_arrived_at: Optional[str] = None
+    loading_departed_at: Optional[str] = None
+    redirect_party: Optional[str] = None
     vehicle_make: Optional[str] = None
     vehicle_body_type: Optional[str] = None
     vehicle_plate: Optional[str] = None

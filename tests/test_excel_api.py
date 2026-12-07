@@ -146,18 +146,14 @@ def test_excel_to_xml_generation(client, tmp_path):
     assert stored_body["cargo_items"][0]["weight_gross"] == 250.5
 
     xml = client.post(f"/shipments/{shipment_id}/documents/pe1")
-    assert xml.status_code == 200
-    assert "xml" in xml.headers["content-type"]
-    assert "attachment" in xml.headers["content-disposition"]
-    text = xml.content.decode("utf-8")
-    assert "ПЭ 001" in text
-    assert "Примерск, склад" in text
-    assert "Оборудование" in text
-    assert "ООО Заказчик" in text
-    assert "0000000001" in text
-    disposition = xml.headers["content-disposition"]
-    disposition.encode("latin-1")
-    assert "filename*=UTF-8''" in disposition
+    assert xml.status_code == 400
+    detail = xml.json()["detail"]
+    assert "Не заполнены обязательные поля" in detail
+    assert "вес нетто" in detail
+    assert "подписанта" in detail
+    assert "не проходит шаблон XSD" in detail
+    assert "0000000000" not in detail
+    assert "0000000001" in detail
 
 
 def test_slash_in_number_still_downloads_xml(client, tmp_path):
@@ -171,8 +167,8 @@ def test_slash_in_number_still_downloads_xml(client, tmp_path):
     shipment_id = created.json()["id"]
     assert "/" not in shipment_id
     xml = client.post(f"/shipments/{shipment_id}/documents/pe1")
-    assert xml.status_code == 200
-    assert "б/н" in xml.content.decode("utf-8")
+    assert xml.status_code == 400
+    assert "Не заполнены обязательные поля" in xml.json()["detail"]
 
 
 def test_contract_upload_generates_pe1_ezz_and_etrn(client):
@@ -197,24 +193,20 @@ def test_contract_upload_generates_pe1_ezz_and_etrn(client):
     assert stored["contract_number"] is None
 
     pe1 = client.post(f"/shipments/{shipment_id}/documents/pe1")
-    assert pe1.status_code == 200
-    pe1_xml = pe1.content.decode("utf-8")
-    assert "1004" in pe1_xml
-    assert "Образец-отправка" in pe1_xml
-    assert "Образец-завод" in pe1_xml
-    assert "Образцовая" in pe1_xml
-    assert "Генераторы" in pe1_xml
-    assert "Образец-экспедитор" in pe1_xml
+    assert pe1.status_code == 400
+    pe1_detail = pe1.json()["detail"]
+    assert "Не заполнены обязательные поля" in pe1_detail
+    assert "вес нетто" in pe1_detail
+    assert "договор" in pe1_detail
+    assert "подписанта" in pe1_detail
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
     assert ezz.status_code == 400
-    assert "ON_ZAKZVGO_1_969_01_05_01_01.xsd" in ezz.json()["detail"]
+    assert "Не заполнены обязательные поля" in ezz.json()["detail"]
 
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
-    assert etrn.status_code == 200
-    etrn_xml = etrn.content.decode("windows-1251")
-    assert "1004" in etrn_xml
-    assert "Образец-экспедитор" in etrn_xml
+    assert etrn.status_code == 400
+    assert "Не заполнены обязательные поля" in etrn.json()["detail"]
 
     as_xlsm = client.post(
         "/shipments/from-excel",
@@ -273,6 +265,92 @@ def test_unhandled_error_is_json_with_cors(client, monkeypatch):
     assert response.headers["content-type"].startswith("application/json")
     assert response.headers["access-control-allow-origin"] == "*"
     assert response.json()["detail"] == "Internal Server Error"
+
+
+def test_excel_page_says_what_to_upload_and_what_comes_out(client):
+    page = client.get("/excel")
+    text = page.text
+    assert "<h1>Документы из Excel-заявки</h1>" in text
+    assert "Что можно загрузить" in text
+    assert "лист с названием «1. Поручение»" in text
+    assert "лист с названием «Договор-заявка»" in text
+    assert 'href="/client/sample"' in text
+    assert 'href="/intake"' in text
+    assert "ПЭ — поручение экспедитору" in text
+    assert "ЭЗЗ — электронный заказ (заявка) на перевозку" in text
+    assert "ЭТрН — транспортная накладная (титул грузоотправителя)" in text
+    assert "Скачать XML" in text
+    assert "Скачать все" in text
+    assert "<summary>Для разработчика</summary>" in text
+    assert "Адрес API" in text
+    heading = text.split("<h2>Что можно загрузить</h2>", 1)[0]
+    assert "EPD-SHEET" not in heading
+    assert "EPD-SHEET v1" in text
+
+
+def test_client_sample_is_accepted_and_reports_gaps(client):
+    sample = client.get("/client/sample")
+    assert sample.status_code == 200
+    response = client.post(
+        "/shipments/from-excel",
+        files={"file": ("Образец-заявки.xlsx", sample.content, "application/octet-stream")},
+    )
+    assert response.status_code == 200, response.text
+    ready = client.post(f"/shipments/{response.json()['id']}/documents/readiness")
+    assert ready.status_code == 200
+    assert ready.json()["pe1"]["ready"] is False
+    assert "Не заполнены обязательные поля" in ready.json()["pe1"]["detail"]
+
+
+def test_readiness_and_archive_for_a_complete_card(client):
+    import io
+    import zipfile
+
+    from tests.test_xsd_documents import _card
+
+    created = client.post("/shipments", json=_card().model_dump(mode="json"))
+    assert created.status_code == 200
+    shipment_id = created.json()["id"]
+    ready = client.post(f"/shipments/{shipment_id}/documents/readiness")
+    assert ready.status_code == 200
+    assert ready.json() == {
+        "pe1": {"ready": True, "detail": ""},
+        "ezz": {"ready": True, "detail": ""},
+        "etrn": {"ready": True, "detail": ""},
+    }
+    archive = client.post(f"/shipments/{shipment_id}/documents/archive")
+    assert archive.status_code == 200
+    assert "zip" in archive.headers["content-type"]
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as packed:
+        names = packed.namelist()
+    assert any(name.startswith("ON_POREXPKLT") and name.endswith(".xml") for name in names)
+    assert any(name.startswith("ON_ZAKZVGO") and name.endswith(".xml") for name in names)
+    assert any(name.startswith("ON_TRNACLGROT") and name.endswith(".xml") for name in names)
+    assert "чего-не-хватает.txt" not in names
+
+
+def test_archive_leaves_out_a_document_that_is_not_ready(client):
+    import io
+    import zipfile
+
+    from tests.test_xsd_documents import _card
+
+    created = client.post(
+        "/shipments",
+        json=_card(contract_number=None, contract_date=None).model_dump(mode="json"),
+    )
+    shipment_id = created.json()["id"]
+    ready = client.post(f"/shipments/{shipment_id}/documents/readiness")
+    assert ready.json()["pe1"]["ready"] is False
+    assert "договор" in ready.json()["pe1"]["detail"]
+    archive = client.post(f"/shipments/{shipment_id}/documents/archive")
+    assert archive.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(archive.content)) as packed:
+        names = packed.namelist()
+        note = packed.read("чего-не-хватает.txt").decode("utf-8")
+    assert not any(name.startswith("ON_POREXPKLT") for name in names)
+    assert any(name.startswith("ON_ZAKZVGO") for name in names)
+    assert "договор" in note
 
 
 def test_validation_error_stays_422_json(client):
