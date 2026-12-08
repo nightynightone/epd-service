@@ -54,6 +54,12 @@
         </select>
       </div>
     </div>
+    <div class="row">
+      <div><label>Номер договора ТЭО</label><input name="contract_number"></div>
+      <div><label>Дата договора ТЭО</label><input name="contract_date" type="date"></div>
+    </div>
+    <label>ФИО подписанта заказчика</label>
+    <input name="customer_signer" placeholder="Фамилия Имя Отчество">
   </fieldset>
 
   <fieldset>
@@ -122,16 +128,6 @@
     </div>
     <label>Маркировка</label>
     <input name="cargo_marking">
-  </fieldset>
-
-  <fieldset>
-    <legend>Договор</legend>
-    <div class="row">
-      <div><label>Номер</label><input name="contract_number"></div>
-      <div><label>Дата</label><input name="contract_date" type="date"></div>
-    </div>
-    <label>ФИО подписанта заказчика</label>
-    <input name="customer_signer" placeholder="Фамилия Имя Отчество">
   </fieldset>
 
   <button type="submit">Скачать ПЭ</button>

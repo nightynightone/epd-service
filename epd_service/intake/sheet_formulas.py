@@ -37,6 +37,28 @@ CARRIER_FORMULA = (
     '&IF(ДАННЫЕ!$C$134="","","; Адрес: "&ДАННЫЕ!$C$134)'
     '&IF(ДАННЫЕ!$C$137="","","; Телефон: "&ДАННЫЕ!$C$137))'
 )
+# Forwarder as the customer of the carriage: name, INN, index, address, phone.
+# A missing piece is left out; nothing is filled with the template sample.
+FORWARDER_LINE_FORMULA = (
+    'IF(ДАННЫЕ!$C$81="","",ДАННЫЕ!$C$81&", ИНН "&ДАННЫЕ!$C$83'
+    '&IF(ДАННЫЕ!$C$87="","",", "&ДАННЫЕ!$C$87)'
+    '&IF(ДАННЫЕ!$C$86="","",", "&ДАННЫЕ!$C$86)'
+    '&IF(ДАННЫЕ!$C$90="",""," Телефон: "&ДАННЫЕ!$C$90))'
+)
+CLIENT_LINE_FORMULA = (
+    'IF(ДАННЫЕ!$C$65="","",ДАННЫЕ!$C$65'
+    '&IF(AND(ДАННЫЕ!$C$66="",ДАННЫЕ!$C$67=""),"","; ИНН/КПП: "&ДАННЫЕ!$C$66'
+    '&IF(ДАННЫЕ!$C$67="","","/"&ДАННЫЕ!$C$67))'
+    '&IF(ДАННЫЕ!$C$69="","","; Юр. Адрес: "&ДАННЫЕ!$C$69)'
+    '&IF(ДАННЫЕ!$C$72="","","; Телефон: "&ДАННЫЕ!$C$72))'
+)
+SHIPPER_LINE_FORMULA = (
+    'IF(ДАННЫЕ!$C$104="","",ДАННЫЕ!$C$104'
+    '&IF(AND(ДАННЫЕ!$C$105="",ДАННЫЕ!$C$106=""),"","; ИНН/КПП: "&ДАННЫЕ!$C$105'
+    '&IF(ДАННЫЕ!$C$106="","","/"&ДАННЫЕ!$C$106))'
+    '&IF(ДАННЫЕ!$C$108="","","; Юр. Адрес: "&ДАННЫЕ!$C$108)'
+    '&IF(ДАННЫЕ!$C$111="","","; Телефон: "&ДАННЫЕ!$C$111))'
+)
 _CARRIER_SHEETS = ("Договор-заявка ТЭ", "Договор-заявка ИПК")
 
 
@@ -44,7 +66,12 @@ class FormulaError(Exception):
     pass
 
 
-def print_updates(files: dict[str, bytes], paths: dict[str, str], layout: dict) -> dict[tuple[str, str], tuple[str, object]]:
+def print_updates(
+    files: dict[str, bytes],
+    paths: dict[str, str],
+    layout: dict,
+    extra_dirty: tuple[tuple[str, str], ...] = (),
+) -> dict[tuple[str, str], tuple[str, object]]:
     """Return ``{(sheet, coord): (formula, cached value)}`` for cells to rewrite."""
     strings = _shared_strings(files.get("xl/sharedStrings.xml", b""))
     data = _values(files[paths["ДАННЫЕ"]].decode("utf-8"), strings)
@@ -57,13 +84,37 @@ def print_updates(files: dict[str, bytes], paths: dict[str, str], layout: dict) 
     passport = order.get("G37")
     if passport and passport.get("formula") and _LICENSE_OLD in passport["formula"]:
         passport["formula"] = passport["formula"].replace(_LICENSE_OLD, _LICENSE_NEW)
+    for coord, formula in (
+        ("B6", CLIENT_LINE_FORMULA),
+        ("D6", FORWARDER_LINE_FORMULA),
+        ("B13", SHIPPER_LINE_FORMULA),
+    ):
+        cell = order.get(coord)
+        if cell is not None:
+            cell["formula"] = formula
+            cell["value"] = None
+    dated = order.get("A5")
+    if dated and dated.get("formula") and "TODAY()" in dated["formula"]:
+        dated["formula"] = 'IF(ДАННЫЕ!$C$15="","",ДАННЫЕ!$C$15)'
+        dated["value"] = None
+    premium = order.get("D25")
+    if premium and premium.get("formula") and premium["formula"].replace(" ", "").endswith('="",0,ДАННЫЕ!$C$182)'):
+        premium["formula"] = 'IF(ДАННЫЕ!$C$182="","",ДАННЫЕ!$C$182)'
+        premium["value"] = None
     for name in _CARRIER_SHEETS:
         cell = sheets.get(name, {}).get("D5")
         if cell is not None:
             cell["formula"] = CARRIER_FORMULA
             cell["value"] = None
 
-    dirty = {("ДАННЫЕ", meta["coord"]) for key, meta in layout["keys"].items() if _drives_print(key)}
+    # Every filled data cell can change a printed line. A cache that is not
+    # refreshed keeps the sample trip, including contract number 105.
+    dirty = {
+        ("ДАННЫЕ", meta["coord"])
+        for key, meta in layout["keys"].items()
+        if not str(key).startswith("meta.")
+    }
+    dirty.update(extra_dirty)
     dirty.update((name, "D5") for name in _CARRIER_SHEETS)
     _close_dirty(sheets, dirty)
 

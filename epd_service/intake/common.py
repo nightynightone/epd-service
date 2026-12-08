@@ -188,8 +188,166 @@ def needs_ip_confirm(name: str, inn: str, type_text: str = "") -> bool:
     return len(digits(inn)) == 12
 
 
+_CARD_HEADER_RE = re.compile(
+    r"полн\w*\s+или\s+сокращ\w*\s+наименован\w*(?:\s+предприят\w*)?"
+    r"(?:\s*\([^)]*регистрац[^)]*\))?",
+    re.IGNORECASE,
+)
+_LONG_FORMS = (
+    (re.compile(r"обществ\w*\s+с\s+ограниченн\w*\s+ответственност\w*", re.IGNORECASE), "ООО"),
+    (re.compile(r"публичн\w*\s+акционерн\w*\s+обществ\w*", re.IGNORECASE), "ПАО"),
+    (re.compile(r"акционерн\w*\s+обществ\w*", re.IGNORECASE), "АО"),
+    (re.compile(r"индивидуальн\w*\s+предпринимател\w*", re.IGNORECASE), "ИП"),
+)
+_EMAIL_RE = re.compile(r"[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}", re.IGNORECASE)
+_ADDRESS_LABEL_RE = re.compile(
+    r"(фактический\s+адрес|почтовый\s+адрес|юридический\s+адрес|юр\.?\s*адрес|адрес)\s*[:.]?\s*",
+    re.IGNORECASE,
+)
+_ADDRESS_STOP_RE = re.compile(
+    r"фактический\s+адрес|почтовый\s+адрес|e-?mail|эл\.?\s*почта|телефон|инн|кпп|огрн",
+    re.IGNORECASE,
+)
+
+
+def parse_enterprise_card(text: str) -> dict | None:
+    """A registration questionnaire pasted instead of a one-line party.
+
+    Service headings are dropped. A spelled-out legal form becomes ООО, АО,
+    ПАО or ИП. The legal address is kept; the actual and postal addresses are not.
+    """
+    raw = clean_text(text).replace("\r", "\n")
+    flat = re.sub(r"\s+", " ", raw).strip()
+    if not flat:
+        return None
+    form_match = None
+    short_form = ""
+    for pattern, short in _LONG_FORMS:
+        found = pattern.search(flat)
+        if found:
+            form_match = found
+            short_form = short
+            break
+    has_header = bool(_CARD_HEADER_RE.search(flat))
+    if form_match is None and not has_header:
+        return None
+    if form_match is None:
+        return None
+    tail = flat[form_match.end():].strip(" ;,")
+    quoted = re.match(r"[«\"']([^»\"']+)[»\"']", tail)
+    if quoted:
+        proper = quoted.group(1).strip()
+    else:
+        proper = re.split(r"\s*(?:;|,|\bИНН\b|\bОГРН\b|\bАдрес\b)", tail, maxsplit=1, flags=re.IGNORECASE)[0]
+        proper = proper.strip(" ;,")
+    name = f"{short_form} «{proper}»" if proper else short_form
+    combined = _INN_KPP_RE.search(flat)
+    inn = combined.group(1) if combined else ""
+    kpp = combined.group(2) if combined else ""
+    if not inn:
+        inn_match = _INN_RE.search(flat)
+        inn = inn_match.group(1) if inn_match else ""
+    if not kpp:
+        kpp_match = _KPP_RE.search(flat)
+        kpp = kpp_match.group(1) if kpp_match else ""
+    ogrnip = _OGRNIP_RE.search(flat) or _OGRN_TYPO_RE.search(flat)
+    ogrn = ogrnip or _OGRN_RE.search(flat)
+    phone = _PHONE_RE.search(flat)
+    email = _EMAIL_RE.search(flat)
+    address = _legal_address(flat)
+    index = ""
+    postal = re.search(r"\b(\d{6})\b", address)
+    if postal:
+        index = postal.group(1)
+    party = {
+        "name": name,
+        "inn": inn,
+        "kpp": kpp,
+        "ogrn": ogrn.group(1) if ogrn else "",
+        "address": address,
+        "index": index,
+        "phone": _clean_phone(phone.group(1)) if phone else "",
+        "type": classify_party(name, inn),
+    }
+    if email:
+        party["email"] = email.group(0)
+    return party
+
+
+def _legal_address(flat: str) -> str:
+    for match in _ADDRESS_LABEL_RE.finditer(flat):
+        label = fold(match.group(1))
+        if label.startswith("фактич") or label.startswith("почтов"):
+            continue
+        rest = flat[match.end():]
+        stop = _ADDRESS_STOP_RE.search(rest)
+        address = rest[: stop.start()] if stop else rest
+        return address.strip(" ;,.")
+    return ""
+
+
+def format_forwarder_requisites(party: dict | None) -> str:
+    """``ООО «…», ИНН …, индекс, адрес Телефон: …``. Missing parts are left out."""
+    record = party or {}
+    name = clean_text(record.get("name"))
+    inn = clean_text(record.get("inn"))
+    index = clean_text(record.get("index"))
+    address = clean_text(record.get("address"))
+    phone = clean_text(record.get("phone"))
+    parts = []
+    if name:
+        parts.append(name)
+    if inn:
+        parts.append(f"ИНН {inn}")
+    place = ", ".join(item for item in (index, address) if item)
+    if place:
+        parts.append(place)
+    line = ", ".join(parts)
+    if phone:
+        line = f"{line} Телефон: {phone}".strip()
+    return line
+
+
+def format_client_requisites(party: dict | None) -> str:
+    """``ООО «…»; ИНН/КПП: …/…; Юр. Адрес: …; Телефон: …``."""
+    record = party or {}
+    name = clean_text(record.get("name"))
+    inn = clean_text(record.get("inn"))
+    kpp = clean_text(record.get("kpp"))
+    address = clean_text(record.get("address"))
+    phone = clean_text(record.get("phone"))
+    parts = []
+    if name:
+        parts.append(name)
+    if inn and kpp:
+        parts.append(f"ИНН/КПП: {inn}/{kpp}")
+    elif inn:
+        parts.append(f"ИНН/КПП: {inn}")
+    elif kpp:
+        parts.append(f"ИНН/КПП: {kpp}")
+    if address:
+        parts.append(f"Юр. Адрес: {address}")
+    if phone:
+        parts.append(f"Телефон: {phone}")
+    return "; ".join(parts)
+
+
+def format_signatory_line(party: dict | None) -> str:
+    record = party or {}
+    position = clean_text(record.get("signatory_position"))
+    name = clean_text(record.get("name"))
+    short = clean_text(record.get("signatory_short")) or clean_text(record.get("signatory_fio"))
+    left = " ".join(item for item in (position, name) if item)
+    if short:
+        return f"{left} _________________ {short}".strip()
+    return left
+
+
 def party_from_blob(text: str) -> dict:
     """Name, tax ids and address packed into one client-order cell."""
+    card = parse_enterprise_card(text)
+    if card is not None:
+        return card
     raw = clean_text(text)
     raw = raw.replace("\r", "\n")
     flat = re.sub(r"\s+", " ", raw).strip()
