@@ -8,10 +8,10 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from ..adapters.epd_sheet import _format_missing
+from ..adapters.epd_sheet import describe_missing
 from ..adapters.excel import ExcelTemplateError, excel_to_card
 from ..generators.etrn import generate_etrn
 from ..generators.ezz import generate_ezz
@@ -220,10 +220,8 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
     gaps = (prepared.get("missing") or {}).get(document, {}).get("fields") or []
     if gaps:
         labels = {item["key"]: item["label"] for item in gaps}
-        raise HTTPException(
-            status_code=400,
-            detail=_format_missing([item["key"] for item in gaps], labels),
-        )
+        text, items = describe_missing([item["key"] for item in gaps], labels)
+        return JSONResponse(status_code=400, content={"detail": text, "missing": items})
     path = ""
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsm") as tmp:

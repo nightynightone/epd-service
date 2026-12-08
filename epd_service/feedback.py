@@ -216,9 +216,9 @@ def _version() -> str:
     try:
         from .api.main import app
 
-        return str(app.version or "0.2.1")
+        return str(app.version or "0.2.2")
     except Exception:
-        return "0.2.1"
+        return "0.2.2"
 
 
 def _commit() -> str:

@@ -161,11 +161,18 @@ def test_github_api_error(client, monkeypatch):
 
 
 def test_pages_have_the_button(client):
-    for path in ("/intake", "/client"):
+    for path in ("/intake", "/client", "/excel"):
         page = client.get(path)
         assert page.status_code == 200
+        assert 'src="/version.js"' in page.text
+    for path in ("/intake", "/client"):
+        page = client.get(path)
         assert "Сообщить о проблеме" in page.text
         assert 'src="/feedback.js"' in page.text
+    version = client.get("/version.js")
+    assert version.status_code == 200
+    assert version.headers["cache-control"] == "no-store"
+    assert "Вышла новая версия" in version.text
     script = client.get("/feedback.js")
     assert script.status_code == 200
     assert script.headers["cache-control"] == "no-store"

@@ -535,16 +535,29 @@ def _was_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def describe_key(key: str, labels: dict | None = None) -> dict:
+    """Russian section and name. The technical key stays on the record, not in front of the text."""
+    from ..fields import field_place
+
+    provided = (labels or {}).get(key) or ""
+    catalog = KEY_LABELS.get(key) or ""
+    section, title = field_place(key, catalog or provided or key)
+    return {"key": key, "section": section, "label": title}
+
+
+def describe_missing(keys, labels: dict | None = None) -> tuple[str, list[dict]]:
+    items = [describe_key(key, labels) for key in keys]
+    rendered = ", ".join(f"{item['section']} → {item['label']}" for item in items)
+    return f"Не заполнены обязательные поля: {rendered}", items
+
+
 def _labeled(key: str, labels: dict) -> str:
-    label = (labels or {}).get(key) or KEY_LABELS.get(key) or ""
-    if label:
-        return f"{key} ({label})"
-    return key
+    item = describe_key(key, labels)
+    return f"{item['section']} → {item['label']}"
 
 
 def _format_missing(keys, labels: dict) -> str:
-    rendered = ", ".join(_labeled(key, labels) for key in keys)
-    return f"Не заполнены обязательные поля: {rendered}"
+    return describe_missing(keys, labels)[0]
 
 
 def _compose_error(missing, labels, problems, warnings) -> str:

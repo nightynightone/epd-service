@@ -433,11 +433,13 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
 
     xml = client.post("/intake/xml?document=pe1", json=body)
     assert xml.status_code == 400
-    assert "contract.number" in xml.json()["detail"]
-    assert "cargo.weight_net_kg" in xml.json()["detail"]
+    assert "Заказчик → Номер договора ТЭО" in xml.json()["detail"]
+    assert "Груз → Масса нетто, кг" in xml.json()["detail"]
+    assert "contract.number" not in xml.json()["detail"]
     etrn = client.post("/intake/xml?document=etrn", json=body)
     assert etrn.status_code == 400
-    assert "Тип владения ТС" in etrn.json()["detail"]
+    assert "Водитель и ТС → Тип владения ТС" in etrn.json()["detail"]
+    assert "vehicle.ownership" not in etrn.json()["detail"]
     assert client.post("/intake/parse/order").status_code == 400
 
 

@@ -33,6 +33,27 @@ def feedback_script():
     return _script()
 
 
+def _version_script():
+    candidates = [
+        "/app/version.js",
+        os.path.join(os.getcwd(), "version.js"),
+        os.path.join(os.path.dirname(__file__), "..", "..", "version.js"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return FileResponse(
+                path,
+                media_type="text/javascript; charset=utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+    raise HTTPException(status_code=404, detail="version script not found")
+
+
+@router.get("/version.js", include_in_schema=False)
+def version_script():
+    return _version_script()
+
+
 @router.post("/feedback")
 async def post_feedback(
     page: str = Form(""),

@@ -154,7 +154,7 @@
       <button id="xml-pe1" class="secondary" type="button">Скачать ПЭ</button>
       <button id="xml-ezz" class="secondary" type="button">Скачать ЭЗЗ</button>
       <button id="xml-etrn" class="secondary" type="button">Скачать ЭТрН</button>
-      <p id="doc-readiness"></p>
+      <div id="doc-readiness"></div>
       <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
       <div id="download-status"></div>
     </div>
@@ -243,6 +243,13 @@ const DIRECTORY_LABELS = {
   contract_number: "Номер договора ТЭО",
   contract_date: "Дата договора ТЭО"
 };
+const OWNERSHIP_OPTIONS = [
+  ["1", "Собственность"],
+  ["2", "Совместная собственность супругов"],
+  ["3", "Аренда"],
+  ["4", "Лизинг"],
+  ["5", "Безвозмездное пользование"]
+];
 const DRIVER_FIELDS = [
   ["last_name", "Фамилия"],
   ["first_name", "Имя"],
@@ -251,6 +258,10 @@ const DRIVER_FIELDS = [
   ["birth_date", "Дата рождения"],
   ["plate", "Госномер"],
   ["make", "Марка"],
+  ["body_type", "Тип кузова"],
+  ["ownership", "Тип владения ТС"],
+  ["capacity_t", "Грузоподъёмность, т"],
+  ["volume_m3", "Вместимость, м³"],
   ["sts", "СТС"],
   ["owner_name", "Собственник"],
   ["passport_series", "Паспорт, серия"],
@@ -532,7 +543,7 @@ function payloadFromForm() {
 
 function changedKeys() {
   const keys = [];
-  document.querySelectorAll("#form input[data-field-key]").forEach((input) => {
+  document.querySelectorAll("#form input[data-field-key], #form select[data-field-key]").forEach((input) => {
     if ((input.value || "") !== (input.dataset.original || "")) keys.push(input.dataset.fieldKey);
   });
   return keys;
@@ -625,14 +636,36 @@ function fieldInput(attr, field, label, value, locked, role) {
   const wrap = document.createElement("div");
   const caption = document.createElement("label");
   caption.textContent = label;
-  const input = document.createElement("input");
   const shown = value || "";
-  const isDate = field === "doc.date" || field.endsWith(".date") || field.endsWith("_date");
-  if (isDate && (!shown || /^\d{4}-\d{2}-\d{2}/.test(String(shown)))) {
-    input.type = "date";
-    input.value = shown ? String(shown).slice(0, 10) : "";
+  let input;
+  if (field === "ownership") {
+    input = document.createElement("select");
+    const empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = "— выберите —";
+    input.appendChild(empty);
+    OWNERSHIP_OPTIONS.forEach(function (pair) {
+      const option = document.createElement("option");
+      option.value = pair[0];
+      option.textContent = pair[1];
+      input.appendChild(option);
+    });
+    const code = OWNERSHIP_OPTIONS.some(function (pair) { return pair[0] === String(shown); })
+      ? String(shown)
+      : (OWNERSHIP_OPTIONS.find(function (pair) { return pair[1] === String(shown); }) || [""])[0];
+    input.value = code;
   } else {
-    input.value = shown;
+    input = document.createElement("input");
+    const isDate = field === "doc.date" || field.endsWith(".date") || field.endsWith("_date");
+    if (isDate && (!shown || /^\d{4}-\d{2}-\d{2}/.test(String(shown)))) {
+      input.type = "date";
+      input.value = shown ? String(shown).slice(0, 10) : "";
+    } else if (field === "capacity_t" || field === "volume_m3") {
+      input.inputMode = "decimal";
+      input.value = shown;
+    } else {
+      input.value = shown;
+    }
   }
   input.dataset[attr] = field;
   input.dataset.field = field;
@@ -744,6 +777,7 @@ function renderReview(review) {
   driverBox.appendChild(driverRow);
   form.appendChild(driverBox);
   renderCheckPanel();
+  if (window.epdRestoreDraft) window.epdRestoreDraft();
 }
 
 document.getElementById("build").addEventListener("click", async () => {
@@ -812,13 +846,18 @@ function filenameFrom(header, fallback) {
   return (plain && plain[1]) || fallback;
 }
 
-function showDownload(kind, text, file) {
+function showDownload(kind, text, file, missing) {
   const box = document.getElementById("download-status");
   if (kind === "err") window.epdLastProblem = text;
   box.className = kind;
   box.dataset.auto = file ? "0" : (kind === "err" ? box.dataset.auto || "0" : "0");
   box.textContent = "";
-  box.appendChild(document.createTextNode(text));
+  if (missing && missing.length) {
+    box.appendChild(document.createTextNode("Не заполнены обязательные поля:"));
+    missing.forEach((item) => box.appendChild(missingButton(item)));
+  } else {
+    box.appendChild(document.createTextNode(text));
+  }
   if (file && file.url) {
     box.appendChild(document.createTextNode(" "));
     const link = document.createElement("a");
@@ -873,7 +912,8 @@ function renderCheckPanel() {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "check " + (row.state || "");
-    button.textContent = row.label + " — " + row.source;
+    const place = (row.section ? row.section + " → " : "") + row.label;
+    button.textContent = place + " — " + row.source;
     if (row.key) {
       button.addEventListener("click", () => focusField(row.key));
     }
@@ -883,17 +923,33 @@ function renderCheckPanel() {
   renderReadiness();
 }
 
+function missingButton(item) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "missing-jump";
+  button.textContent = (item.section ? item.section + " → " : "") + item.label;
+  button.addEventListener("click", () => focusField(item.key));
+  return button;
+}
+
 function renderReadiness() {
   const box = document.getElementById("doc-readiness");
   if (!box) return;
-  const missing = (state.review && state.review.missing) || {};
+  box.textContent = "";
+  if (!state.review) return;
+  const missing = state.review.missing || {};
   const titles = { pe1: "ПЭ", ezz: "ЭЗЗ", etrn: "ЭТрН" };
-  box.textContent = ["pe1", "ezz", "etrn"].map((code) => {
+  ["pe1", "ezz", "etrn"].forEach((code) => {
     const fields = ((missing[code] || {}).fields) || [];
-    if (!state.review) return "";
-    if (!fields.length) return titles[code] + ": можно скачивать";
-    return titles[code] + ": не хватает " + fields.map((item) => item.label).join(", ");
-  }).filter(Boolean).join("\n");
+    const line = document.createElement("div");
+    if (!fields.length) {
+      line.textContent = titles[code] + ": можно скачивать";
+    } else {
+      line.appendChild(document.createTextNode(titles[code] + ": не хватает"));
+      fields.forEach((item) => line.appendChild(missingButton(item)));
+    }
+    box.appendChild(line);
+  });
 }
 
 function renderDecisions(panel, kind) {
@@ -1116,7 +1172,7 @@ function applyFieldNotes(rows) {
     if (row.key && (row.state === "missing" || row.state === "confirm")) byKey[row.key] = row;
   });
   const sources = (state.review && state.review.sources) || {};
-  document.querySelectorAll("#form input").forEach((input) => {
+  document.querySelectorAll("#form input, #form select").forEach((input) => {
     const note = input.parentElement.querySelector(".field-note");
     if (!note) return;
     const key = input.dataset.fieldKey;
@@ -1153,12 +1209,14 @@ function applyFieldNotes(rows) {
 }
 
 function focusField(key) {
-  const input = document.querySelector('#form input[data-field-key="' + key + '"]');
+  if (window.epdFocusField && window.epdFocusField(key)) return;
+  const input = document.querySelector('#form [data-field-key="' + key + '"]');
   if (!input) return;
   const details = input.closest("details");
   if (details) details.open = true;
   input.scrollIntoView({ block: "center" });
   input.focus();
+  input.classList.add("field-highlight");
 }
 
 async function download(url, fallbackName) {
@@ -1167,7 +1225,13 @@ async function download(url, fallbackName) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payloadFromForm())
   });
-  if (!response.ok) throw new Error(await readError(response));
+  if (!response.ok) {
+    let data = {};
+    try { data = JSON.parse(await response.text()); } catch (e) { data = {}; }
+    const error = new Error(typeof data.detail === "string" ? data.detail : "Не удалось скачать");
+    error.missing = data.missing || [];
+    throw error;
+  }
   const blob = await response.blob();
   if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
   const objectUrl = URL.createObjectURL(blob);
@@ -1198,7 +1262,7 @@ document.getElementById("xlsm").addEventListener("click", async () => {
     const file = await download("/intake/xlsm", "UFZ.xlsm");
     showDownload("ok", "Скачан файл " + file.name + ".", file);
   } catch (error) {
-    showDownload("err", error.message || String(error));
+    showDownload("err", error.message || String(error), null, error.missing);
   }
 });
 
@@ -1213,7 +1277,7 @@ async function downloadXml(kind) {
     const file = await download("/intake/xml?document=" + encodeURIComponent(kind), kind + ".xml");
     showDownload("ok", "Скачан файл " + file.name + "." + (state.xsdNote || ""), file);
   } catch (error) {
-    showDownload("err", error.message || String(error));
+    showDownload("err", error.message || String(error), null, error.missing);
   }
 }
 
@@ -1246,5 +1310,6 @@ setDocumentDate(todayIso());
 refreshAccess().catch((error) => show("err", error.message || String(error)));
 </script>
 <script src="/feedback.js"></script>
+<script src="/version.js"></script>
 </body>
 </html>

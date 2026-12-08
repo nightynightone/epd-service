@@ -6,7 +6,7 @@ COPY epd_service/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY epd_service ./epd_service
-COPY excel_to_xml.html form.html intake.html client.html feedback.js ./
+COPY excel_to_xml.html form.html intake.html client.html feedback.js version.js ./
 
 EXPOSE 8000
 

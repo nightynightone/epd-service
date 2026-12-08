@@ -22,6 +22,7 @@ from ..adapters.epd_sheet import (
     KNOWN_KEYS,
     NUMERIC_KEYS,
     SCHEMA_PREFIX,
+    describe_key,
     document_check_keys,
     TIME_KEYS,
 )
@@ -208,7 +209,7 @@ def missing_for_document(order: dict, document: str) -> list[dict]:
     missing = []
     for key in document_check_keys(document):
         if not _filled(values.get(key)):
-            missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+            missing.append(describe_key(key))
     return missing
 
 
@@ -217,18 +218,18 @@ def missing_fields(order: dict) -> list[dict]:
     missing = []
     for key in document_check_keys("pe1"):
         if not _filled(values.get(key)):
-            missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+            missing.append(describe_key(key))
     for role in _KPP_ROLES:
         if not _kpp_required(order, role):
             continue
         key = f"{role}.kpp"
         if not _filled(values.get(key)):
-            missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+            missing.append(describe_key(key))
     for role in _PARTY_ROLES:
         party = (order.get("parties") or {}).get(role) or {}
         if needs_ip_confirm(party.get("name") or "", party.get("inn") or "", party.get("type") or ""):
             key = f"{role}.type"
-            missing.append({"key": key, "label": KEY_LABELS.get(key, "подтвердите ИП")})
+            missing.append(describe_key(key, {key: "Тип"}))
     return missing
 
 

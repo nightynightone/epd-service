@@ -24,7 +24,7 @@ KPP_RE = re.compile(r"^(?:[0-9][1-9]|[1-9][0-9])[0-9]{2}[0-9A-Z]{2}[0-9]{3}$")
 TARE_2 = re.compile(r"^[0-9A-Z]{2}$")
 MASS_METHOD = {"01", "02", "03"}
 ZONE = "+03:00"
-PROGRAM = "EPD-Service 0.2.1"
+PROGRAM = "EPD-Service 0.2.2"
 
 
 class DocumentIncomplete(Exception):

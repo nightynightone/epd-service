@@ -82,31 +82,31 @@
     <div class="row">
       <div>
         <label for="order-number">Номер заявки</label>
-        <input id="order-number" autocomplete="off">
+        <input id="order-number" data-field-key="doc.number" autocomplete="off">
       </div>
       <div>
         <label for="order-date">Дата документа</label>
-        <input id="order-date" type="date">
+        <input id="order-date" data-field-key="doc.date" type="date">
       </div>
       <div>
         <label for="route">Маршрут</label>
-        <input id="route" autocomplete="off">
+        <input id="route" data-field-key="doc.route" autocomplete="off">
       </div>
     </div>
 
     <fieldset>
       <legend>Заказчик (плательщик)</legend>
       <div class="row">
-        <div><label for="client-name">Наименование</label><input id="client-name" autocomplete="off"></div>
-        <div><label for="client-inn">ИНН</label><input id="client-inn" inputmode="numeric" autocomplete="off"></div>
-        <div><label for="client-kpp">КПП</label><input id="client-kpp" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="client-name">Наименование</label><input id="client-name" data-field-key="client.name" autocomplete="off"></div>
+        <div><label for="client-inn">ИНН</label><input id="client-inn" data-field-key="client.inn" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="client-kpp">КПП</label><input id="client-kpp" data-field-key="client.kpp" inputmode="numeric" autocomplete="off"></div>
       </div>
       <label for="client-address">Адрес</label>
-      <input id="client-address" autocomplete="off">
+      <input id="client-address" data-field-key="client.address" autocomplete="off">
       <div class="row">
-        <div><label for="client-phone">Телефон</label><input id="client-phone" autocomplete="off"></div>
-        <div><label for="client-email">E-mail</label><input id="client-email" autocomplete="off"></div>
-        <div><label for="client-contact">Контакт</label><input id="client-contact" autocomplete="off"></div>
+        <div><label for="client-phone">Телефон</label><input id="client-phone" data-field-key="client.phone" autocomplete="off"></div>
+        <div><label for="client-email">E-mail</label><input id="client-email" data-field-key="client.email" autocomplete="off"></div>
+        <div><label for="client-contact">Контакт</label><input id="client-contact" data-field-key="client.contact_person" autocomplete="off"></div>
       </div>
     </fieldset>
 
@@ -114,70 +114,70 @@
       <legend>Грузоотправитель</legend>
       <button id="copy-shipper" class="secondary" type="button">Совпадает с заказчиком</button>
       <div class="row">
-        <div><label for="shipper-name">Наименование</label><input id="shipper-name" autocomplete="off"></div>
-        <div><label for="shipper-inn">ИНН</label><input id="shipper-inn" inputmode="numeric" autocomplete="off"></div>
-        <div><label for="shipper-kpp">КПП</label><input id="shipper-kpp" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="shipper-name">Наименование</label><input id="shipper-name" data-field-key="shipper.name" autocomplete="off"></div>
+        <div><label for="shipper-inn">ИНН</label><input id="shipper-inn" data-field-key="shipper.inn" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="shipper-kpp">КПП</label><input id="shipper-kpp" data-field-key="shipper.kpp" inputmode="numeric" autocomplete="off"></div>
       </div>
       <label for="shipper-address">Адрес</label>
-      <input id="shipper-address" autocomplete="off">
+      <input id="shipper-address" data-field-key="shipper.address" autocomplete="off">
       <div class="row">
-        <div><label for="shipper-phone">Телефон</label><input id="shipper-phone" autocomplete="off"></div>
-        <div><label for="shipper-contact">Контакт</label><input id="shipper-contact" autocomplete="off"></div>
+        <div><label for="shipper-phone">Телефон</label><input id="shipper-phone" data-field-key="shipper.phone" autocomplete="off"></div>
+        <div><label for="shipper-contact">Контакт</label><input id="shipper-contact" data-field-key="shipper.contact_person" autocomplete="off"></div>
       </div>
     </fieldset>
 
     <fieldset>
       <legend>Грузополучатель</legend>
       <div class="row">
-        <div><label for="consignee-name">Наименование</label><input id="consignee-name" autocomplete="off"></div>
-        <div><label for="consignee-inn">ИНН</label><input id="consignee-inn" inputmode="numeric" autocomplete="off"></div>
-        <div><label for="consignee-kpp">КПП</label><input id="consignee-kpp" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="consignee-name">Наименование</label><input id="consignee-name" data-field-key="consignee.name" autocomplete="off"></div>
+        <div><label for="consignee-inn">ИНН</label><input id="consignee-inn" data-field-key="consignee.inn" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="consignee-kpp">КПП</label><input id="consignee-kpp" data-field-key="consignee.kpp" inputmode="numeric" autocomplete="off"></div>
       </div>
       <label for="consignee-address">Адрес</label>
-      <input id="consignee-address" autocomplete="off">
+      <input id="consignee-address" data-field-key="consignee.address" autocomplete="off">
       <div class="row">
-        <div><label for="consignee-phone">Телефон</label><input id="consignee-phone" autocomplete="off"></div>
-        <div><label for="consignee-contact">Контакт</label><input id="consignee-contact" autocomplete="off"></div>
+        <div><label for="consignee-phone">Телефон</label><input id="consignee-phone" data-field-key="consignee.phone" autocomplete="off"></div>
+        <div><label for="consignee-contact">Контакт</label><input id="consignee-contact" data-field-key="consignee.contact_person" autocomplete="off"></div>
       </div>
     </fieldset>
 
     <fieldset>
       <legend>Погрузка</legend>
       <label for="load-address">Адрес погрузки</label>
-      <input id="load-address" autocomplete="off">
+      <input id="load-address" data-field-key="load.address" autocomplete="off">
       <div class="row">
-        <div><label for="load-date">Дата</label><input id="load-date" type="date"></div>
-        <div><label for="load-time-from">Время с</label><input id="load-time-from" type="time"></div>
-        <div><label for="load-time-to">Время по</label><input id="load-time-to" type="time"></div>
+        <div><label for="load-date">Дата</label><input id="load-date" data-field-key="load.date_from" type="date"></div>
+        <div><label for="load-time-from">Время с</label><input id="load-time-from" data-field-key="load.time_from" type="time"></div>
+        <div><label for="load-time-to">Время по</label><input id="load-time-to" data-field-key="load.time_to" type="time"></div>
       </div>
     </fieldset>
 
     <fieldset>
       <legend>Выгрузка</legend>
       <label for="unload-address">Адрес выгрузки</label>
-      <input id="unload-address" autocomplete="off">
+      <input id="unload-address" data-field-key="unload.address" autocomplete="off">
       <div class="row">
-        <div><label for="unload-date">Дата</label><input id="unload-date" type="date"></div>
-        <div><label for="unload-time-from">Время с</label><input id="unload-time-from" type="time"></div>
-        <div><label for="unload-time-to">Время по</label><input id="unload-time-to" type="time"></div>
+        <div><label for="unload-date">Дата</label><input id="unload-date" data-field-key="unload.date_from" type="date"></div>
+        <div><label for="unload-time-from">Время с</label><input id="unload-time-from" data-field-key="unload.time_from" type="time"></div>
+        <div><label for="unload-time-to">Время по</label><input id="unload-time-to" data-field-key="unload.time_to" type="time"></div>
       </div>
     </fieldset>
 
     <fieldset>
       <legend>Груз</legend>
       <label for="cargo-name">Наименование</label>
-      <input id="cargo-name" autocomplete="off">
+      <input id="cargo-name" data-field-key="cargo.name" autocomplete="off">
       <div class="row">
-        <div><label for="cargo-weight">Масса, кг</label><input id="cargo-weight" inputmode="decimal" autocomplete="off"></div>
-        <div><label for="cargo-volume">Объём, м³</label><input id="cargo-volume" inputmode="decimal" autocomplete="off"></div>
-        <div><label for="cargo-places">Мест</label><input id="cargo-places" inputmode="numeric" autocomplete="off"></div>
+        <div><label for="cargo-weight">Масса, кг</label><input id="cargo-weight" data-field-key="cargo.weight_gross_kg" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="cargo-volume">Объём, м³</label><input id="cargo-volume" data-field-key="cargo.volume_m3" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="cargo-places">Мест</label><input id="cargo-places" data-field-key="cargo.places" inputmode="numeric" autocomplete="off"></div>
       </div>
       <div class="row">
-        <div><label for="cargo-packaging">Упаковка</label><input id="cargo-packaging" autocomplete="off"></div>
-        <div><label for="cargo-dimensions">Габариты</label><input id="cargo-dimensions" autocomplete="off"></div>
+        <div><label for="cargo-packaging">Упаковка</label><input id="cargo-packaging" data-field-key="cargo.packaging" autocomplete="off"></div>
+        <div><label for="cargo-dimensions">Габариты</label><input id="cargo-dimensions" data-field-key="cargo.dimensions" autocomplete="off"></div>
       </div>
       <label for="cargo-special">Особые условия</label>
-      <textarea id="cargo-special" style="min-height:3.2rem"></textarea>
+      <textarea id="cargo-special" data-field-key="cargo.special_conditions" style="min-height:3.2rem"></textarea>
     </fieldset>
 
     <div class="actions">
@@ -188,7 +188,7 @@
       <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
       <div id="download-status"></div>
     </div>
-    <p id="doc-ready" class="hint"></p>
+    <div id="doc-ready" class="hint"></div>
     <p class="hint">Excel можно скачать сразу и отправить экспедитору. ПЭ, ЭЗЗ и ЭТрН скачиваются, когда документ проходит проверку: иначе красная строка перечисляет, чего не хватает.</p>
   </form>
 </main>
@@ -316,6 +316,7 @@ function fill(order) {
   SHIPMENT_FIELDS.forEach(([key, id]) => setInput(id, state.extra[key] == null ? "" : state.extra[key]));
   renderWarnings(order.warnings || []);
   renderDocumentStatus(order);
+  if (window.epdRestoreDraft) window.epdRestoreDraft();
   const box = document.getElementById("download-status");
   box.dataset.auto = "1";
   refreshMissing();
@@ -340,32 +341,53 @@ function missingItems() {
   });
 }
 
+function placeButton(text, key) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "missing-jump";
+  button.textContent = text;
+  button.addEventListener("click", () => {
+    if (window.epdFocusField) window.epdFocusField(key);
+  });
+  return button;
+}
+
 function renderDocumentStatus(order) {
   const box = document.getElementById("doc-ready");
   if (!box) return;
+  box.textContent = "";
   const missing = (order && order.missing) || {};
   const titles = { pe1: "ПЭ", ezz: "ЭЗЗ", etrn: "ЭТрН" };
-  box.textContent = ["pe1", "ezz", "etrn"].map((code) => {
+  ["pe1", "ezz", "etrn"].forEach((code) => {
     const fields = ((missing[code] || {}).fields) || [];
-    if (!fields.length) return titles[code] + ": поля заявки заполнены";
-    return titles[code] + ": не хватает " + fields.map((item) => item.label + " (" + item.key + ")").join(", ");
-  }).join("\n");
+    const line = document.createElement("div");
+    if (!fields.length) {
+      line.textContent = titles[code] + ": поля заявки заполнены";
+    } else {
+      line.appendChild(document.createTextNode(titles[code] + ": не хватает"));
+      fields.forEach((item) => {
+        const title = item.section ? item.section + " → " + item.label : item.label;
+        line.appendChild(placeButton(title, item.key));
+      });
+    }
+    box.appendChild(line);
+  });
 }
 
-function missingText() {
-  const items = missingItems();
-  if (!items.length) return "";
-  return "Для поручения экспедитору (ПЭ) не хватает: " +
-    items.map((item) => item[1] + " (" + item[0] + ")").join("; ") +
-    ". XML пока не собрать — заполните эти поля.";
-}
-
-function showDownload(kind, text, file) {
+function showDownload(kind, text, file, missing) {
   const box = document.getElementById("download-status");
   if (kind === "err") window.epdLastProblem = text;
   box.className = kind;
   box.textContent = "";
-  box.appendChild(document.createTextNode(text));
+  if (missing && missing.length) {
+    box.appendChild(document.createTextNode("Не заполнены обязательные поля:"));
+    missing.forEach((item) => {
+      const title = item.section ? item.section + " → " + item.label : item.label;
+      box.appendChild(placeButton(title, item.key));
+    });
+  } else {
+    box.appendChild(document.createTextNode(text));
+  }
   if (file && file.url) {
     box.appendChild(document.createTextNode(" "));
     const link = document.createElement("a");
@@ -380,8 +402,8 @@ function showDownload(kind, text, file) {
 function refreshMissing() {
   const box = document.getElementById("download-status");
   if (box.dataset.auto === "0") return;
-  const text = missingText();
-  if (!text) {
+  const items = missingItems();
+  if (!items.length) {
     if (box.dataset.auto === "1") {
       box.textContent = "";
       box.className = "";
@@ -389,7 +411,10 @@ function refreshMissing() {
     }
     return;
   }
-  showDownload("err", text);
+  box.className = "err";
+  box.textContent = "";
+  box.appendChild(document.createTextNode("Для поручения экспедитору (ПЭ) не хватает. XML пока не собрать."));
+  items.forEach((item) => box.appendChild(placeButton(item[1].replace(": ", " → "), item[0])));
   box.dataset.auto = "1";
 }
 
@@ -417,7 +442,13 @@ async function download(url, fallbackName) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload())
   });
-  if (!response.ok) throw new Error(await readError(response));
+  if (!response.ok) {
+    let data = {};
+    try { data = JSON.parse(await response.text()); } catch (e) { data = {}; }
+    const error = new Error(typeof data.detail === "string" ? data.detail : "Не удалось скачать");
+    error.missing = data.missing || [];
+    throw error;
+  }
   const blob = await response.blob();
   if (lastDownloadUrl) URL.revokeObjectURL(lastDownloadUrl);
   const objectUrl = URL.createObjectURL(blob);
@@ -485,7 +516,7 @@ document.getElementById("excel").addEventListener("click", async () => {
     box.dataset.auto = "0";
   } catch (error) {
     const box = document.getElementById("download-status");
-    showDownload("err", error.message || String(error));
+    showDownload("err", error.message || String(error), null, error.missing);
     box.dataset.auto = "0";
   }
 });
@@ -499,7 +530,7 @@ async function downloadXml(kind, fallback) {
     box.dataset.auto = "0";
   } catch (error) {
     const box = document.getElementById("download-status");
-    showDownload("err", error.message || String(error));
+    showDownload("err", error.message || String(error), null, error.missing);
     box.dataset.auto = "0";
   }
 }
@@ -511,5 +542,6 @@ document.getElementById("xml-etrn").addEventListener("click", () => downloadXml(
 document.getElementById("card").addEventListener("submit", (event) => event.preventDefault());
 </script>
 <script src="/feedback.js"></script>
+<script src="/version.js"></script>
 </body>
 </html>

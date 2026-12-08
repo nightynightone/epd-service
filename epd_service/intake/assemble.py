@@ -14,6 +14,7 @@ from ..adapters.epd_sheet import (
     KEY_LABELS,
     KNOWN_KEYS,
     PE_REQUIRED_KEYS,
+    describe_key,
     document_check_keys,
 )
 from ..xsd_check import official_status
@@ -381,9 +382,11 @@ def _checks(projected: dict, payload: dict, parties: dict, driver: dict, edited_
             value = projected.get(key)
             filled = bool(clean(value))
             source = _field_source(key, value, payload, parties, driver, edited_keys)
+            place = describe_key(key, {key: _CHECK_LABELS.get(key, "")})
             rows.append({
                 "key": key,
-                "label": _CHECK_LABELS.get(key, KEY_LABELS.get(key, key)),
+                "label": place["label"],
+                "section": place["section"],
                 "state": "ok" if filled else "missing",
                 "source": source,
                 "excerpt": _excerpt(payload, key, value),
@@ -396,9 +399,11 @@ def _checks(projected: dict, payload: dict, parties: dict, driver: dict, edited_
             ):
                 continue
             key = f"{role}.type"
+            place = describe_key(key, {key: _CHECK_LABELS.get(key, "Тип")})
             rows.append({
                 "key": key,
-                "label": _CHECK_LABELS.get(key, "Тип"),
+                "label": place["label"],
+                "section": place["section"],
                 "state": "confirm",
                 "source": "подтвердите ИП",
             })
@@ -437,7 +442,7 @@ def _missing(checks: dict) -> dict:
     result = {}
     for code, block in checks.items():
         fields = [
-            {"key": row["key"], "label": row["label"]}
+            {"key": row["key"], "label": row["label"], "section": row.get("section") or ""}
             for row in block["rows"]
             if row["state"] in {"missing", "confirm"} and row.get("key")
         ]

@@ -178,15 +178,16 @@ def test_client_xml_ok_and_missing(client, monkeypatch):
     refused = client.post("/client/xml", json=broken)
     assert refused.status_code == 400
     detail = refused.json()["detail"]
-    assert "cargo.name" in detail
-    assert "Наименование груза" in detail
+    assert "Груз → Наименование груза" in detail
+    assert "cargo.name" not in detail
     assert "Не заполнены обязательные поля" in detail
 
     empty = client.post("/client/xml", json={})
     assert empty.status_code == 400
     empty_detail = empty.json()["detail"]
-    assert "client.inn" in empty_detail
-    assert "cargo.name" in empty_detail
+    assert "Заказчик → ИНН" in empty_detail
+    assert "Груз → Наименование груза" in empty_detail
+    assert "client.inn" not in empty_detail
     assert "forwarder.inn" not in empty_detail
     assert "forwarder.name" not in empty_detail
     assert not os.path.exists(store)

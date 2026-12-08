@@ -94,10 +94,11 @@ def test_contract_and_signer_are_required_and_emitted_when_present():
     with pytest.raises(ExcelTemplateError) as exc:
         ensure_document_ready(bare, "pe1")
     text = str(exc.value)
-    assert "contract.number" in text
-    assert "contract.date" in text
-    assert "client.signatory_fio" in text
-    assert "cargo.weight_net_kg" in text
+    assert "Заказчик → Номер договора ТЭО" in text
+    assert "Заказчик → Дата договора ТЭО" in text
+    assert "Заказчик → Подписант" in text
+    assert "Груз → Масса нетто, кг" in text
+    assert "contract.number" not in text
 
     filled = _ready_card(
         customer=_party(

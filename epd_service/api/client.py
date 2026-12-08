@@ -9,10 +9,10 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from ..adapters.epd_sheet import _format_missing, ensure_document_ready
+from ..adapters.epd_sheet import describe_missing, ensure_document_ready
 from ..auth import is_work
 from ..adapters.excel import ExcelTemplateError, excel_to_card
 from ..generators.etrn import generate_etrn
@@ -146,10 +146,8 @@ def client_xml(body: ClientOrderBody, request: Request, document: str = "pe1"):
     missing = (order.get("missing") or {}).get(document, {}).get("fields") or []
     if missing:
         labels = {item["key"]: item["label"] for item in missing}
-        raise HTTPException(
-            status_code=400,
-            detail=_format_missing([item["key"] for item in missing], labels),
-        )
+        text, items = describe_missing([item["key"] for item in missing], labels)
+        return JSONResponse(status_code=400, content={"detail": text, "missing": items})
     path = _write_temp(workbook_bytes(order, use_profile=work))
     encoding = "utf-8" if document == "pe1" else "windows-1251"
     try:
