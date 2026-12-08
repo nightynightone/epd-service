@@ -15,6 +15,8 @@ from .fns_xml import (
     mass_method,
     prettify,
     quantity,
+    require_choice,
+    require_country_code,
     require_date,
     require_party,
     require_signer,
@@ -49,6 +51,16 @@ def generate_ezz(card: ShipmentCard, carrier_box_id: str = "", forwarder_box_id:
         gaps.add("вместимость транспортного средства, м³")
     who = signer_party(card)
     require_signer(gaps, who, "подписанта грузоотправителя", position=True)
+    function = require_choice(gaps, card.doc_func, {"Заказ", "Заявка"}, "функция документа (Заказ или Заявка)")
+    if function == "Заявка":
+        require_text(gaps, card.contract_name, "наименование договора организатора перевозки")
+        require_text(gaps, card.contract_number, "номер договора организатора перевозки")
+        require_date(gaps, card.contract_date, "дата договора организатора перевозки")
+    country = require_country_code(gaps, card.address_country_code, "код страны адреса (3 цифры)")
+    authority = require_choice(
+        gaps, card.signer_authority, {"1", "2", "3", "4", "5", "6"},
+        "полномочия подписанта (1–6)", {"3", "5"},
+    )
     if not card.cargo_items:
         gaps.add("груз")
     for item in card.cargo_items:
@@ -77,12 +89,16 @@ def generate_ezz(card: ShipmentCard, carrier_box_id: str = "", forwarder_box_id:
             if quantity(value, 3, 5) == "" or value is None:
                 gaps.add(f"{label} грузового места «{title}», м")
     gaps.raise_if_any()
-    return _build(card, carrier_box_id, forwarder_box_id, who)
+    return _build(card, carrier_box_id, forwarder_box_id, who, {
+        "function": function,
+        "country": country,
+        "authority": authority,
+    })
 
 
-def _build(card: ShipmentCard, carrier_box_id: str, forwarder_box_id: str, signer) -> str:
+def _build(card: ShipmentCard, carrier_box_id: str, forwarder_box_id: str, signer, chosen: dict) -> str:
     shown = shown_date(card.date)
-    function = card.doc_func if card.doc_func in {"Заказ", "Заявка"} else "Заказ"
+    function = chosen["function"]
     root = Element("Файл", {
         "ИдФайл": file_id("ON_ZAKZVGO", [carrier_box_id, forwarder_box_id], stamp_date(card.date)),
         "ВерсПрог": PROGRAM,
@@ -95,6 +111,16 @@ def _build(card: ShipmentCard, carrier_box_id: str, forwarder_box_id: str, signe
         "ВрИнфГО": datetime.now().strftime("%H:%M:%S"),
         "НаимЭкСубСост": card.forwarder.name.strip(),
     })
+    if function == "Заявка":
+        contract = SubElement(document, "ДогОргПрвз", {
+            "НаимДок": card.contract_name.strip(),
+            "НомерДок": card.contract_number.strip(),
+            "ДатаДок": shown_date(card.contract_date),
+        })
+        for party in (card.shipper, card.forwarder):
+            side = SubElement(contract, "ИдРекСост")
+            inn = "".join(ch for ch in (party.inn or "") if ch.isdigit())
+            SubElement(side, "ИННФЛ" if party.is_individual else "ИННЮЛ").text = inn
     body = SubElement(document, "СодИнфГО", {
         "СодОпер": "Предоставление заказа и заявки на перевозку груза автомобильным транспортом",
         "НомЗак": card.number.strip(),
@@ -102,15 +128,21 @@ def _build(card: ShipmentCard, carrier_box_id: str, forwarder_box_id: str, signe
         "УкНормПрвз": norms(card),
         "ПрвзПищПрод": card.cargo_items[0].food_flag.strip(),
     })
-    add_party_block(body, "СвГО", card.shipper, contact_tag="Конт", phone_limit=255, with_address=True)
-    add_party_block(body, "СвПрв", card.carrier, contact_tag="Конт", phone_limit=255, with_address=True)
+    add_party_block(
+        body, "СвГО", card.shipper, contact_tag="Конт", phone_limit=255, with_address=True,
+        country_code=chosen["country"],
+    )
+    add_party_block(
+        body, "СвПрв", card.carrier, contact_tag="Конт", phone_limit=255, with_address=True,
+        country_code=chosen["country"],
+    )
     submission = SubElement(body, "ПунктПод", {
         "ДатВрПод": zone_datetime(card.pickup_datetime),
         "НалКоорТочВрПод": "0",
     })
-    _user_address(submission, "АдрПунктПод", card.pickup_address)
-    _operation_point(body, "Погрузка", card.loading_address, card.shipper)
-    _operation_point(body, "Выгрузка", card.unloading_address, None)
+    _user_address(submission, "АдрПунктПод", card.pickup_address, chosen["country"])
+    _operation_point(body, "Погрузка", card.loading_address, card.shipper, chosen["country"])
+    _operation_point(body, "Выгрузка", card.unloading_address, None, chosen["country"])
     for item in card.cargo_items:
         option = SubElement(body, "ОпГруз", {
             "НаимГруз": item.name.strip(),
@@ -135,21 +167,21 @@ def _build(card: ShipmentCard, carrier_box_id: str, forwarder_box_id: str, signe
     })
     signature = SubElement(document, "ПодпИнфГО", {
         "Должн": signer.signer_position.strip(),
-        "СпосПодтПолном": "1",
+        "СпосПодтПолном": chosen["authority"],
     })
     add_fio(signature, signer)
     return prettify(root, "windows-1251")
 
 
-def _user_address(parent, tag: str, address: str) -> None:
+def _user_address(parent, tag: str, address: str, country: str) -> None:
     point = SubElement(parent, tag)
     holder = SubElement(point, "Адрес")
-    SubElement(holder, "АдрИнф", {"КодСтр": "643", "АдрТекст": address.strip()})
+    SubElement(holder, "АдрИнф", {"КодСтр": country, "АдрТекст": address.strip()})
 
 
-def _operation_point(parent, operation: str, address: str, owner) -> None:
+def _operation_point(parent, operation: str, address: str, owner, country: str) -> None:
     point = SubElement(parent, "АдрПункт", {"Опер": operation})
-    _user_address(point, "АдресПункт", address)
+    _user_address(point, "АдресПункт", address, country)
     if owner is None:
         return
     inn = "".join(ch for ch in (owner.inn or "") if ch.isdigit())

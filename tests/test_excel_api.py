@@ -196,6 +196,7 @@ def test_contract_upload_generates_pe1_ezz_and_etrn(client):
     assert pe1.status_code == 400
     pe1_detail = pe1.json()["detail"]
     assert "Не заполнены обязательные поля" in pe1_detail
+    assert "карточка рейса (/intake)" in pe1_detail
     assert "вес нетто" in pe1_detail
     assert "договор" in pe1_detail
     assert "подписанта" in pe1_detail

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from ..adapters.epd_sheet import describe_missing
-from ..adapters.excel import ExcelTemplateError, excel_to_card
+from ..adapters.excel import ExcelTemplateError
 from ..generators.etrn import generate_etrn
 from ..generators.ezz import generate_ezz
 from ..generators.pe1 import generate_pe1
@@ -216,67 +216,61 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
         raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
     from .main import _ready, _shipment_id, shipments
 
-    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    prepared, _blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
     gaps = (prepared.get("missing") or {}).get(document, {}).get("fields") or []
     if gaps:
         labels = {item["key"]: item["label"] for item in gaps}
         text, items = describe_missing([item["key"] for item in gaps], labels)
         return JSONResponse(status_code=400, content={"detail": text, "missing": items})
-    path = ""
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsm") as tmp:
-            tmp.write(blob)
-            path = tmp.name
-        try:
-            card = excel_to_card(path)
-        except ExcelTemplateError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        _ready(card, document)
-        shipment_id = _shipment_id(card.number)
-        if is_work(request):
-            shipments[shipment_id] = card
-        from .main import _document_xml, _fns_filename
+        from ..adapters.epd_sheet import card_from_mapping
 
-        if document == "pe1":
-            xml = _document_xml(
-                lambda: generate_pe1(card, _party_box(card.forwarder), _party_box(card.customer)),
-                "utf-8",
-            )
-            encoding = "utf-8"
-            filename = _fns_filename(xml, f"PE1_{shipment_id}.xml")
-        elif document == "ezz":
-            xml = _document_xml(
-                lambda: generate_ezz(card, _party_box(card.carrier), _party_box(card.forwarder)),
-                "windows-1251",
-            )
-            encoding = "windows-1251"
-            filename = _fns_filename(xml, f"EZZ_{shipment_id}.xml")
-        else:
-            xml = _document_xml(
-                lambda: generate_etrn(
-                    card,
-                    _party_box(card.carrier),
-                    _party_box(card.consignee),
-                    _party_box(card.forwarder),
-                ),
-                "windows-1251",
-            )
-            encoding = "windows-1251"
-            filename = _fns_filename(xml, f"ETRN_{shipment_id}.xml")
-        headers = {
-            "Content-Disposition": _content_disposition(filename),
-            "X-Shipment-Id": shipment_id,
-        }
-        headers.update(_xsd_headers(document, xml, encoding))
-        _finish_trial(request, body, document)
-        return Response(
-            content=xml.encode(encoding),
-            media_type="application/xml",
-            headers=headers,
+        card = card_from_mapping(prepared["projected"])
+    except ExcelTemplateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _ready(card, document)
+    shipment_id = _shipment_id(card.number)
+    if is_work(request):
+        shipments[shipment_id] = card
+    from .main import _document_xml, _fns_filename
+
+    if document == "pe1":
+        xml = _document_xml(
+            lambda: generate_pe1(card, _party_box(card.forwarder), _party_box(card.customer)),
+            "utf-8",
         )
-    finally:
-        if path and os.path.exists(path):
-            os.unlink(path)
+        encoding = "utf-8"
+        filename = _fns_filename(xml, f"PE1_{shipment_id}.xml")
+    elif document == "ezz":
+        xml = _document_xml(
+            lambda: generate_ezz(card, _party_box(card.carrier), _party_box(card.forwarder)),
+            "windows-1251",
+        )
+        encoding = "windows-1251"
+        filename = _fns_filename(xml, f"EZZ_{shipment_id}.xml")
+    else:
+        xml = _document_xml(
+            lambda: generate_etrn(
+                card,
+                _party_box(card.carrier),
+                _party_box(card.consignee),
+                _party_box(card.forwarder),
+            ),
+            "windows-1251",
+        )
+        encoding = "windows-1251"
+        filename = _fns_filename(xml, f"ETRN_{shipment_id}.xml")
+    headers = {
+        "Content-Disposition": _content_disposition(filename),
+        "X-Shipment-Id": shipment_id.encode("ascii", "ignore").decode("ascii") or "shipment",
+    }
+    headers.update(_xsd_headers(document, xml, encoding))
+    _finish_trial(request, body, document)
+    return Response(
+        content=xml.encode(encoding),
+        media_type="application/xml",
+        headers=headers,
+    )
 
 
 def _xsd_headers(document: str, xml: str, encoding: str) -> dict:

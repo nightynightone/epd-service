@@ -207,7 +207,7 @@ def missing_for_document(order: dict, document: str) -> list[dict]:
         return missing_fields(order)
     values = sheet_values(order)
     missing = []
-    for key in document_check_keys(document):
+    for key in document_check_keys(document, values):
         if not _filled(values.get(key)):
             missing.append(describe_key(key))
     return missing
@@ -216,7 +216,7 @@ def missing_for_document(order: dict, document: str) -> list[dict]:
 def missing_fields(order: dict) -> list[dict]:
     values = sheet_values(order)
     missing = []
-    for key in document_check_keys("pe1"):
+    for key in document_check_keys("pe1", values):
         if not _filled(values.get(key)):
             missing.append(describe_key(key))
     for role in _KPP_ROLES:

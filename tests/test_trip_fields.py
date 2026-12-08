@@ -6,10 +6,27 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from epd_service.adapters.epd_sheet import document_check_keys
-from epd_service.api.main import app
+from epd_service.adapters.epd_sheet import describe_missing, possible_check_keys
+from epd_service.api.main import app, shipments
 from epd_service.buildinfo import UNKNOWN
-from epd_service.fields import OWNERSHIP_LABELS, ownership_codes
+from epd_service.fields import (
+    AUTHORITY_LABELS,
+    DOC_FUNC_LABELS,
+    FORWARDER_STATUS_LABELS,
+    MASS_METHOD_LABELS,
+    OWNERSHIP_LABELS,
+    OWNER_MATCH_LABELS,
+    REDIRECT_LABELS,
+    SAME_AS_SHIPPER_LABELS,
+    SIGNER_STATUS_LABELS,
+    STATE_SYSTEM_LABELS,
+    TRANSPORT_SIGN_LABELS,
+    VEHICLE_KIND_LABELS,
+    YES_NO_LABELS,
+    ownership_codes,
+)
+from epd_service.xsd_check import validate_xml
+from tests.session_login import login_work
 
 ROOT = Path(__file__).resolve().parents[1]
 INTAKE = (ROOT / "intake.html").read_text(encoding="utf-8")
@@ -45,7 +62,7 @@ def intake_form_keys() -> set[str]:
 def test_missing_document_keys_have_a_trip_card_field():
     required = set()
     for document in ("pe1", "ezz", "etrn"):
-        required.update(document_check_keys(document))
+        required.update(possible_check_keys(document))
     missing = sorted(required - intake_form_keys())
     assert missing == []
 
@@ -58,6 +75,146 @@ def test_ownership_options_are_the_etrn_schema_codes():
     assert [code for code, _label in options] == list(codes)
     assert [label for _code, label in options] == [OWNERSHIP_LABELS[code] for code in codes]
     assert "— выберите —" in INTAKE
+
+
+def _pairs(labels: dict) -> list:
+    return [[code, label] for code, label in labels.items()]
+
+
+def test_dropdowns_match_the_published_codes():
+    options = _js("SELECT_OPTIONS")
+    assert options["vehicle.kind"] == _pairs(VEHICLE_KIND_LABELS)
+    assert options["doc.func"] == _pairs(DOC_FUNC_LABELS)
+    assert options["cargo.mass_method"] == _pairs(MASS_METHOD_LABELS)
+    assert options["cargo.dangerous"] == _pairs(YES_NO_LABELS)
+    assert options["cargo.state_system"] == _pairs(STATE_SYSTEM_LABELS)
+    assert options["cargo.transport_sign"] == _pairs(TRANSPORT_SIGN_LABELS)
+    assert options["roles.go_is_forwarder"] == _pairs(FORWARDER_STATUS_LABELS)
+    assert options["roles.loader_same_as_go"] == _pairs(SAME_AS_SHIPPER_LABELS)
+    assert options["roles.owner_same_as_go"] == _pairs(OWNER_MATCH_LABELS)
+    assert options["roles.redirect_party"] == _pairs(REDIRECT_LABELS)
+    assert options["signer.authority"] == _pairs(AUTHORITY_LABELS)
+    assert options["signer.status"] == _pairs(SIGNER_STATUS_LABELS)
+
+
+def test_missing_text_names_the_page():
+    text, _items = describe_missing(["cargo.name", "vehicle.kind"])
+    assert "заявка (/client) или карточка рейса (/intake) → Груз → Наименование груза" in text
+    assert "карточка рейса (/intake) → Водитель и ТС → Вид транспорта" in text
+    assert "vehicle.kind" not in text
+
+
+def test_intake_form_and_sample_profile_pass_the_three_schemas(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_DIRECTORY_PATH", str(tmp_path / "directory.json"))
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps({
+        "name": "ООО «Образец-экспедитор»",
+        "type": "ЮЛ",
+        "inn": "9696000180",
+        "kpp": "969601001",
+        "address": "г. Образцов, ул. Учебная, д. 1",
+        "phone": "+7-000-000-00-02",
+        "signatory_fio": "Образцов Артём Учебнович",
+        "signatory_position": "Генеральный директор",
+    }, ensure_ascii=False))
+    party = {
+        "type": "ЮЛ",
+        "address": "г. Образцов, ул. Учебная, д. 1",
+        "phone": "+7-000-000-00-01",
+        "signatory_fio": "Образцов Артём Учебнович",
+        "signatory_position": "Директор",
+    }
+    payload = {
+        "doc_number": "ОБРАЗЕЦ-ФОРМА",
+        "doc_date": "2026-12-01",
+        "parties": {
+            "client": {**party, "name": "ООО «Образец-заказчик»", "inn": "9696000254", "kpp": "969602001"},
+            "shipper": {**party, "name": "ООО «Образец-склад»", "inn": "9696000575", "kpp": "969605001"},
+            "consignee": {**party, "name": "ООО «Образец-получатель»", "inn": "9696000328", "kpp": "969603001"},
+            "carrier": {**party, "name": "ООО «Образец-перевозчик»", "inn": "9696000409", "kpp": "969604001"},
+        },
+        "driver": {
+            "last_name": "Образцов",
+            "first_name": "Дмитрий",
+            "middle_name": "Учебнович",
+            "phone": "+7-000-000-00-03",
+            "plate": "А000АА00",
+            "make": "ГАЗ 3302",
+            "body_type": "тент",
+            "kind": "1",
+            "ownership": "1",
+            "capacity_t": "20",
+            "volume_m3": "82",
+        },
+        "shipment": {
+            "doc.number": "ОБРАЗЕЦ-ФОРМА",
+            "doc.date": "2026-12-01",
+            "doc.route": "Примерск — Образцов",
+            "doc.func": "Заказ",
+            "doc.cargo_docs": "0",
+            "doc.operation": "Передача груза водителю",
+            "doc.fact_title": "Транспортная накладная, информация грузоотправителя",
+            "contract.name": "Договор транспортной экспедиции",
+            "contract.number": "ТЕО-ОБРАЗЕЦ",
+            "contract.date": "2026-10-26",
+            "load.address": "г. Примерск, ул. Образцовая, д. 8",
+            "load.date_from": "2026-12-01",
+            "load.time_from": "09:30",
+            "load.time_to": "12:00",
+            "load.arrived_at": "01.12.2026 10:00",
+            "load.departed_at": "01.12.2026 12:00",
+            "unload.address": "г. Образцов, ул. Учебная, д. 2",
+            "unload.date_from": "2026-12-02",
+            "unload.time_from": "09:00",
+            "unload.time_to": "10:00",
+            "pickup.address": "склад Образец",
+            "pickup.datetime": "01.12.2026 09:30",
+            "cargo.name": "оборудование",
+            "cargo.places": "4",
+            "cargo.packaging": "паллеты",
+            "cargo.package_code": "PX",
+            "cargo.weight_gross_kg": "1234.5",
+            "cargo.weight_net_kg": "1000.25",
+            "cargo.volume_m3": "40",
+            "cargo.marking": "Отсутствует",
+            "cargo.condition": "Без видимых повреждений",
+            "cargo.food_flag": "нет",
+            "cargo.mass_method": "01",
+            "cargo.distributable": "0",
+            "cargo.divisible": "0",
+            "cargo.height_m": "1.7",
+            "cargo.length_m": "1.2",
+            "cargo.width_m": "0.8",
+            "cargo.special_conditions": "ремни",
+            "cargo.origin_country": "643",
+            "cargo.origin_country_name": "Россия",
+            "cargo.dangerous": "0",
+            "cargo.restricted": "0",
+            "cargo.state_system": "0",
+            "cargo.has_packaging": "0",
+            "cargo.has_hs_code": "0",
+            "cargo.transport_sign": "0",
+            "address.country_code": "643",
+            "address.country_name": "Россия",
+            "roles.notify_on_arrival": "0",
+            "roles.go_is_forwarder": "0",
+            "roles.loader_same_as_go": "1",
+            "roles.owner_same_as_go": "1",
+            "roles.redirect_party": "Грузоотправитель",
+            "signer.authority": "1",
+            "signer.status": "1",
+        },
+    }
+    shipments.clear()
+    with TestClient(app) as client:
+        login_work(client, monkeypatch)
+        for document, encoding in (("pe1", "utf-8"), ("ezz", "windows-1251"), ("etrn", "windows-1251")):
+            response = client.post(f"/intake/xml?document={document}", json=payload)
+            assert response.status_code == 200, response.text
+            xml = response.content.decode(encoding)
+            result = validate_xml(document, xml, encoding)
+            assert result["ok"] is True, result["errors"]
+            assert "0000000000" not in xml
+    shipments.clear()
 
 
 def test_version_reports_commit_from_the_environment(monkeypatch):

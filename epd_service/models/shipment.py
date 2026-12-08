@@ -30,11 +30,17 @@ class Party(BaseModel):
 
 class CargoItem(BaseModel):
     name: str
-    places: int = 1
+    places: Optional[int] = None
     weight_net: Optional[float] = None
     weight_gross: Optional[float] = None
     volume: Optional[float] = None
-    country_code: str = "643"
+    country_code: str = ""
+    origin_country_name: Optional[str] = None
+    dangerous: Optional[str] = None
+    restricted: Optional[str] = None
+    state_system: Optional[str] = None
+    has_packaging: Optional[str] = None
+    has_hs_code: Optional[str] = None
     packaging: Optional[str] = None
     dimensions: Optional[str] = None
     package_code: Optional[str] = None
@@ -69,7 +75,18 @@ class ShipmentCard(BaseModel):
     cargo_items: List[CargoItem] = Field(default_factory=list)
     contract_number: Optional[str] = None
     contract_date: Optional[date_type] = None
-    vehicle_type: str = "1"
+    vehicle_type: str = ""
+    address_country_code: Optional[str] = None
+    address_country_name: Optional[str] = None
+    cargo_docs: Optional[str] = None
+    transport_sign: Optional[str] = None
+    signer_authority: Optional[str] = None
+    signer_status: Optional[str] = None
+    operation_text: Optional[str] = None
+    fact_title: Optional[str] = None
+    lease_doc_name: Optional[str] = None
+    lease_doc_number: Optional[str] = None
+    lease_doc_date: Optional[date_type] = None
     # Filled by the old contract sheet and by EPD-SHEET v1. Absent on the old flat template.
     carrier: Optional[Party] = None
     route: Optional[str] = None

@@ -59,6 +59,7 @@ _VEHICLE_FIELDS = {
     "capacity_t": "vehicle.capacity_t",
     "volume_m3": "vehicle.volume_m3",
     "sts": "vehicle.sts",
+    "kind": "vehicle.kind",
 }
 _TRAILER_FIELDS = {
     "trailer_plate": "trailer.plate",
@@ -317,6 +318,7 @@ _DRIVER_SOURCE_FIELDS = {
     "vehicle.capacity_t": "capacity_t",
     "vehicle.volume_m3": "volume_m3",
     "vehicle.sts": "sts",
+    "vehicle.kind": "kind",
     "trailer.plate": "trailer_plate",
     "trailer.type": "trailer_type",
     "trailer.ownership": "trailer_ownership",
@@ -378,7 +380,7 @@ def _checks(projected: dict, payload: dict, parties: dict, driver: dict, edited_
     result = {}
     for code, title, _keys in _DOCUMENTS:
         rows = []
-        for key in document_check_keys(code):
+        for key in document_check_keys(code, projected):
             value = projected.get(key)
             filled = bool(clean(value))
             source = _field_source(key, value, payload, parties, driver, edited_keys)

@@ -216,7 +216,46 @@ const SHIPMENT_FIELDS = [
   ["cargo.loading_method", "Погрузка"],
   ["cargo.temperature", "Температура"],
   ["cargo.seal", "Пломба"],
-  ["cargo.special_conditions", "Особые условия"]
+  ["cargo.special_conditions", "Особые условия"],
+  ["contract.name", "Наименование договора"],
+  ["doc.func", "ЭЗЗ: заказ или заявка"],
+  ["doc.cargo_docs", "Документы на груз"],
+  ["doc.operation", "Содержание операции"],
+  ["doc.fact_title", "Наименование по факту"],
+  ["cargo.marking", "Маркировка"],
+  ["cargo.condition", "Состояние груза"],
+  ["cargo.package_code", "Код тары"],
+  ["cargo.origin_country", "Код страны происхождения"],
+  ["cargo.origin_country_name", "Страна происхождения"],
+  ["cargo.mass_method", "Метод определения массы"],
+  ["cargo.food_flag", "Пищевой груз"],
+  ["cargo.distributable", "Груз можно распределять"],
+  ["cargo.divisible", "Груз делимый"],
+  ["cargo.height_m", "Высота места, м"],
+  ["cargo.length_m", "Длина места, м"],
+  ["cargo.width_m", "Ширина места, м"],
+  ["cargo.dangerous", "Опасный груз"],
+  ["cargo.restricted", "Ограниченные вещества"],
+  ["cargo.state_system", "Государственная система"],
+  ["cargo.has_packaging", "Есть упаковка"],
+  ["cargo.has_hs_code", "Есть код ТН ВЭД"],
+  ["cargo.transport_sign", "Признак перевозки"],
+  ["address.country_code", "Код страны адреса"],
+  ["address.country_name", "Страна адреса"],
+  ["pickup.address", "Адрес подачи"],
+  ["pickup.datetime", "Подача, дата и время"],
+  ["load.arrived_at", "Прибытие на погрузку"],
+  ["load.departed_at", "Убытие с погрузки"],
+  ["roles.notify_on_arrival", "Уведомить о прибытии"],
+  ["roles.go_is_forwarder", "ГО является экспедитором"],
+  ["roles.loader_same_as_go", "Грузит тот же, что ГО"],
+  ["roles.owner_same_as_go", "Владелец пункта и ГО"],
+  ["roles.redirect_party", "Кто переадресует"],
+  ["signer.authority", "Полномочия подписанта"],
+  ["signer.status", "Статус подписанта"],
+  ["vehicle.lease_name", "Основание владения, документ"],
+  ["vehicle.lease_number", "Основание владения, номер"],
+  ["vehicle.lease_date", "Основание владения, дата"]
 ];
 const CLIENT_CONTRACT = [
   ["contract.number", "contract_number", "Номер договора ТЭО"],
@@ -250,6 +289,27 @@ const OWNERSHIP_OPTIONS = [
   ["4", "Лизинг"],
   ["5", "Безвозмездное пользование"]
 ];
+const SELECT_OPTIONS = {
+  "vehicle.kind": [["1", "Автомобильный"], ["2", "Железнодорожный"], ["3", "Морской"], ["4", "Воздушный"], ["5", "Иной"]],
+  "doc.func": [["Заказ", "Заказ"], ["Заявка", "Заявка"]],
+  "doc.cargo_docs": [["0", "Нет"], ["1", "Да"]],
+  "cargo.mass_method": [["01", "Взвешивание по общей массе"], ["02", "Взвешивание поосно"], ["03", "Расчетная масса груза"]],
+  "cargo.distributable": [["0", "Нет"], ["1", "Да"]],
+  "cargo.divisible": [["0", "Нет"], ["1", "Да"]],
+  "cargo.dangerous": [["0", "Нет"], ["1", "Да"]],
+  "cargo.restricted": [["0", "Нет"], ["1", "Да"]],
+  "cargo.state_system": [["0", "Нет"], ["1", "Да"], ["2", "Не подлежит учету"]],
+  "cargo.has_packaging": [["0", "Нет"], ["1", "Да"]],
+  "cargo.has_hs_code": [["0", "Нет"], ["1", "Да"]],
+  "cargo.transport_sign": [["0", "Без контейнера"], ["1", "В контейнере"], ["2", "Порожний контейнер"]],
+  "roles.notify_on_arrival": [["0", "Нет"], ["1", "Да"]],
+  "roles.go_is_forwarder": [["0", "Не является экспедитором"], ["1", "Является экспедитором"]],
+  "roles.loader_same_as_go": [["1", "Совпадает с грузоотправителем"], ["2", "Не совпадает с грузоотправителем"]],
+  "roles.owner_same_as_go": [["1", "Совпадает с грузоотправителем"], ["2", "Не совпадает с грузоотправителем"], ["3", "Сведения о владельце отсутствуют"]],
+  "roles.redirect_party": [["Грузоотправитель", "Грузоотправитель"], ["Грузополучатель", "Грузополучатель"]],
+  "signer.authority": [["1", "По данным электронной подписи"], ["2", "Электронная доверенность в пакете документов"], ["3", "Электронная доверенность в информационной системе"], ["4", "Реквизиты электронной доверенности переданы иначе"], ["5", "Бумажная доверенность"], ["6", "Иное"]],
+  "signer.status": [["1", "Без доверенности"], ["2", "По электронной доверенности в пакете"], ["3", "По электронной доверенности в информационной системе"], ["4", "Реквизиты электронной доверенности переданы иначе"], ["5", "По бумажной доверенности"], ["6", "Иное"]]
+};
 const DRIVER_FIELDS = [
   ["last_name", "Фамилия"],
   ["first_name", "Имя"],
@@ -259,6 +319,7 @@ const DRIVER_FIELDS = [
   ["plate", "Госномер"],
   ["make", "Марка"],
   ["body_type", "Тип кузова"],
+  ["kind", "Вид транспорта"],
   ["ownership", "Тип владения ТС"],
   ["capacity_t", "Грузоподъёмность, т"],
   ["volume_m3", "Вместимость, м³"],
@@ -623,7 +684,8 @@ const DRIVER_FIELD_KEY = {
   ownership: "vehicle.ownership",
   capacity_t: "vehicle.capacity_t",
   volume_m3: "vehicle.volume_m3",
-  body_type: "vehicle.body_type"
+  body_type: "vehicle.body_type",
+  kind: "vehicle.kind"
 };
 
 function fieldKey(attr, field, role) {
@@ -638,21 +700,24 @@ function fieldInput(attr, field, label, value, locked, role) {
   caption.textContent = label;
   const shown = value || "";
   let input;
-  if (field === "ownership") {
+  const choices = field === "ownership"
+    ? OWNERSHIP_OPTIONS
+    : (SELECT_OPTIONS[fieldKey(attr, field, role)] || null);
+  if (choices) {
     input = document.createElement("select");
     const empty = document.createElement("option");
     empty.value = "";
     empty.textContent = "— выберите —";
     input.appendChild(empty);
-    OWNERSHIP_OPTIONS.forEach(function (pair) {
+    choices.forEach(function (pair) {
       const option = document.createElement("option");
       option.value = pair[0];
       option.textContent = pair[1];
       input.appendChild(option);
     });
-    const code = OWNERSHIP_OPTIONS.some(function (pair) { return pair[0] === String(shown); })
+    const code = choices.some(function (pair) { return pair[0] === String(shown); })
       ? String(shown)
-      : (OWNERSHIP_OPTIONS.find(function (pair) { return pair[1] === String(shown); }) || [""])[0];
+      : (choices.find(function (pair) { return pair[1] === String(shown); }) || [""])[0];
     input.value = code;
   } else {
     input = document.createElement("input");

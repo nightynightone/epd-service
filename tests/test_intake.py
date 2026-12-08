@@ -648,7 +648,26 @@ def test_second_live_files_review_xlsm_and_pe1_xml(client):
     }
     body["shipment"]["contract.number"] = "ТЕО-ОБРАЗЕЦ"
     body["shipment"]["contract.date"] = "2026-01-15"
+    body["shipment"]["contract.name"] = "Договор ТЭО"
     body["shipment"]["cargo.weight_net_kg"] = 400
+    body["shipment"].update({
+        "cargo.marking": "Отсутствует",
+        "cargo.origin_country": "643",
+        "cargo.origin_country_name": "Россия",
+        "address.country_code": "643",
+        "address.country_name": "Россия",
+        "vehicle.kind": "1",
+        "doc.cargo_docs": "0",
+        "roles.notify_on_arrival": "0",
+        "cargo.transport_sign": "0",
+        "cargo.dangerous": "0",
+        "cargo.restricted": "0",
+        "cargo.state_system": "0",
+        "cargo.has_packaging": "0",
+        "cargo.has_hs_code": "0",
+        "signer.authority": "1",
+    })
+    body["driver"]["kind"] = "1"
     body["parties"]["client"]["signatory_fio"] = "Образцов Артём Учебнович"
     review = client.post("/intake/review", json=body)
     assert review.status_code == 200

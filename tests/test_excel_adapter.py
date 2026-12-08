@@ -175,7 +175,7 @@ def test_contract_template_maps_the_contract_sheet():
     assert "ремни" in card.special_conditions
     assert card.vehicle_count == 1
     assert card.vehicle_note is None
-    assert card.vehicle_type == "1"
+    assert card.vehicle_type == ""
     assert card.vehicle.startswith("ГАЗ")
     assert card.driver_name == "Учебнов Иван Образцович"
     assert card.driver_phone == "8-000-000-00-03"
@@ -230,7 +230,7 @@ def test_contract_copy_sheet_and_text_vehicle_do_not_invent_fields(tmp_path):
     assert noted.number == "77"
     assert noted.vehicle_note == "тент"
     assert noted.vehicle_count is None
-    assert noted.vehicle_type == "1"
+    assert noted.vehicle_type == ""
     assert noted.cargo_items[0].weight_net is None
     assert noted.contract_number is None
 
