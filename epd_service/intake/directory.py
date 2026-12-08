@@ -103,6 +103,7 @@ UPDATE_FIELDS = frozenset({
     "name", "short_name", "type", "inn", "kpp", "ogrn", "address", "index",
     "edo_id", "signatory_fio", "signatory_position", "signatory_basis",
     "bank_name", "bank_bik", "bank_account", "bank_corr", "email",
+    "contract_number", "contract_date",
 })
 
 
@@ -128,18 +129,28 @@ def update_counterparty(directory: dict, inn: str, name: str, fields: dict) -> d
         if raw_inn and clean(item.get("inn")) == raw_inn:
             found = item
             break
+    created = found is None
     if found is None:
         if not allowed.get("name") or not raw_inn:
             raise ValueError("Чтобы добавить контрагента, нужны наименование и ИНН.")
         found = {"inn": raw_inn, "name": allowed["name"]}
         parties.append(found)
+    written = []
     for key, value in allowed.items():
         if key in TRIP_FIELDS:
             continue
+        if clean(found.get(key)) != value:
+            written.append(key)
         found[key] = value
     if raw_inn:
         found["inn"] = target_inn or raw_inn
-    return {"updated": True, "inn": found.get("inn") or "", "skipped": skipped}
+    return {
+        "updated": True,
+        "created": created,
+        "inn": found.get("inn") or "",
+        "skipped": skipped,
+        "written": written,
+    }
 
 
 def save_directory(data: dict) -> None:

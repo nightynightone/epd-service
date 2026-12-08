@@ -53,6 +53,11 @@
   #excerpt-box { position: fixed; inset: 0; background: rgba(20,24,33,.45); display: none; align-items: flex-start; justify-content: center; z-index: 25; padding: 1.2rem 1rem; }
   #excerpt-box.open { display: flex; }
   #excerpt-box .card { max-width: 520px; width: 100%; }
+  .directory-update { flex: 1 1 100%; margin-top: 0.8rem; padding: 0.75rem 0.85rem; background: #f7f9fc; border: 1px solid #d9dee7; border-radius: 8px; }
+  .directory-update .hint, .directory-update .result { font-size: 0.86rem; margin: 0.4rem 0 0; }
+  .directory-update .hint { color: #3d4654; }
+  button.directory-save { background: #2F5496; }
+  button.directory-save:disabled { background: #e6ebf2; color: #5c6570; opacity: 1; }
   .field-note { font-size: 0.78rem; margin: 0.15rem 0 0; }
   .field-note.missing, .field-note.confirm { color: #9b1c1c; }
   @media (max-width: 800px) {
@@ -206,8 +211,6 @@ const SHIPMENT_FIELDS = [
   ["cargo.packaging", "Упаковка"],
   ["cargo.weight_gross_kg", "Брутто, кг"],
   ["cargo.weight_net_kg", "Нетто, кг"],
-  ["contract.number", "Номер договора ТЭО"],
-  ["contract.date", "Дата договора ТЭО"],
   ["cargo.volume_m3", "Объём, м³"],
   ["cargo.dimensions", "Габариты"],
   ["cargo.loading_method", "Погрузка"],
@@ -215,6 +218,31 @@ const SHIPMENT_FIELDS = [
   ["cargo.seal", "Пломба"],
   ["cargo.special_conditions", "Особые условия"]
 ];
+const CLIENT_CONTRACT = [
+  ["contract.number", "contract_number", "Номер договора ТЭО"],
+  ["contract.date", "contract_date", "Дата договора ТЭО"]
+];
+const DIRECTORY_LABELS = {
+  short_name: "Короткое имя",
+  type: "Тип",
+  name: "Наименование",
+  inn: "ИНН",
+  kpp: "КПП",
+  ogrn: "ОГРН / ОГРНИП",
+  address: "Адрес",
+  index: "Индекс",
+  email: "E-mail",
+  edo_id: "ID ЭДО",
+  bank_name: "Банк",
+  bank_account: "Расчётный счёт",
+  bank_bik: "БИК",
+  bank_corr: "Корр. счёт",
+  signatory_fio: "Подписант",
+  signatory_position: "Должность",
+  signatory_basis: "Основание",
+  contract_number: "Номер договора ТЭО",
+  contract_date: "Дата договора ТЭО"
+};
 const DRIVER_FIELDS = [
   ["last_name", "Фамилия"],
   ["first_name", "Имя"],
@@ -677,19 +705,21 @@ function renderReview(review) {
     badge.className = "badge " + (info.status || "empty");
     badge.textContent = info.label || "";
     legend.appendChild(badge);
-    if (state.mode === "work") {
-      const update = document.createElement("button");
-      update.type = "button";
-      update.className = "secondary";
-      update.textContent = "Обновить справочник";
-      update.addEventListener("click", () => updateDirectory(role));
-      legend.appendChild(update);
-    }
     box.appendChild(legend);
     const locked = new Set(info.locked_fields || []);
     const row = document.createElement("div");
     row.className = "row";
     PARTY_FIELDS.forEach(([key, label]) => row.appendChild(fieldInput("party", key, label, party[key], locked.has(key), role)));
+    if (role === "client") {
+      CLIENT_CONTRACT.forEach(([shipKey, partyKey, label]) => {
+        const current = (review.values && review.values[shipKey]) || party[partyKey] || "";
+        const wrap = fieldInput("ship", shipKey, label, current, false, role);
+        const input = wrap.querySelector("input");
+        input.dataset.party = role;
+        input.dataset.field = partyKey;
+        row.appendChild(wrap);
+      });
+    }
     row.querySelectorAll("input").forEach((input) => { input.dataset.party = role; });
     box.appendChild(row);
     const extra = document.createElement("details");
@@ -700,6 +730,7 @@ function renderReview(review) {
     extraRow.querySelectorAll("input").forEach((input) => { input.dataset.party = role; });
     extra.appendChild(extraRow);
     box.appendChild(extra);
+    box.appendChild(directoryAction(role, box));
     form.appendChild(box);
   });
 
@@ -914,26 +945,169 @@ function reportField(key, input) {
   if (window.epdOpenFeedback) window.epdOpenFeedback(report);
 }
 
-async function updateDirectory(role) {
+function collectDirectoryFields(role, root) {
   const fields = {};
-  document.querySelectorAll('[data-party="' + role + '"]').forEach((input) => {
+  (root || document).querySelectorAll('[data-party="' + role + '"]').forEach((input) => {
     const field = input.dataset.field;
-    if (field === "phone" || field === "contact_person") return;
+    if (!field || field === "phone" || field === "contact_person") return;
     if (input.value.trim()) fields[field] = input.value.trim();
   });
-  const response = await fetch("/intake/directory/update", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ inn: fields.inn || "", name: fields.name || "", fields: fields })
+  return fields;
+}
+
+function directoryPartyByInn(inn) {
+  const wanted = String(inn || "").replace(/\D/g, "");
+  if (!wanted) return null;
+  const parties = (state.directory && state.directory.counterparties) || [];
+  return parties.find((item) => String(item.inn || "").replace(/\D/g, "") === wanted) || null;
+}
+
+function directoryChanges(existing, fields) {
+  const changes = [];
+  Object.keys(fields).forEach((key) => {
+    const before = existing ? String(existing[key] || "").trim() : "";
+    const after = fields[key];
+    if (before !== after) {
+      changes.push({
+        key: key,
+        label: DIRECTORY_LABELS[key] || key,
+        before: before,
+        after: after
+      });
+    }
   });
+  return changes;
+}
+
+function describeDirectory(role, root) {
+  if (state.mode !== "work") {
+    return {
+      enabled: false,
+      hint: "Кнопка неактивна: сначала войдите. Без входа справочник на сервере не меняется, и нажатие никуда не записывает карточку."
+    };
+  }
+  const fields = collectDirectoryFields(role, root);
+  if (!fields.inn || !fields.name) {
+    return {
+      enabled: false,
+      hint: "Кнопка неактивна: чтобы записать карточку, заполните наименование и ИНН. Телефон и контакт этого рейса в справочник не пишутся."
+    };
+  }
+  const existing = directoryPartyByInn(fields.inn);
+  const changes = directoryChanges(existing, fields);
+  if (!existing) {
+    const added = changes.map((item) => item.label + " «" + item.after + "»").join("; ");
+    return {
+      enabled: true,
+      hint: "Будет добавлена новая карточка в справочник на сервере. " + added + ". Телефон и контакт рейса не записываются."
+    };
+  }
+  if (!changes.length) {
+    return {
+      enabled: true,
+      hint: "В справочнике эта карточка уже такая. Повторная запись ничего не изменит. Телефон и контакт рейса не записываются."
+    };
+  }
+  const lines = changes.map((item) => item.label + ": «" + (item.before || "пусто") + "» → «" + item.after + "»").join("; ");
+  return {
+    enabled: true,
+    hint: "Будет изменено в справочнике на сервере. " + lines + ". Телефон и контакт рейса не записываются."
+  };
+}
+
+function directoryAction(role, box) {
+  const block = document.createElement("div");
+  block.className = "directory-update";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "directory-save";
+  button.textContent = "Обновить справочник";
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  const result = document.createElement("p");
+  result.className = "result";
+  result.hidden = true;
+  block.append(button, hint, result);
+
+  function paint() {
+    const plan = describeDirectory(role, box);
+    button.disabled = !plan.enabled;
+    hint.textContent = plan.hint;
+  }
+  box.addEventListener("input", paint);
+  button.addEventListener("click", () => updateDirectory(role, result));
+  paint();
+  return block;
+}
+
+async function updateDirectory(role, result) {
+  const box = result && result.closest("fieldset");
+  const fields = collectDirectoryFields(role, box);
+  const plan = describeDirectory(role, box);
+  const button = box && box.querySelector(".directory-save");
+  if (!plan.enabled) {
+    if (result) {
+      result.hidden = false;
+      result.className = "result err";
+      result.textContent = plan.hint;
+    }
+    return;
+  }
+  if (button) button.disabled = true;
+  let response;
+  try {
+    response = await fetch("/intake/directory/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ inn: fields.inn || "", name: fields.name || "", fields: fields })
+    });
+  } catch (error) {
+    const message = (error && error.message) || "Не удалось связаться с сервером.";
+    show("err", message);
+    if (result) {
+      result.hidden = false;
+      result.className = "result err";
+      result.textContent = "Справочник не записан. " + message;
+    }
+    if (button) button.disabled = false;
+    return;
+  }
   if (!response.ok) {
-    show("err", await readError(response));
+    const message = await readError(response);
+    show("err", message);
+    if (result) {
+      result.hidden = false;
+      result.className = "result err";
+      result.textContent = "Справочник не записан. " + message;
+    }
+    if (button) button.disabled = false;
     return;
   }
   const data = await response.json();
   const skipped = (data.skipped || []).length ? " Телефон и контакт рейса не записаны." : "";
-  show("ok", "Справочник обновлён." + skipped);
+  const written = (data.written || []).map((key) => DIRECTORY_LABELS[key] || key);
+  let message;
+  if (data.created) {
+    message = "Справочник обновлён: карточка добавлена" + (written.length ? " (" + written.join(", ") + ")." : ".") + skipped;
+  } else if (written.length) {
+    message = "Справочник обновлён: изменено — " + written.join(", ") + "." + skipped;
+  } else {
+    message = "Справочник обновлён: карточка уже была такой, новых полей нет." + skipped;
+  }
+  show("ok", message);
+  if (result) {
+    result.hidden = false;
+    result.className = "result ok";
+    result.textContent = message;
+  }
   await loadDirectory();
+  if (box) {
+    const hint = box.querySelector(".directory-update .hint");
+    const planAfter = describeDirectory(role, box);
+    if (hint) hint.textContent = planAfter.hint;
+    const button = box.querySelector(".directory-save");
+    if (button) button.disabled = !planAfter.enabled;
+  }
 }
 
 function applyFieldNotes(rows) {

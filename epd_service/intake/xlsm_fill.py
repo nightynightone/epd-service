@@ -18,7 +18,12 @@ from xml.sax.saxutils import escape
 
 from openpyxl import load_workbook
 
-from .common import parse_iso_date
+from .common import (
+    format_client_requisites,
+    format_forwarder_requisites,
+    format_signatory_line,
+    parse_iso_date,
+)
 from .directory import (
     COUNTERPARTY_COLUMNS,
     DATE_FIELDS,
@@ -78,8 +83,55 @@ TRIP_LITERAL_KEYS = (
     "insurance.policy_number",
 )
 # The template says to type the document date over =TODAY() before XML export.
-LITERAL_FORMULA_KEYS = {"doc.date"}
+# The policy date is =C15, so an empty policy would otherwise copy the document date.
+LITERAL_FORMULA_KEYS = {"doc.date", "insurance.policy_date"}
 OPTIONAL_LITERAL_KEYS = ("rate.vat_percent",)
+# Structural marks of the sheet. Every other literal is sample data and is
+# cleared unless this trip actually has a value.
+_KEEP_TEMPLATE_KEYS = {"meta.schema", "meta.template_version"}
+# Print cells that store the sample company as plain text, not as a formula.
+_SAMPLE_LITERALS = (
+    ("3. Доверенность", "A11"),
+    ("3. Доверенность", "A27"),
+    ("3. Доверенность", "D4"),
+    ("4. ТН стр.1-2", "B13"),
+    ("4. ТН стр.1-2", "BF44"),
+    ("Договор-заявка ТЭ", "B5"),
+    ("Договор-заявка ТЭ", "B6"),
+    ("Договор-заявка ТЭ", "B7"),
+    ("Договор-заявка ТЭ", "B11"),
+    ("Договор-заявка ТЭ", "D4"),
+    ("Договор-заявка ИПК", "B5"),
+    ("Договор-заявка ИПК", "B6"),
+    ("Договор-заявка ИПК", "D4"),
+    ("Заявление", "G2"),
+    ("Заявление", "D7"),
+    ("Заявление", "J7"),
+    ("Заявление", "F65"),
+    ("1. Поручение", "A44"),
+    ("1. Поручение", "A45"),
+    ("1. Поручение", "A46"),
+    ("1. Поручение", "A47"),
+    ("1. Поручение", "A48"),
+    ("1. Поручение", "A49"),
+    ("1. Поручение", "A51"),
+    ("1. Поручение", "A52"),
+    ("форма ЭПЭ", "C19"),
+    ("форма ЭПЭ", "C21"),
+    ("форма ЭПЭ", "C25"),
+    ("форма ЭПЭ", "C31"),
+    ("форма ЭПЭ", "E31"),
+    ("форма ЭПЭ", "C39"),
+    ("2. Эксп.расписка", "B8"),
+    ("Договор-заявка ТЭ", "B27"),
+    ("Договор-заявка ИПК", "B26"),
+)
+# Payment clauses in the template end with the sample office «000000, Образцов…».
+_PAYMENT_BODY = (
+    "({terms}). Не позднее 1 дня после доставки Исполнитель обязуется предоставить "
+    "скан копии ТТН и Транспортной накладной с печатью грузо-получателя, и не позднее "
+    "15 рабочих дней – оригиналы по почте"
+)
 _INDEX_RE = re.compile(
     r"INDEX\(\s*(?:'(?P<quoted>[^']+)'|(?P<bare>[^!(]+))!\$(?P<col>[A-Z]+)\$2:\$[A-Z]+\$200\s*,\s*MATCH\(\s*(?P<sel>\$[A-Z]+\$\d+)",
     re.IGNORECASE,
@@ -114,10 +166,12 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
     for key in OPTIONAL_LITERAL_KEYS:
         if key in (spec.get("values") or {}):
             values[key] = spec["values"][key]
-    if values.get("insurance.premium_percent") in (None, ""):
-        existing_percent = layout["keys"].get("insurance.premium_percent", {}).get("value")
-        if existing_percent not in (None, ""):
-            values["insurance.premium_percent"] = existing_percent
+    for key, meta in layout["keys"].items():
+        if key in _KEEP_TEMPLATE_KEYS:
+            continue
+        if meta["formula"] and key not in LITERAL_FORMULA_KEYS:
+            continue
+        values.setdefault(key, "")
 
     for key, raw in list(values.items()):
         meta = layout["keys"].get(key)
@@ -145,12 +199,14 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
         DRIVER_COLUMNS,
     ).encode("utf-8")
 
-    number = values.get("doc.number")
-    if number not in (None, ""):
-        order_xml = files[paths["1. Поручение"]].decode("utf-8")
-        files[paths["1. Поручение"]] = _replace_cell(
-            order_xml, "E1", _literal_element("E1", _style_of(order_xml, "E1"), _coerce("doc.number", number))
-        ).encode("utf-8")
+    # E1 is =4422447+A1 in the template and caches the sample number 1000006.
+    # Titles on the print sheets point at this cell, so it is a literal or blank.
+    order_xml = files[paths["1. Поручение"]].decode("utf-8")
+    files[paths["1. Поручение"]] = _replace_cell(
+        order_xml,
+        "E1",
+        _literal_element("E1", _style_of(order_xml, "E1"), _coerce("doc.number", values.get("doc.number"))),
+    ).encode("utf-8")
 
     carrier_rate = spec.get("carrier_rate")
     if carrier_rate not in (None, ""):
@@ -162,6 +218,8 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
             _literal_element("A27", _style_of(contract_xml, "A27"), _coerce("rate.amount", carrier_rate)),
         ).encode("utf-8")
 
+    # Sample literals first, so formulas that point at them cache the new text.
+    _write_sample_literals(files, paths, values, spec.get("parties") or [])
     _write_print_caches(files, paths, layout)
     _scrub_texts(files, spec.get("drop_texts") or [])
 
@@ -346,9 +404,69 @@ def _literal_element(coord: str, style, value) -> str:
     return f'<c r="{coord}"{style_attr} t="inlineStr"><is><t{space}>{text}</t></is></c>'
 
 
+def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, parties: list) -> None:
+    """Replace the template's sample company. An unknown value stays blank."""
+    forwarder = _find(parties, "short_name", values.get("sel.forwarder")) or {}
+    shipper = _find(parties, "short_name", values.get("sel.shipper")) or {}
+    city = values.get("doc.city") or ""
+    insurer = values.get("insurance.insurer") or ""
+    forwarder_line = format_forwarder_requisites(forwarder)
+    signatory = format_signatory_line(forwarder)
+    filled = {
+        ("3. Доверенность", "A11"): forwarder_line,
+        ("3. Доверенность", "A27"): signatory,
+        ("3. Доверенность", "D4"): city,
+        ("4. ТН стр.1-2", "B13"): format_client_requisites(shipper),
+        ("Договор-заявка ТЭ", "B5"): forwarder_line,
+        ("Договор-заявка ТЭ", "B7"): forwarder.get("ati_code") or "",
+        ("Договор-заявка ТЭ", "D4"): city,
+        ("Договор-заявка ИПК", "B5"): forwarder_line,
+        ("Договор-заявка ИПК", "B6"): forwarder.get("ati_code") or "",
+        ("Договор-заявка ИПК", "D4"): city,
+        ("Заявление", "G2"): insurer,
+        ("Заявление", "D7"): forwarder.get("name") or "",
+        ("Заявление", "J7"): forwarder.get("phone") or "",
+        ("Заявление", "F65"): forwarder.get("signatory_short") or forwarder.get("signatory_fio") or "",
+        ("Договор-заявка ТЭ", "B27"): _payment_clause(values.get("rate.vat_percent"), "до 5 дней", forwarder),
+        ("Договор-заявка ИПК", "B26"): _payment_clause(None, "3-5 дней", forwarder, vat_label="без НДС"),
+    }
+    for sheet, coord in _SAMPLE_LITERALS:
+        if sheet not in paths:
+            continue
+        xml = files[paths[sheet]].decode("utf-8")
+        if _cell_xml(xml, coord) is None:
+            continue
+        value = filled.get((sheet, coord), "")
+        files[paths[sheet]] = _replace_cell(
+            xml, coord, _literal_element(coord, _style_of(xml, coord), value or "")
+        ).encode("utf-8")
+
+
+def _payment_clause(vat, window: str, forwarder: dict, vat_label: str = "") -> str:
+    """Payment terms without the template's sample postal address."""
+    if vat_label:
+        head = vat_label
+    elif vat not in (None, ""):
+        head = f"в т.ч. НДС {vat}%"
+    else:
+        head = "в т.ч. НДС"
+    line = f"{head} {_PAYMENT_BODY.format(terms=f'100% оплата {window} по факту выгрузки по сканам ТТН или ТН')}"
+    index = str(forwarder.get("index") or "").strip()
+    address = str(forwarder.get("address") or "").strip()
+    place = ", ".join(part for part in (index, address) if part)
+    if place:
+        line += " на адрес " + place
+        person = str(forwarder.get("signatory_fio") or "").strip()
+        if person:
+            line += " " + person
+    return line
+
+
 def _write_print_caches(files: dict, paths: dict[str, str], layout: dict) -> None:
     grouped: dict[str, list[tuple[str, str, object]]] = {}
-    for (sheet, coord), (formula, value) in print_updates(files, paths, layout).items():
+    for (sheet, coord), (formula, value) in print_updates(
+        files, paths, layout, _SAMPLE_LITERALS + (("1. Поручение", "E1"),)
+    ).items():
         grouped.setdefault(sheet, []).append((coord, formula, value))
     for sheet, cells in grouped.items():
         xml = files[paths[sheet]].decode("utf-8")

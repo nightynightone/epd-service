@@ -156,6 +156,14 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
         values["rate.vat_percent"] = payload.get("vat_percent")
     if payload.get("accompanying_documents") is not None:
         values["cargo.documents"] = payload.get("accompanying_documents") or ""
+    client = resolved.get("client") or {}
+    provided = payload.get("shipment") or {}
+    if "contract.number" not in provided and not clean(values.get("contract.number")):
+        if clean(client.get("contract_number")):
+            values["contract.number"] = clean(client["contract_number"])
+    if "contract.date" not in provided and not clean(values.get("contract.date")):
+        if clean(client.get("contract_date")):
+            values["contract.date"] = clean(client["contract_date"])
     for role in _ROLES:
         record = resolved.get(role) or {}
         values[f"sel.{role}"] = record.get("short_name") or ""
