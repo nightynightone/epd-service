@@ -19,6 +19,7 @@ from ..adapters.epd_sheet import (
 )
 from ..xsd_check import official_status
 from .common import compact_edo, digits, edo_inn, fold, needs_ip_confirm, normalize_plate
+from ..defaults import apply_to_values
 from .directory import (
     COUNTERPARTY_COLUMNS,
     TRIP_FIELDS,
@@ -71,6 +72,7 @@ _DOCUMENTS = (
     ("ezz", "ЭЗЗ", EZZ_REQUIRED_KEYS),
     ("etrn", "ЭТрН", ETRN_REQUIRED_KEYS),
 )
+_SOURCE_DEFAULT = "значение по умолчанию"
 
 
 def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool = True) -> dict:
@@ -172,9 +174,29 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
     values["sel.driver"] = driver_record.get("key") or ""
 
     projected = _project(values, resolved, driver_record)
+    filled = apply_to_values(projected)
+    defaulted = {
+        key for key, value in filled.items()
+        if clean(value) and not clean(projected.get(key))
+    }
+    projected = filled
+    for field, target in _VEHICLE_FIELDS.items():
+        if target in defaulted:
+            driver_record[field] = projected[target]
+    for role in _ROLES:
+        record = resolved.get(role)
+        if not record:
+            continue
+        for field in _PARTY_SUFFIXES:
+            key = f"{role}.{field}"
+            if key in defaulted:
+                record[field] = projected[key]
+    for key in defaulted:
+        if not clean(values.get(key)):
+            values[key] = projected[key]
     edited_keys = _edited_keys(payload, edited)
-    checks = _checks(projected, payload, resolved, driver_record, edited_keys)
-    sources = _sources(projected, payload, resolved, driver_record, edited_keys)
+    checks = _checks(projected, payload, resolved, driver_record, edited_keys, defaulted)
+    sources = _sources(projected, payload, resolved, driver_record, edited_keys, defaulted)
     decisions = _decisions(projected, payload, originals)
     return {
         "warnings": warnings,
@@ -376,14 +398,21 @@ def _excerpt(payload: dict, key: str, fallback) -> str:
     return text
 
 
-def _checks(projected: dict, payload: dict, parties: dict, driver: dict, edited_keys: set[str] | None = None) -> dict:
+def _checks(
+    projected: dict,
+    payload: dict,
+    parties: dict,
+    driver: dict,
+    edited_keys: set[str] | None = None,
+    defaulted: set[str] | None = None,
+) -> dict:
     result = {}
     for code, title, _keys in _DOCUMENTS:
         rows = []
         for key in document_check_keys(code, projected):
             value = projected.get(key)
             filled = bool(clean(value))
-            source = _field_source(key, value, payload, parties, driver, edited_keys)
+            source = _field_source(key, value, payload, parties, driver, edited_keys, defaulted)
             place = describe_key(key, {key: _CHECK_LABELS.get(key, "")})
             rows.append({
                 "key": key,
@@ -411,7 +440,7 @@ def _checks(projected: dict, payload: dict, parties: dict, driver: dict, edited_
             })
         if code == "pe1":
             window = _field_source(
-                "unload.time_from", projected.get("unload.time_from"), payload, parties, driver, edited_keys
+                "unload.time_from", projected.get("unload.time_from"), payload, parties, driver, edited_keys, defaulted
             )
             if clean(projected.get("unload.time_from")) or clean(projected.get("unload.time_to")):
                 rows.append({
@@ -452,9 +481,19 @@ def _missing(checks: dict) -> dict:
     return result
 
 
-def _field_source(key: str, value, payload: dict, parties: dict, driver: dict, edited_keys: set[str] | None = None) -> str:
+def _field_source(
+    key: str,
+    value,
+    payload: dict,
+    parties: dict,
+    driver: dict,
+    edited_keys: set[str] | None = None,
+    defaulted: set[str] | None = None,
+) -> str:
     if key in (edited_keys or set()) and clean(value):
         return _SOURCE_TYPED
+    if key in (defaulted or set()) and clean(value):
+        return _SOURCE_DEFAULT
     if not clean(value):
         return "не найдено в заявке"
     shipment = payload.get("shipment") or {}
@@ -484,13 +523,20 @@ def _field_source(key: str, value, payload: dict, parties: dict, driver: dict, e
     return _SOURCE_ORDER
 
 
-def _sources(projected: dict, payload: dict, parties: dict, driver: dict, edited_keys: set[str]) -> dict:
+def _sources(
+    projected: dict,
+    payload: dict,
+    parties: dict,
+    driver: dict,
+    edited_keys: set[str],
+    defaulted: set[str] | None = None,
+) -> dict:
     found = {}
     for key, value in projected.items():
         if key.startswith("sel.") or key.startswith("meta."):
             continue
         found[key] = {
-            "source": _field_source(key, value, payload, parties, driver, edited_keys),
+            "source": _field_source(key, value, payload, parties, driver, edited_keys, defaulted),
             "excerpt": _excerpt(payload, key, value),
         }
     return found

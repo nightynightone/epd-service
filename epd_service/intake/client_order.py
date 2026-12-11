@@ -253,7 +253,9 @@ def sheet_values(order: dict) -> dict:
     for key, value in (order.get("shipment") or {}).items():
         if key in KNOWN_KEYS and _filled(value):
             values[key] = value
-    return values
+    from ..defaults import apply_to_values
+
+    return apply_to_values(values)
 
 
 def workbook_bytes(payload: dict | None, *, sample: bool = False, use_profile: bool = True) -> bytes:

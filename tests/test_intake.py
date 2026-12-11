@@ -239,7 +239,11 @@ def test_directory_auto_enrichment_keeps_existing_values():
     assert prepared["driver_match"]["key"] == "Образцов А.У. А000АА77"
     missing_keys = {item["key"] for item in prepared["missing"]["pe1"]["fields"]}
     assert {"contract.number", "contract.date", "client.signatory_fio", "cargo.weight_net_kg"} <= missing_keys
-    assert any(item["key"] == "vehicle.ownership" for item in prepared["missing"]["etrn"]["fields"])
+    etrn_missing = {item["key"] for item in prepared["missing"]["etrn"]["fields"]}
+    assert "vehicle.ownership" not in etrn_missing
+    assert prepared["projected"]["vehicle.ownership"] == "1"
+    assert prepared["driver"]["ownership"] == "1"
+    assert prepared["projected"]["vehicle.body_type"] == "грузовой"
 
     parties = prepared["directory"]["counterparties"]
     inns = [item.get("inn") for item in parties]
@@ -438,8 +442,10 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     assert "contract.number" not in xml.json()["detail"]
     etrn = client.post("/intake/xml?document=etrn", json=body)
     assert etrn.status_code == 400
-    assert "Водитель и ТС → Тип владения ТС" in etrn.json()["detail"]
-    assert "vehicle.ownership" not in etrn.json()["detail"]
+    detail = etrn.json()["detail"]
+    assert "Водитель и ТС → Тип владения ТС" not in detail
+    assert "vehicle.ownership" not in detail
+    assert "карточка рейса (/intake)" in detail
     assert client.post("/intake/parse/order").status_code == 400
 
 

@@ -86,8 +86,18 @@ TRIP_FIELDS = {"contact_person", "phone"}
 
 
 def store_path() -> Path:
-    raw = os.environ.get("EPD_DIRECTORY_PATH")
-    return Path(raw) if raw else DEFAULT_STORE_PATH
+    """Directory file. ``EPD_DIRECTORY_PATH`` wins; otherwise a writable ``/data`` volume.
+
+    The package file next to the code does not survive a container redeploy.
+    ``/data`` is the volume that does. Tests point the env var at a temp file.
+    """
+    raw = (os.environ.get("EPD_DIRECTORY_PATH") or "").strip()
+    if raw:
+        return Path(raw)
+    volume = Path("/data")
+    if volume.is_dir() and os.access(volume, os.W_OK):
+        return volume / "directory.json"
+    return DEFAULT_STORE_PATH
 
 
 def load_directory() -> dict:

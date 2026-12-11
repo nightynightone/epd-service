@@ -70,6 +70,10 @@
   details { margin-top: 0.4rem; }
   .entity { border: 1px solid #e1e4ea; border-radius: 8px; padding: 0.45rem 0.6rem; margin: 0.35rem 0; }
   small { color: #5c6570; }
+  #defaults-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.35rem 0.8rem; margin-top: 0.4rem; }
+  #defaults-fields .span { grid-column: 1 / -1; margin: 0.4rem 0 0; font-size: 0.92rem; }
+  #defaults-fields label { font-size: 0.82rem; }
+  button.remember { margin-top: 0.25rem; background: #fff; color: #2F5496; border: 1px solid #2F5496; padding: 0.2rem 0.55rem; font-size: 0.78rem; }
 </style>
 </head>
 <body>
@@ -89,6 +93,14 @@
     </form>
     <p class="actions"><button id="logout" type="button" class="secondary" hidden>Выйти</button></p>
   </div>
+  <details id="defaults-panel">
+    <summary>Значения по умолчанию</summary>
+    <p class="hint">Постоянные значения компании. Подставляются в пустые поля рейса и остаются в поле, чтобы их можно было изменить. Хранятся на сервере вместе со справочником и не пропадают при выкладке. ИНН, КПП и наименования сюда не входят.</p>
+    <ul id="defaults-rules"></ul>
+    <div id="defaults-fields"></div>
+    <p class="actions"><button id="save-defaults" type="button" class="secondary">Сохранить значения по умолчанию</button></p>
+    <p id="defaults-status"></p>
+  </details>
   <fieldset>
     <legend>1. Заявка клиента</legend>
     <label>Файл .xls, .xlsx, .xlsm или PDF</label>
@@ -336,7 +348,7 @@ const DRIVER_FIELDS = [
   ["registration", "Прописка"]
 ];
 
-const state = { order: null, carrier: null, driver: null, directory: null, review: null, mode: "demo" };
+const state = { order: null, carrier: null, driver: null, directory: null, review: null, mode: "demo", defaultKeys: {} };
 const statusBox = document.getElementById("status");
 
 function show(kind, text) {
@@ -377,6 +389,7 @@ async function refreshAccess() {
     form.hidden = true;
     logout.hidden = false;
     await loadDirectory("/intake/directory");
+    await loadDefaults();
     return;
   }
   note.textContent = data.configured
@@ -385,6 +398,89 @@ async function refreshAccess() {
   form.hidden = false;
   logout.hidden = true;
   await loadDirectory("/intake/demo");
+  await loadDefaults();
+}
+
+async function loadDefaults() {
+  const response = await fetch("/intake/defaults");
+  if (!response.ok) return;
+  const data = await response.json();
+  state.defaultKeys = {};
+  (data.fields || []).forEach(function (field) { state.defaultKeys[field.key] = true; });
+  const rules = document.getElementById("defaults-rules");
+  rules.innerHTML = "";
+  (data.rules || []).forEach(function (text) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    rules.appendChild(item);
+  });
+  const box = document.getElementById("defaults-fields");
+  box.innerHTML = "";
+  let section = "";
+  (data.fields || []).forEach(function (field) {
+    if (field.section !== section) {
+      section = field.section;
+      const heading = document.createElement("strong");
+      heading.className = "span";
+      heading.textContent = section;
+      box.appendChild(heading);
+    }
+    const label = document.createElement("label");
+    label.textContent = field.label;
+    let input;
+    if (field.options && field.options.length) {
+      input = document.createElement("select");
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = field.hint ? "по правилу" : "не задано";
+      input.appendChild(empty);
+      field.options.forEach(function (pair) {
+        const option = document.createElement("option");
+        option.value = pair[0];
+        option.textContent = pair[1];
+        input.appendChild(option);
+      });
+    } else {
+      input = document.createElement("input");
+      input.type = "text";
+      if (field.hint) input.placeholder = field.hint;
+    }
+    input.dataset.defaultKey = field.key;
+    input.value = (data.saved && data.saved[field.key]) || "";
+    label.appendChild(input);
+    box.appendChild(label);
+  });
+}
+
+function defaultsFromPanel() {
+  const values = {};
+  document.querySelectorAll("#defaults-fields [data-default-key]").forEach(function (node) {
+    values[node.dataset.defaultKey] = node.value;
+  });
+  return values;
+}
+
+async function saveDefaults(values) {
+  const status = document.getElementById("defaults-status");
+  const response = await fetch("/intake/defaults", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values: values })
+  });
+  if (!response.ok) {
+    status.textContent = state.mode === "work"
+      ? "Не удалось сохранить значения по умолчанию."
+      : "Чтобы сохранить значения, войдите в рабочий режим.";
+    return;
+  }
+  status.textContent = "Сохранено. Пустые поля рейса получат эти значения.";
+  await loadDefaults();
+}
+
+function saveOneDefault(key, value) {
+  const values = {};
+  values[key] = value;
+  return saveDefaults(values);
 }
 
 async function loadDirectory(url) {
@@ -743,6 +839,16 @@ function fieldInput(attr, field, label, value, locked, role) {
   wrap.appendChild(caption);
   wrap.appendChild(input);
   wrap.appendChild(note);
+  if (state.defaultKeys[input.dataset.fieldKey]) {
+    const remember = document.createElement("button");
+    remember.type = "button";
+    remember.className = "remember";
+    remember.textContent = "Запомнить";
+    remember.addEventListener("click", function () {
+      saveOneDefault(input.dataset.fieldKey, input.value);
+    });
+    wrap.appendChild(remember);
+  }
   return wrap;
 }
 
@@ -842,7 +948,6 @@ function renderReview(review) {
   driverBox.appendChild(driverRow);
   form.appendChild(driverBox);
   renderCheckPanel();
-  if (window.epdRestoreDraft) window.epdRestoreDraft();
 }
 
 document.getElementById("build").addEventListener("click", async () => {
@@ -1366,9 +1471,14 @@ document.getElementById("login-form").addEventListener("submit", async (event) =
 });
 
 document.getElementById("logout").addEventListener("click", async () => {
+  if (window.epdClearDraft) window.epdClearDraft();
   await fetch("/logout", { method: "POST" });
   show("", "Вы вышли. Снова демонстрация.");
   await refreshAccess();
+});
+
+document.getElementById("save-defaults").addEventListener("click", () => {
+  saveDefaults(defaultsFromPanel());
 });
 
 setDocumentDate(todayIso());

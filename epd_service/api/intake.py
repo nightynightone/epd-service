@@ -21,6 +21,7 @@ from ..company import box_id
 from ..intake.assemble import prepare, render_xlsm
 from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
 from ..intake.demo_data import demo_directory
+from ..defaults import public_defaults, save_company_defaults
 from ..intake.directory import load_directory, save_directory, update_counterparty
 from ..intake.driver_parser import parse_driver_file, parse_driver_text
 from ..intake.common import sniff_bytes
@@ -56,6 +57,10 @@ class IntakeBody(BaseModel):
 class DirectoryBody(BaseModel):
     counterparties: list[dict[str, Any]]
     drivers: list[dict[str, Any]]
+
+
+class DefaultsBody(BaseModel):
+    values: dict[str, Any] = Field(default_factory=dict)
 
 
 def _intake_page():
@@ -95,9 +100,24 @@ def read_directory_endpoint(request: Request):
 @router.put("/intake/directory")
 def write_directory_endpoint(body: DirectoryBody, request: Request):
     require_work(request)
+    current = load_directory()
     data = {"counterparties": body.counterparties, "drivers": body.drivers}
+    if current.get("defaults"):
+        data["defaults"] = current["defaults"]
     save_directory(data)
     return {"status": "saved", "counterparties": len(body.counterparties), "drivers": len(body.drivers)}
+
+
+@router.get("/intake/defaults")
+def read_defaults_endpoint():
+    return public_defaults()
+
+
+@router.put("/intake/defaults")
+def write_defaults_endpoint(body: DefaultsBody, request: Request):
+    require_work(request)
+    saved = save_company_defaults(body.values)
+    return {"status": "saved", "saved": saved}
 
 
 class DirectoryUpdateBody(BaseModel):

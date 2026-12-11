@@ -79,6 +79,7 @@
 
   <form id="card" class="card">
     <h2>Проверьте заявку</h2>
+    <p class="hint">Пустые постоянные поля, например упаковка, подставляются из «Значения по умолчанию» на странице сборки. Их можно изменить здесь.</p>
     <div class="row">
       <div>
         <label for="order-number">Номер заявки</label>
@@ -316,7 +317,7 @@ function fill(order) {
   SHIPMENT_FIELDS.forEach(([key, id]) => setInput(id, state.extra[key] == null ? "" : state.extra[key]));
   renderWarnings(order.warnings || []);
   renderDocumentStatus(order);
-  if (window.epdRestoreDraft) window.epdRestoreDraft();
+  applyCompanyDefaults();
   const box = document.getElementById("download-status");
   box.dataset.auto = "1";
   refreshMissing();
@@ -540,6 +541,22 @@ document.getElementById("xml-ezz").addEventListener("click", () => downloadXml("
 document.getElementById("xml-etrn").addEventListener("click", () => downloadXml("etrn", "ETRN.xml"));
 
 document.getElementById("card").addEventListener("submit", (event) => event.preventDefault());
+
+function applyCompanyDefaults() {
+  fetch("/intake/defaults")
+    .then(function (response) { return response.ok ? response.json() : null; })
+    .then(function (data) {
+      if (!data || !data.saved) return;
+      document.querySelectorAll("[data-field-key]").forEach(function (node) {
+        const key = node.dataset.fieldKey;
+        if (!key || node.value) return;
+        if (data.saved[key]) node.value = data.saved[key];
+      });
+    })
+    .catch(function () {});
+}
+
+applyCompanyDefaults();
 </script>
 <script src="/feedback.js"></script>
 <script src="/version.js"></script>

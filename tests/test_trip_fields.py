@@ -139,21 +139,11 @@ def test_intake_form_and_sample_profile_pass_the_three_schemas(tmp_path, monkeyp
             "phone": "+7-000-000-00-03",
             "plate": "А000АА00",
             "make": "ГАЗ 3302",
-            "body_type": "тент",
-            "kind": "1",
-            "ownership": "1",
-            "capacity_t": "20",
-            "volume_m3": "82",
         },
         "shipment": {
             "doc.number": "ОБРАЗЕЦ-ФОРМА",
             "doc.date": "2026-12-01",
             "doc.route": "Примерск — Образцов",
-            "doc.func": "Заказ",
-            "doc.cargo_docs": "0",
-            "doc.operation": "Передача груза водителю",
-            "doc.fact_title": "Транспортная накладная, информация грузоотправителя",
-            "contract.name": "Договор транспортной экспедиции",
             "contract.number": "ТЕО-ОБРАЗЕЦ",
             "contract.date": "2026-10-26",
             "load.address": "г. Примерск, ул. Образцовая, д. 8",
@@ -170,43 +160,56 @@ def test_intake_form_and_sample_profile_pass_the_three_schemas(tmp_path, monkeyp
             "pickup.datetime": "01.12.2026 09:30",
             "cargo.name": "оборудование",
             "cargo.places": "4",
-            "cargo.packaging": "паллеты",
-            "cargo.package_code": "PX",
             "cargo.weight_gross_kg": "1234.5",
             "cargo.weight_net_kg": "1000.25",
             "cargo.volume_m3": "40",
-            "cargo.marking": "Отсутствует",
-            "cargo.condition": "Без видимых повреждений",
-            "cargo.food_flag": "нет",
-            "cargo.mass_method": "01",
-            "cargo.distributable": "0",
-            "cargo.divisible": "0",
             "cargo.height_m": "1.7",
             "cargo.length_m": "1.2",
             "cargo.width_m": "0.8",
             "cargo.special_conditions": "ремни",
-            "cargo.origin_country": "643",
-            "cargo.origin_country_name": "Россия",
-            "cargo.dangerous": "0",
-            "cargo.restricted": "0",
-            "cargo.state_system": "0",
-            "cargo.has_packaging": "0",
-            "cargo.has_hs_code": "0",
-            "cargo.transport_sign": "0",
-            "address.country_code": "643",
-            "address.country_name": "Россия",
-            "roles.notify_on_arrival": "0",
-            "roles.go_is_forwarder": "0",
-            "roles.loader_same_as_go": "1",
-            "roles.owner_same_as_go": "1",
-            "roles.redirect_party": "Грузоотправитель",
-            "signer.authority": "1",
-            "signer.status": "1",
         },
+    }
+    company_defaults = {
+        "doc.func": "Заказ",
+        "doc.cargo_docs": "0",
+        "doc.operation": "Передача груза водителю",
+        "doc.fact_title": "Транспортная накладная, информация грузоотправителя",
+        "contract.name": "Договор транспортной экспедиции",
+        "cargo.packaging": "паллеты",
+        "cargo.package_code": "PX",
+        "cargo.marking": "Отсутствует",
+        "cargo.condition": "Без видимых повреждений",
+        "cargo.food_flag": "нет",
+        "cargo.mass_method": "01",
+        "cargo.distributable": "0",
+        "cargo.divisible": "0",
+        "cargo.origin_country": "643",
+        "cargo.origin_country_name": "Россия",
+        "cargo.dangerous": "0",
+        "cargo.restricted": "0",
+        "cargo.state_system": "0",
+        "cargo.has_packaging": "0",
+        "cargo.has_hs_code": "0",
+        "cargo.transport_sign": "0",
+        "address.country_code": "643",
+        "address.country_name": "Россия",
+        "roles.notify_on_arrival": "0",
+        "roles.go_is_forwarder": "0",
+        "roles.loader_same_as_go": "1",
+        "roles.owner_same_as_go": "1",
+        "roles.redirect_party": "Грузоотправитель",
+        "signer.authority": "1",
+        "signer.status": "1",
+        "vehicle.kind": "1",
+        "forwarder.signatory_position": "Генеральный директор",
+        "forwarder.signatory_basis": "Устав",
     }
     shipments.clear()
     with TestClient(app) as client:
         login_work(client, monkeypatch)
+        saved = client.put("/intake/defaults", json={"values": company_defaults})
+        assert saved.status_code == 200, saved.text
+        assert "9696000180" not in json.dumps(saved.json())
         for document, encoding in (("pe1", "utf-8"), ("ezz", "windows-1251"), ("etrn", "windows-1251")):
             response = client.post(f"/intake/xml?document={document}", json=payload)
             assert response.status_code == 200, response.text
@@ -214,6 +217,12 @@ def test_intake_form_and_sample_profile_pass_the_three_schemas(tmp_path, monkeyp
             result = validate_xml(document, xml, encoding)
             assert result["ok"] is True, result["errors"]
             assert "0000000000" not in xml
+            if document == "etrn":
+                assert 'ТипВлад="1"' in xml
+                assert 'Тип="грузовой"' in xml
+                assert 'Грузопод="1.23"' in xml
+                assert 'Вместим="40"' in xml
+                assert "ОснАрЛиз" not in xml
     shipments.clear()
 
 

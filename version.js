@@ -1,9 +1,7 @@
-/* Page version, a notice when the server has moved on, and a browser draft of the form. */
+/* Page version and a notice when the server has moved on. */
 (function () {
   var PAGE_COMMIT = "";
   var CHECK_MS = 3 * 60 * 1000;
-  var DRAFT_KEY = "epd-draft:" + location.pathname;
-  var pendingRestore = false;
 
   var style = document.createElement("style");
   style.textContent = [
@@ -16,48 +14,12 @@
   ].join("\n");
   document.head.appendChild(style);
 
-  function readDraft() {
+  window.epdClearDraft = function () {
     try {
-      return JSON.parse(localStorage.getItem(DRAFT_KEY) || "{}");
-    } catch (e) {
-      return {};
-    }
-  }
-
-  function fieldId(node) {
-    if (!node || node.disabled && node.type === "hidden") return "";
-    var type = (node.type || "").toLowerCase();
-    if (type === "password" || type === "file" || type === "button" || type === "submit") return "";
-    return node.dataset.fieldKey || node.id || node.name || "";
-  }
-
-  function saveDraft() {
-    var fields = {};
-    document.querySelectorAll("input, textarea, select").forEach(function (node) {
-      var id = fieldId(node);
-      if (!id) return;
-      fields[id] = node.value;
-    });
-    try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(fields));
+      Object.keys(localStorage).forEach(function (key) {
+        if (key.indexOf("epd-draft:") === 0) localStorage.removeItem(key);
+      });
     } catch (e) {}
-  }
-
-  function applyDraft(root) {
-    var fields = readDraft();
-    (root || document).querySelectorAll("input, textarea, select").forEach(function (node) {
-      var id = fieldId(node);
-      if (!id || !Object.prototype.hasOwnProperty.call(fields, id)) return;
-      if (document.activeElement === node) return;
-      node.value = fields[id];
-    });
-  }
-
-  window.epdRestoreDraft = function () {
-    if (!pendingRestore) return;
-    pendingRestore = false;
-    var form = document.getElementById("form");
-    applyDraft(form || document);
   };
 
   window.epdFocusField = function (key) {
@@ -89,8 +51,8 @@
     banner.id = "epd-version-banner";
     banner.innerHTML = ""
       + "<p><strong>Вышла новая версия.</strong> Обновите страницу.</p>"
-      + "<p>Поля, которые вы ввели на этой вкладке, записаны в браузере и появятся снова. "
-      + "Выбранный файл нужно указать заново. Рейс в памяти сервера при выкладке стирается, "
+      + "<p>Введённые на этой вкладке значения после обновления не восстанавливаются. "
+      + "Файл нужно выбрать заново. Рейс в памяти сервера при выкладке стирается, "
       + "документы придётся собрать ещё раз.</p>";
     var button = document.createElement("button");
     button.type = "button";
@@ -117,15 +79,11 @@
       .catch(function () {});
   };
 
-  document.addEventListener("input", saveDraft);
-  document.addEventListener("change", saveDraft);
   document.addEventListener("click", function (event) {
     var button = event.target && event.target.closest ? event.target.closest("button") : null;
     if (button) window.epdCheckVersion();
   });
   window.setInterval(window.epdCheckVersion, CHECK_MS);
-
-  if (readDraft() && Object.keys(readDraft()).length) pendingRestore = true;
-  applyDraft(document);
+  window.epdClearDraft();
   window.epdCheckVersion();
 })();

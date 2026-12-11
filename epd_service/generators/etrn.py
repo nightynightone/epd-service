@@ -38,6 +38,9 @@ def generate_etrn(
     consignee_box_id: str = "",
     forwarder_box_id: str = "",
 ) -> str:
+    from ..defaults import apply_to_card
+
+    apply_to_card(card)
     gaps = Gaps()
     require_text(gaps, card.number, "номер транспортной накладной")
     require_date(gaps, card.date, "дата транспортной накладной")

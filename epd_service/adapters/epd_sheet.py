@@ -113,6 +113,7 @@ EZZ_XSD_KEYS = (
     "cargo.width_m",
     "cargo.special_conditions",
     "vehicle.body_type",
+    "vehicle.volume_m3",
     "address.country_code",
     "shipper.phone",
     "carrier.phone",
@@ -130,6 +131,7 @@ ETRN_XSD_KEYS = (
     "cargo.weight_gross_kg",
     "cargo.special_conditions",
     "vehicle.body_type",
+    "vehicle.volume_m3",
     "address.country_code",
     "roles.redirect_party",
     "roles.go_is_forwarder",
@@ -164,8 +166,9 @@ def document_check_keys(document: str, values: dict | None = None) -> tuple:
     """Keys the readiness list treats as required for this document.
 
     The extra tuples are the XSD attributes this service used to fill with a
-    constant. A lease document is required only when the ownership code is
-    3, 4 or 5 — the schema demands ОснАрЛиз for those codes.
+    constant. ОснАрЛиз is minOccurs 0. It is required only when the ownership
+    code is 3, 4 or 5 — the schema's condition for a lease, finance lease or
+    gratuitous-use document. Ownership 1 and 2 omit the element.
     """
     required = list(DOCUMENT_REQUIRED_KEYS.get(document, ()))
     if document == "pe1":
@@ -502,6 +505,7 @@ def card_from_universal(sheet: SheetView, marker: str, notes: list) -> ShipmentC
     problems = []
     norm = dict(values)
     _normalize(norm, values, labels, warnings, problems)
+    _fill_defaults(norm, values)
     numbers = _read_numbers(values, labels, problems)
     dates = _read_dates(norm, labels, problems)
     times = _read_times(norm, labels, problems)
@@ -534,6 +538,7 @@ def card_from_mapping(values: dict, marker: str = "EPD-SHEET v1") -> ShipmentCar
     norm = dict(raw)
     labels = dict(KEY_LABELS)
     _normalize(norm, raw, labels, warnings, problems)
+    _fill_defaults(norm, raw)
     numbers = _read_numbers(raw, labels, problems)
     dates = _read_dates(norm, labels, problems)
     times = _read_times(norm, labels, problems)
@@ -658,6 +663,19 @@ def _text_value(value) -> str:
     from .excel import _stringify
 
     return _stringify(value)
+
+
+def _fill_defaults(norm: dict, mirror: dict | None = None) -> None:
+    """Company defaults and the four required vehicle values, before the card is built."""
+    from ..defaults import apply_to_values
+
+    filled = apply_to_values(norm)
+    for key, value in filled.items():
+        if _is_filled(norm.get(key)) or not _is_filled(value):
+            continue
+        norm[key] = value
+        if mirror is not None and not _is_filled(mirror.get(key)):
+            mirror[key] = value
 
 
 def _is_filled(value) -> bool:
