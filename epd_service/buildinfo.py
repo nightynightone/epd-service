@@ -14,6 +14,13 @@ from pathlib import Path
 
 VERSION = "0.2.2"
 UNKNOWN = "неизвестно"
+_cached_info: dict | None = None
+
+
+def reset_info_cache() -> None:
+    """Drop the cached footer. Tests call this when they change the environment."""
+    global _cached_info
+    _cached_info = None
 
 
 def _git(args: list[str]) -> str:
@@ -71,7 +78,11 @@ def built_at() -> str:
 
 
 def info() -> dict:
-    return {"version": VERSION, "commit": commit(), "built_at": built_at()}
+    """Version, commit and date. Git runs once per process, not on every request."""
+    global _cached_info
+    if _cached_info is None:
+        _cached_info = {"version": VERSION, "commit": commit(), "built_at": built_at()}
+    return dict(_cached_info)
 
 
 def footer_text() -> str:

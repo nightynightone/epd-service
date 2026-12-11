@@ -497,7 +497,14 @@ def find_universal_sheet(sheets: list):
     return sheet, "EPD-SHEET v1", [warning]
 
 
-def card_from_universal(sheet: SheetView, marker: str, notes: list) -> ShipmentCard:
+def card_from_universal(
+    sheet: SheetView,
+    marker: str,
+    notes: list,
+    *,
+    saved: dict | None = None,
+    vehicle_rules: bool = False,
+) -> ShipmentCard:
     from .excel import ExcelTemplateError
 
     values, labels = _read_kv(sheet)
@@ -505,7 +512,7 @@ def card_from_universal(sheet: SheetView, marker: str, notes: list) -> ShipmentC
     problems = []
     norm = dict(values)
     _normalize(norm, values, labels, warnings, problems)
-    _fill_defaults(norm, values)
+    _fill_defaults(norm, values, saved=saved, vehicle_rules=vehicle_rules)
     numbers = _read_numbers(values, labels, problems)
     dates = _read_dates(norm, labels, problems)
     times = _read_times(norm, labels, problems)
@@ -520,7 +527,13 @@ def card_from_universal(sheet: SheetView, marker: str, notes: list) -> ShipmentC
     return card
 
 
-def card_from_mapping(values: dict, marker: str = "EPD-SHEET v1") -> ShipmentCard:
+def card_from_mapping(
+    values: dict,
+    marker: str = "EPD-SHEET v1",
+    *,
+    saved: dict | None = None,
+    vehicle_rules: bool = False,
+) -> ShipmentCard:
     """Build a card from the trip projection, including keys the УФЗ sheet has no row for.
 
     The workbook is still rendered. Keys that are not on the template would be
@@ -538,7 +551,7 @@ def card_from_mapping(values: dict, marker: str = "EPD-SHEET v1") -> ShipmentCar
     norm = dict(raw)
     labels = dict(KEY_LABELS)
     _normalize(norm, raw, labels, warnings, problems)
-    _fill_defaults(norm, raw)
+    _fill_defaults(norm, raw, saved=saved, vehicle_rules=vehicle_rules)
     numbers = _read_numbers(raw, labels, problems)
     dates = _read_dates(norm, labels, problems)
     times = _read_times(norm, labels, problems)
@@ -665,11 +678,19 @@ def _text_value(value) -> str:
     return _stringify(value)
 
 
-def _fill_defaults(norm: dict, mirror: dict | None = None) -> None:
-    """Company defaults and the four required vehicle values, before the card is built."""
+def _fill_defaults(
+    norm: dict,
+    mirror: dict | None = None,
+    *,
+    saved: dict | None = None,
+    vehicle_rules: bool = False,
+) -> None:
+    """Apply an explicit company dict. An empty call leaves the sheet unchanged."""
+    if not saved and not vehicle_rules:
+        return
     from ..defaults import apply_to_values
 
-    filled = apply_to_values(norm)
+    filled = apply_to_values(norm, saved, vehicle_rules=vehicle_rules)
     for key, value in filled.items():
         if _is_filled(norm.get(key)) or not _is_filled(value):
             continue

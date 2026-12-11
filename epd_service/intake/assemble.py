@@ -19,7 +19,7 @@ from ..adapters.epd_sheet import (
 )
 from ..xsd_check import official_status
 from .common import compact_edo, digits, edo_inn, fold, needs_ip_confirm, normalize_plate
-from ..defaults import apply_to_values
+from ..defaults import VEHICLE_RULE_KEYS, apply_to_values, rules_enabled
 from .directory import (
     COUNTERPARTY_COLUMNS,
     TRIP_FIELDS,
@@ -73,9 +73,16 @@ _DOCUMENTS = (
     ("etrn", "ЭТрН", ETRN_REQUIRED_KEYS),
 )
 _SOURCE_DEFAULT = "значение по умолчанию"
+_SOURCE_RULE = "правило компании для ТС"
 
 
-def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool = True) -> dict:
+def prepare(
+    payload: dict,
+    directory: dict | None = None,
+    *,
+    use_profile: bool = True,
+    saved: dict | None = None,
+) -> dict:
     directory = deepcopy(directory if directory is not None else load_directory())
     warnings = list(payload.get("notices") or [])
     parties = directory.setdefault("counterparties", [])
@@ -174,14 +181,21 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
     values["sel.driver"] = driver_record.get("key") or ""
 
     projected = _project(values, resolved, driver_record)
-    filled = apply_to_values(projected)
-    defaulted = {
-        key for key, value in filled.items()
-        if clean(value) and not clean(projected.get(key))
-    }
+    company = saved or {}
+    rules = rules_enabled(company) if saved else False
+    filled = apply_to_values(projected, company, vehicle_rules=rules)
+    defaulted = set()
+    ruled = set()
+    for key, value in filled.items():
+        if not clean(value) or clean(projected.get(key)):
+            continue
+        if key in VEHICLE_RULE_KEYS and not clean(company.get(key)):
+            ruled.add(key)
+        else:
+            defaulted.add(key)
     projected = filled
     for field, target in _VEHICLE_FIELDS.items():
-        if target in defaulted:
+        if target in defaulted or target in ruled:
             driver_record[field] = projected[target]
     for role in _ROLES:
         record = resolved.get(role)
@@ -189,14 +203,14 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
             continue
         for field in _PARTY_SUFFIXES:
             key = f"{role}.{field}"
-            if key in defaulted:
+            if key in defaulted or key in ruled:
                 record[field] = projected[key]
-    for key in defaulted:
+    for key in defaulted | ruled:
         if not clean(values.get(key)):
             values[key] = projected[key]
     edited_keys = _edited_keys(payload, edited)
-    checks = _checks(projected, payload, resolved, driver_record, edited_keys, defaulted)
-    sources = _sources(projected, payload, resolved, driver_record, edited_keys, defaulted)
+    checks = _checks(projected, payload, resolved, driver_record, edited_keys, defaulted, ruled)
+    sources = _sources(projected, payload, resolved, driver_record, edited_keys, defaulted, ruled)
     decisions = _decisions(projected, payload, originals)
     return {
         "warnings": warnings,
@@ -215,8 +229,14 @@ def prepare(payload: dict, directory: dict | None = None, *, use_profile: bool =
     }
 
 
-def render_xlsm(payload: dict, directory: dict | None = None, *, use_profile: bool = True) -> tuple[dict, bytes]:
-    prepared = prepare(payload, directory, use_profile=use_profile)
+def render_xlsm(
+    payload: dict,
+    directory: dict | None = None,
+    *,
+    use_profile: bool = True,
+    saved: dict | None = None,
+) -> tuple[dict, bytes]:
+    prepared = prepare(payload, directory, use_profile=use_profile, saved=saved)
     parties, drivers = trip_records(prepared)
     blob = fill_template({
         "values": prepared["values"],
@@ -405,6 +425,7 @@ def _checks(
     driver: dict,
     edited_keys: set[str] | None = None,
     defaulted: set[str] | None = None,
+    ruled: set[str] | None = None,
 ) -> dict:
     result = {}
     for code, title, _keys in _DOCUMENTS:
@@ -412,7 +433,7 @@ def _checks(
         for key in document_check_keys(code, projected):
             value = projected.get(key)
             filled = bool(clean(value))
-            source = _field_source(key, value, payload, parties, driver, edited_keys, defaulted)
+            source = _field_source(key, value, payload, parties, driver, edited_keys, defaulted, ruled)
             place = describe_key(key, {key: _CHECK_LABELS.get(key, "")})
             rows.append({
                 "key": key,
@@ -440,7 +461,7 @@ def _checks(
             })
         if code == "pe1":
             window = _field_source(
-                "unload.time_from", projected.get("unload.time_from"), payload, parties, driver, edited_keys, defaulted
+                "unload.time_from", projected.get("unload.time_from"), payload, parties, driver, edited_keys, defaulted, ruled
             )
             if clean(projected.get("unload.time_from")) or clean(projected.get("unload.time_to")):
                 rows.append({
@@ -489,9 +510,12 @@ def _field_source(
     driver: dict,
     edited_keys: set[str] | None = None,
     defaulted: set[str] | None = None,
+    ruled: set[str] | None = None,
 ) -> str:
     if key in (edited_keys or set()) and clean(value):
         return _SOURCE_TYPED
+    if key in (ruled or set()) and clean(value):
+        return _SOURCE_RULE
     if key in (defaulted or set()) and clean(value):
         return _SOURCE_DEFAULT
     if not clean(value):
@@ -530,13 +554,14 @@ def _sources(
     driver: dict,
     edited_keys: set[str],
     defaulted: set[str] | None = None,
+    ruled: set[str] | None = None,
 ) -> dict:
     found = {}
     for key, value in projected.items():
         if key.startswith("sel.") or key.startswith("meta."):
             continue
         found[key] = {
-            "source": _field_source(key, value, payload, parties, driver, edited_keys, defaulted),
+            "source": _field_source(key, value, payload, parties, driver, edited_keys, defaulted, ruled),
             "excerpt": _excerpt(payload, key, value),
         }
     return found

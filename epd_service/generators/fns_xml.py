@@ -31,10 +31,7 @@ class DocumentIncomplete(Exception):
     def __init__(self, fields: list[str]):
         self.fields = list(fields)
         listed = ", ".join(self.fields)
-        super().__init__(
-            "Не заполнены обязательные поля: " + listed
-            + ". Где ввести: карточка рейса (/intake)."
-        )
+        super().__init__("Не заполнены обязательные поля: " + listed)
 
 
 class Gaps:

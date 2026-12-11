@@ -233,13 +233,21 @@ def _body_default(kind) -> str:
     return BODY_DEFAULT
 
 
+def _stored_keys() -> tuple[str, ...]:
+    return DEFAULT_KEYS + (VEHICLE_RULES_KEY,)
+
+
 def load_company_defaults() -> dict:
     raw = load_directory().get("defaults") or {}
     saved = {}
     if not isinstance(raw, dict):
         return saved
-    for key in DEFAULT_KEYS:
+    for key in _stored_keys():
         text = clean(raw.get(key))
+        if key == VEHICLE_RULES_KEY:
+            if text in {"1", "да", "yes", "true"}:
+                saved[key] = "1"
+            continue
         if text:
             saved[key] = text
     return saved
@@ -249,15 +257,22 @@ def save_company_defaults(incoming: dict | None) -> dict:
     """Store whitelisted values. An empty value forgets that key."""
     directory = load_directory()
     current = dict(directory.get("defaults") or {})
+    allowed = set(_stored_keys())
     for key, value in (incoming or {}).items():
-        if key not in DEFAULT_KEYS:
+        if key not in allowed:
             continue
         text = clean(value)
+        if key == VEHICLE_RULES_KEY:
+            if text in {"1", "да", "yes", "true"}:
+                current[key] = "1"
+            else:
+                current.pop(key, None)
+            continue
         if text:
             current[key] = text
         else:
             current.pop(key, None)
-    directory["defaults"] = {key: current[key] for key in DEFAULT_KEYS if key in current}
+    directory["defaults"] = {key: current[key] for key in _stored_keys() if key in current}
     save_directory(directory)
     return load_company_defaults()
 
@@ -281,33 +296,52 @@ def field_catalog() -> list[dict]:
 
 
 def public_defaults() -> dict:
+    saved = load_company_defaults()
+    visible = {key: value for key, value in saved.items() if key != VEHICLE_RULES_KEY}
     return {
-        "saved": load_company_defaults(),
-        "builtin": {
-            "vehicle.ownership": OWNERSHIP_DEFAULT,
-            "vehicle.body_type": BODY_DEFAULT,
-            "vehicle.capacity_t": "",
-            "vehicle.volume_m3": "",
-        },
-        "rules": [
-            "Тип владения, если пусто: собственность (код 1).",
-            "Тип кузова, если пусто: грузовой.",
-            "Грузоподъёмность, если пусто: масса груза в тоннах.",
-            "Вместимость, если пусто: объём груза, м³.",
-        ],
+        "saved": visible,
+        "vehicle_rules": rules_enabled(saved),
         "fields": field_catalog(),
     }
 
 
-def apply_to_values(values: dict | None, saved: dict | None = None) -> dict:
-    """Fill an empty key from the company, then apply the four vehicle rules."""
+VEHICLE_RULES_KEY = "vehicle.rules"
+VEHICLE_RULE_KEYS = (
+    "vehicle.ownership",
+    "vehicle.body_type",
+    "vehicle.capacity_t",
+    "vehicle.volume_m3",
+)
+
+
+def rules_enabled(saved: dict | None) -> bool:
+    """The four vehicle rules are off until the company stores this switch as «1»."""
+    return clean((saved or {}).get(VEHICLE_RULES_KEY)) in {"1", "да", "yes", "true"}
+
+
+def apply_to_values(
+    values: dict | None,
+    saved: dict | None = None,
+    *,
+    vehicle_rules: bool = False,
+) -> dict:
+    """Fill empty keys from an explicit company dict.
+
+    This function does not read the directory. The caller decides whether the
+    request is allowed to see company settings, and whether the vehicle switch
+    is on. With the switch off, empty vehicle characteristics stay empty.
+    """
     out = dict(values or {})
-    stored = load_company_defaults() if saved is None else {
-        key: clean(value) for key, value in (saved or {}).items() if key in DEFAULT_KEYS and clean(value)
+    stored = {
+        key: clean(value)
+        for key, value in (saved or {}).items()
+        if key in DEFAULT_KEYS and clean(value)
     }
     for key in DEFAULT_KEYS:
         if not _filled(out.get(key)) and stored.get(key):
             out[key] = stored[key]
+    if not vehicle_rules:
+        return out
     if not _filled(out.get("vehicle.ownership")):
         out["vehicle.ownership"] = OWNERSHIP_DEFAULT
     if not _filled(out.get("vehicle.body_type")):
@@ -342,8 +376,11 @@ def _as_float(value):
         return None
 
 
-def apply_to_card(card) -> None:
-    """Same rules for a card that did not pass through the sheet."""
+def apply_to_card(card, saved: dict | None = None, *, vehicle_rules: bool = False) -> None:
+    """Same rules for a card built outside the key-value sheet.
+
+    ``saved`` is the caller's explicit dict. Nothing is read from disk.
+    """
     cargo = card.cargo_items[0] if card.cargo_items else None
     values = {
         "cargo.weight_gross_kg": "" if cargo is None or cargo.weight_gross is None else cargo.weight_gross,
@@ -366,7 +403,7 @@ def apply_to_card(card) -> None:
     if forwarder is not None:
         values["forwarder.signatory_position"] = forwarder.signer_position or ""
         values["forwarder.signatory_basis"] = forwarder.signer_basis or ""
-    filled = apply_to_values(values)
+    filled = apply_to_values(values, saved, vehicle_rules=vehicle_rules)
     for key, attr in _CARD_TEXT.items():
         if not _filled(getattr(card, attr, None)) and _filled(filled.get(key)):
             setattr(card, attr, filled[key])

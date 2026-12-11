@@ -16,8 +16,12 @@ from tests.session_login import login_work
 from tests.test_xsd_documents import _card
 
 
-def test_required_vehicle_values_default_and_lease_stays_conditional():
-    filled = apply_to_values({"cargo.weight_gross_kg": "1234.5", "cargo.volume_m3": "40"})
+def test_vehicle_rules_are_off_until_the_company_turns_them_on():
+    cargo = {"cargo.weight_gross_kg": "1234.5", "cargo.volume_m3": "40"}
+    quiet = apply_to_values(cargo)
+    for key in ("vehicle.ownership", "vehicle.body_type", "vehicle.capacity_t", "vehicle.volume_m3"):
+        assert not str(quiet.get(key) or "").strip()
+    filled = apply_to_values(cargo, vehicle_rules=True)
     assert filled["vehicle.ownership"] == "1"
     assert filled["vehicle.body_type"] == "грузовой"
     assert filled["vehicle.capacity_t"] == "1.23"
@@ -28,16 +32,23 @@ def test_required_vehicle_values_default_and_lease_stays_conditional():
         assert key in possible_check_keys("etrn")
 
 
-def test_trip_value_and_company_value_beat_the_builtin():
+def test_trip_value_and_company_value_beat_the_rule():
     assert tonnes_from_kg("20000") == "20"
-    saved = apply_to_values(
-        {"cargo.weight_gross_kg": "20000", "cargo.volume_m3": "40", "vehicle.body_type": "тент"},
-        {"vehicle.capacity_t": "18", "vehicle.ownership": "2"},
-    )
+    base = {"cargo.weight_gross_kg": "20000", "cargo.volume_m3": "40", "vehicle.body_type": "тент"}
+    saved = apply_to_values(base, {"vehicle.capacity_t": "18", "vehicle.ownership": "2"})
     assert saved["vehicle.capacity_t"] == "18"
     assert saved["vehicle.ownership"] == "2"
     assert saved["vehicle.body_type"] == "тент"
-    assert saved["vehicle.volume_m3"] == "40"
+    assert not str(saved.get("vehicle.volume_m3") or "").strip()
+    ruled = apply_to_values(
+        base,
+        {"vehicle.capacity_t": "18", "vehicle.ownership": "2"},
+        vehicle_rules=True,
+    )
+    assert ruled["vehicle.capacity_t"] == "18"
+    assert ruled["vehicle.ownership"] == "2"
+    assert ruled["vehicle.body_type"] == "тент"
+    assert ruled["vehicle.volume_m3"] == "40"
 
 
 def test_defaults_persist_and_skip_identity(tmp_path, monkeypatch):
@@ -73,19 +84,24 @@ def test_directory_round_trip_keeps_defaults(tmp_path, monkeypatch):
         assert written.status_code == 200
         again = client.get("/intake/defaults").json()
     assert again["saved"]["contract.name"] == "Договор транспортной экспедиции"
+    assert again["vehicle_rules"] is False
+    assert "vehicle.rules" not in again["saved"]
     assert any(field["key"] == "vehicle.ownership" for field in again["fields"])
-    assert again["builtin"]["vehicle.ownership"] == "1"
-    assert again["builtin"]["vehicle.body_type"] == "грузовой"
 
 
-def test_empty_carrier_vehicle_fields_still_validate_etrn(tmp_path, monkeypatch):
-    monkeypatch.setenv("EPD_DIRECTORY_PATH", str(tmp_path / "directory.json"))
+def test_empty_carrier_vehicle_fields_stay_empty_until_rules_are_on():
+    from epd_service.defaults import apply_to_card
+
     card = _card(
         vehicle_ownership="",
         vehicle_body_type="",
         vehicle_capacity_t=None,
         vehicle_volume_m3=None,
     )
+    with pytest.raises(DocumentIncomplete) as raised:
+        generate_etrn(card)
+    assert "карточка рейса" not in str(raised.value)
+    apply_to_card(card, vehicle_rules=True)
     xml = generate_etrn(card)
     result = validate_xml("etrn", xml, "windows-1251")
     assert result["ok"] is True, result["errors"]
@@ -119,3 +135,55 @@ def test_pages_do_not_restore_a_shared_draft():
     assert "epdRestoreDraft" not in client
     assert "Значения по умолчанию" in intake
     assert "Запомнить" in intake
+    assert "Подставлять пустые характеристики ТС" in intake
+
+
+def test_saved_company_values_do_not_leak_to_anonymous_requests(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_DIRECTORY_PATH", str(tmp_path / "directory.json"))
+    contract = "Договор-образец-не-для-гостя"
+    position = "Кладовщик-образец"
+    with TestClient(app) as work:
+        login_work(work, monkeypatch)
+        saved = work.put("/intake/defaults", json={"values": {
+            "contract.name": contract,
+            "forwarder.signatory_position": position,
+            "vehicle.rules": "1",
+        }})
+        assert saved.status_code == 200, saved.text
+        visible = work.get("/intake/defaults")
+        assert visible.status_code == 200
+        assert visible.json()["saved"]["contract.name"] == contract
+        assert visible.json()["saved"]["forwarder.signatory_position"] == position
+        assert visible.json()["vehicle_rules"] is True
+    with TestClient(app) as guest:
+        denied = guest.get("/intake/defaults")
+        assert denied.status_code == 401
+        assert contract not in denied.text
+        assert position not in denied.text
+        review = guest.post("/intake/review", json={
+            "shipment": {"cargo.weight_gross_kg": "1234.5", "cargo.volume_m3": "40"},
+            "parties": {"forwarder": {"name": "ООО «Образец-экспедитор»"}},
+            "driver": {},
+        })
+        assert review.status_code == 200, review.text
+        assert contract not in review.text
+        assert position not in review.text
+        projected = review.json()["projected"]
+        assert not str(projected.get("vehicle.ownership") or "").strip()
+        assert projected.get("vehicle.body_type") != "грузовой"
+        assert projected.get("contract.name") != contract
+        excel = guest.get("/excel")
+        assert excel.status_code == 200
+        assert contract not in excel.text
+        assert position not in excel.text
+        parsed = guest.post(
+            "/client/parse",
+            data={"text": "Заказчик: ООО «Образец», ИНН 9696000254. Груз: оборудование, 1000 кг."},
+        )
+        assert parsed.status_code == 200, parsed.text
+        assert contract not in parsed.text
+        assert position not in parsed.text
+        page = guest.get("/client")
+        assert page.status_code == 200
+        assert contract not in page.text
+        assert position not in page.text

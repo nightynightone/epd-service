@@ -494,12 +494,19 @@ def _optional_number(value) -> Optional[float]:
     return _parse_float(_stringify(value), default=None)
 
 
-def excel_to_card(excel_path: str) -> ShipmentCard:
+def excel_to_card(
+    excel_path: str,
+    *,
+    saved: dict | None = None,
+    vehicle_rules: bool = False,
+) -> ShipmentCard:
     """Read a shipment card from .xls, .xlsx, or .xlsm.
 
     An EPD-SHEET key-value sheet wins, wherever it sits in the workbook.
     Without one, the flat «1. Поручение» template and a «Договор-заявка»
     contract sheet are still accepted.
+
+    ``saved`` is applied only when the caller passes it. A public parse does not.
     """
     from .epd_sheet import card_from_universal, find_universal_sheet, load_sheets
 
@@ -507,13 +514,27 @@ def excel_to_card(excel_path: str) -> ShipmentCard:
     names = [sheet.title for sheet in sheets]
     universal, marker, notes = find_universal_sheet(sheets)
     if universal is not None:
-        return card_from_universal(universal, marker or "EPD-SHEET v1", notes)
+        return card_from_universal(
+            universal,
+            marker or "EPD-SHEET v1",
+            notes,
+            saved=saved,
+            vehicle_rules=vehicle_rules,
+        )
 
     by_title = {sheet.title: sheet for sheet in sheets}
     poruchenie = _find_poruchenie(names)
+    card = None
     if poruchenie:
-        return _card_from_poruchenie(by_title[poruchenie])
-    contract = _find_contract_sheet(names)
-    if contract:
-        return _card_from_contract(by_title[contract])
-    raise ExcelTemplateError(_unrecognized_workbook_message(names), sheets=names)
+        card = _card_from_poruchenie(by_title[poruchenie])
+    else:
+        contract = _find_contract_sheet(names)
+        if contract:
+            card = _card_from_contract(by_title[contract])
+    if card is None:
+        raise ExcelTemplateError(_unrecognized_workbook_message(names), sheets=names)
+    if saved or vehicle_rules:
+        from ..defaults import apply_to_card
+
+        apply_to_card(card, saved, vehicle_rules=vehicle_rules)
+    return card

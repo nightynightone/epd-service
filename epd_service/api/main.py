@@ -196,7 +196,10 @@ async def create_from_excel(request: Request, file: UploadFile = File(...)):
         tmp_path = tmp.name
     try:
         try:
-            card = excel_to_card(tmp_path)
+            from ..defaults import load_company_defaults, rules_enabled
+
+            saved = load_company_defaults()
+            card = excel_to_card(tmp_path, saved=saved, vehicle_rules=rules_enabled(saved))
         except ExcelTemplateError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         shipment_id = _shipment_id(card.number)

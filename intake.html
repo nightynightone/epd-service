@@ -95,8 +95,9 @@
   </div>
   <details id="defaults-panel">
     <summary>Значения по умолчанию</summary>
-    <p class="hint">Постоянные значения компании. Подставляются в пустые поля рейса и остаются в поле, чтобы их можно было изменить. Хранятся на сервере вместе со справочником и не пропадают при выкладке. ИНН, КПП и наименования сюда не входят.</p>
-    <ul id="defaults-rules"></ul>
+    <p class="hint">Постоянные значения компании. В рабочем режиме подставляются в пустые поля рейса и остаются в поле, чтобы их можно было изменить. Хранятся на сервере вместе со справочником и не пропадают при выкладке. ИНН, КПП и наименования сюда не входят. В демонстрации сохранённые значения не подставляются.</p>
+    <label class="check-line"><input id="vehicle-rules" type="checkbox"> Подставлять пустые характеристики ТС</label>
+    <p class="hint">Выключено, пока компания сама это не включит. Тогда пустые поля получают: владение — собственность (код 1), кузов — «грузовой», грузоподъёмность — масса груза в тоннах, вместимость — объём груза.</p>
     <div id="defaults-fields"></div>
     <p class="actions"><button id="save-defaults" type="button" class="secondary">Сохранить значения по умолчанию</button></p>
     <p id="defaults-status"></p>
@@ -398,22 +399,32 @@ async function refreshAccess() {
   form.hidden = false;
   logout.hidden = true;
   await loadDirectory("/intake/demo");
-  await loadDefaults();
+  clearDefaultsPanel();
+}
+
+function clearDefaultsPanel() {
+  state.defaultKeys = {};
+  const box = document.getElementById("defaults-fields");
+  if (box) box.innerHTML = "";
+  const rules = document.getElementById("vehicle-rules");
+  if (rules) rules.checked = false;
+  const status = document.getElementById("defaults-status");
+  if (status && state.mode !== "work") {
+    status.textContent = "Сохранённые значения видны после входа в рабочий режим.";
+  }
 }
 
 async function loadDefaults() {
   const response = await fetch("/intake/defaults");
-  if (!response.ok) return;
+  if (!response.ok) {
+    clearDefaultsPanel();
+    return;
+  }
   const data = await response.json();
   state.defaultKeys = {};
   (data.fields || []).forEach(function (field) { state.defaultKeys[field.key] = true; });
-  const rules = document.getElementById("defaults-rules");
-  rules.innerHTML = "";
-  (data.rules || []).forEach(function (text) {
-    const item = document.createElement("li");
-    item.textContent = text;
-    rules.appendChild(item);
-  });
+  const rules = document.getElementById("vehicle-rules");
+  if (rules) rules.checked = !!data.vehicle_rules;
   const box = document.getElementById("defaults-fields");
   box.innerHTML = "";
   let section = "";
@@ -432,7 +443,7 @@ async function loadDefaults() {
       input = document.createElement("select");
       const empty = document.createElement("option");
       empty.value = "";
-      empty.textContent = field.hint ? "по правилу" : "не задано";
+      empty.textContent = "не задано";
       input.appendChild(empty);
       field.options.forEach(function (pair) {
         const option = document.createElement("option");
@@ -457,6 +468,8 @@ function defaultsFromPanel() {
   document.querySelectorAll("#defaults-fields [data-default-key]").forEach(function (node) {
     values[node.dataset.defaultKey] = node.value;
   });
+  const rules = document.getElementById("vehicle-rules");
+  if (rules) values["vehicle.rules"] = rules.checked ? "1" : "";
   return values;
 }
 

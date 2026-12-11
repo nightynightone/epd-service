@@ -101,9 +101,49 @@ def forwarder_party(directory: dict | None = None) -> dict:
     return _copy_party(party_from_profile(directory.get("counterparties") or []))
 
 
-def public_order(payload: dict | None, directory: dict | None = None, *, use_profile: bool = True) -> dict:
-    """Parsed or edited order, with the company profile applied in work mode."""
+def _merge_defaults(order: dict, saved: dict | None) -> None:
+    """Write company defaults into empty order fields. ``saved`` is already loaded."""
+    if not saved:
+        return
+    from ..defaults import apply_to_values, rules_enabled
+
+    base = sheet_values(order)
+    filled = apply_to_values(base, saved, vehicle_rules=rules_enabled(saved))
+    parties = order.setdefault("parties", {})
+    shipment = dict(order.get("shipment") or {})
+    for key, value in filled.items():
+        if not _filled(value) or _filled(base.get(key)):
+            continue
+        role, _, field = key.partition(".")
+        if role in _PARTY_ROLES and field in _PARTY_FIELDS:
+            record = parties.setdefault(role, {})
+            if not _filled(record.get(field)):
+                record[field] = value
+            continue
+        if key in KNOWN_KEYS:
+            shipment[key] = value
+    order["shipment"] = shipment
+
+
+def public_order(
+    payload: dict | None,
+    directory: dict | None = None,
+    *,
+    use_profile: bool = True,
+    use_defaults: bool | None = None,
+) -> dict:
+    """Parsed or edited order, with the company profile applied in work mode.
+
+    Saved company defaults are applied only when ``use_defaults`` is true.
+    Callers pass that from the work session. A public request leaves them out.
+    """
     order = apply_forwarder(normalize_order(payload), directory, use_profile=use_profile)
+    if use_defaults is None:
+        use_defaults = use_profile
+    if use_defaults:
+        from ..defaults import load_company_defaults
+
+        _merge_defaults(order, load_company_defaults())
     order["missing"] = {
         "pe1": {
             "title": "Поручение экспедитору (ПЭ)",
@@ -253,9 +293,7 @@ def sheet_values(order: dict) -> dict:
     for key, value in (order.get("shipment") or {}).items():
         if key in KNOWN_KEYS and _filled(value):
             values[key] = value
-    from ..defaults import apply_to_values
-
-    return apply_to_values(values)
+    return values
 
 
 def workbook_bytes(payload: dict | None, *, sample: bool = False, use_profile: bool = True) -> bytes:

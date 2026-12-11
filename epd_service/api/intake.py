@@ -109,7 +109,8 @@ def write_directory_endpoint(body: DirectoryBody, request: Request):
 
 
 @router.get("/intake/defaults")
-def read_defaults_endpoint():
+def read_defaults_endpoint(request: Request):
+    require_work(request)
     return public_defaults()
 
 
@@ -207,9 +208,23 @@ async def parse_driver_endpoint(
     raise HTTPException(status_code=400, detail="Нужна карточка водителя: PDF или текст")
 
 
+def _company_defaults(request: Request):
+    """Saved company values for a work session. Public and demo requests get none."""
+    if not is_work(request):
+        return None
+    from ..defaults import load_company_defaults
+
+    return load_company_defaults()
+
+
 @router.post("/intake/review")
 def review_endpoint(body: IntakeBody, request: Request):
-    prepared = prepare(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    prepared = prepare(
+        body.model_dump(),
+        _directory_for(request),
+        use_profile=is_work(request),
+        saved=_company_defaults(request),
+    )
     if is_work(request):
         from ..trial import start_trial
 
@@ -219,7 +234,12 @@ def review_endpoint(body: IntakeBody, request: Request):
 
 @router.post("/intake/xlsm")
 def xlsm_endpoint(body: IntakeBody, request: Request):
-    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    prepared, blob = render_xlsm(
+        body.model_dump(),
+        _directory_for(request),
+        use_profile=is_work(request),
+        saved=_company_defaults(request),
+    )
     _finish_trial(request, body, "xlsm")
     number = prepared["values"].get("doc.number") or "ufz"
     return Response(
@@ -236,7 +256,12 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
         raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
     from .main import _ready, _shipment_id, shipments
 
-    prepared, _blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    prepared, _blob = render_xlsm(
+        body.model_dump(),
+        _directory_for(request),
+        use_profile=is_work(request),
+        saved=_company_defaults(request),
+    )
     gaps = (prepared.get("missing") or {}).get(document, {}).get("fields") or []
     if gaps:
         labels = {item["key"]: item["label"] for item in gaps}

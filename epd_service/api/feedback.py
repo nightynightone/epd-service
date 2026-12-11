@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
+from ..auth import is_work
 from ..feedback import FeedbackError, submit_feedback
 
 router = APIRouter()
@@ -54,8 +55,16 @@ def version_script():
     return _version_script()
 
 
+def _public_feedback_allowed(request: Request) -> bool:
+    """Work mode does not publish client data unless the operator turns the flag on."""
+    if os.environ.get("EPD_ALLOW_PUBLIC_FEEDBACK", "").strip() == "1":
+        return True
+    return not is_work(request)
+
+
 @router.post("/feedback")
 async def post_feedback(
+    request: Request,
     page: str = Form(""),
     text: str = Form(""),
     fields: str = Form(""),
@@ -71,6 +80,15 @@ async def post_feedback(
         if upload is not None:
             await upload.read()
     del attach, review, error
+    if not _public_feedback_allowed(request):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "В рабочем режиме отправка в публичный трекер отключена, "
+                "чтобы данные клиентов и водителей не попали в открытый репозиторий. "
+                "Включить её может только переменная EPD_ALLOW_PUBLIC_FEEDBACK=1."
+            ),
+        )
     try:
         return submit_feedback(page=page, text=text, fields=fields, field_name=field_name, source=source)
     except FeedbackError as exc:

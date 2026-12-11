@@ -203,6 +203,7 @@ def test_intake_form_and_sample_profile_pass_the_three_schemas(tmp_path, monkeyp
         "vehicle.kind": "1",
         "forwarder.signatory_position": "Генеральный директор",
         "forwarder.signatory_basis": "Устав",
+        "vehicle.rules": "1",
     }
     shipments.clear()
     with TestClient(app) as client:
@@ -248,3 +249,24 @@ def test_version_without_a_commit_says_unknown(monkeypatch):
     assert body["version"] == "0.2.2"
     assert body["commit"] == UNKNOWN
     assert body["built_at"] == UNKNOWN
+
+
+def test_version_asks_git_once(monkeypatch):
+    calls = []
+
+    def fake(args):
+        calls.append(list(args))
+        if args[:1] == ["rev-parse"]:
+            return "abcdef1"
+        return "2026-12-08"
+
+    for key in ("RAILWAY_GIT_COMMIT_SHA", "EPD_GIT_COMMIT", "GIT_COMMIT", "SOURCE_VERSION", "EPD_BUILT_AT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr("epd_service.buildinfo._git", fake)
+    from epd_service.buildinfo import info
+
+    assert info()["commit"] == "abcdef1"
+    assert info()["built_at"] == "08.12.2026"
+    assert info()["commit"] == "abcdef1"
+    assert calls.count(["rev-parse", "HEAD"]) == 1
+    assert calls.count(["log", "-1", "--format=%cs"]) == 1

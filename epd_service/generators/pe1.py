@@ -27,9 +27,6 @@ from .fns_xml import (
 
 
 def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "", client_box_id: str = "") -> str:
-    from ..defaults import apply_to_card
-
-    apply_to_card(card)
     gaps = Gaps()
     require_text(gaps, card.number, "номер поручения")
     require_date(gaps, card.date, "дата поручения")

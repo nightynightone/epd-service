@@ -152,7 +152,14 @@ def client_xml(body: ClientOrderBody, request: Request, document: str = "pe1"):
     encoding = "utf-8" if document == "pe1" else "windows-1251"
     try:
         try:
-            card = excel_to_card(path)
+            saved = None
+            rules = False
+            if work:
+                from ..defaults import load_company_defaults, rules_enabled
+
+                saved = load_company_defaults()
+                rules = rules_enabled(saved)
+            card = excel_to_card(path, saved=saved, vehicle_rules=rules)
             ensure_document_ready(card, document)
         except ExcelTemplateError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
