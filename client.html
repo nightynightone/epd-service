@@ -48,7 +48,7 @@
     <h1>Заявка экспедитору</h1>
     <small>Реквизиты и данные рейса → заявка и черновик поручения экспедитору.</small>
   </div>
-  <div><a class="button secondary" href="/client/sample">Скачать образец</a></div>
+  <div><a class="button secondary" href="/client/sample">Скачать образец</a> <a class="button secondary" href="/client/blank">Скачать чистый бланк Excel</a></div>
 </header>
 <main>
   <section class="card">
@@ -609,10 +609,10 @@ applyCompanyDefaults();
 fetch("/client/forwarder")
   .then((response) => response.ok ? response.json() : null)
   .then((data) => {
-    if (!data || !data.found || data.demo || state.partyExtra.forwarder) return;
+    if (!data || !data.found || state.partyExtra.forwarder) return;
     if (Object.keys(partyFromForm("forwarder")).length) return;
     state.partyExtra.forwarder = data.party;
-    lockForwarder(true);
+    lockForwarder(!data.demo);
     PARTY_INPUTS.forEach((field) => setInput("forwarder-" + field, data.party[field]));
     refreshMissing();
   })

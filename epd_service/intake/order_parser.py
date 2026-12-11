@@ -236,24 +236,19 @@ def _parse_order_sheet(sheet) -> dict:
             number = _number_from_title_row(sheet, row)
             if number:
                 result["order_number"] = number
-            if "заказчик" in left_fold:
+            if left_fold.startswith("заказчик"):
                 result["parties"]["client"].update(
                     {key: value for key, value in party_from_blob(_as_text(left_value)).items() if value}
                 )
-            if "исполнитель" in right_fold or "экспедитор" in right_fold:
+            if right_fold.startswith(("исполнитель", "экспедитор")):
                 result["parties"]["forwarder"].update(
                     {key: value for key, value in party_from_blob(_as_text(right_value)).items() if value}
                 )
-            for label, value, role in (
-                (left, left_value, "client"), (right, right_value, "forwarder")
-            ):
-                if re.match(r"^(?:кпп|инн\s*/\s*кпп|эдо|id\s+|идентификатор\s+(?:участника\s+)?эдо)", fold(label)) and value:
-                    requisites = party_from_blob(f"{label}: {_as_text(value)}")
-                    result["parties"][role].update(
-                        {key: requisites[key] for key in ("inn", "kpp", "edo_id") if requisites.get(key)}
-                    )
+            _apply_requisites(result["parties"], left, left_value, "client")
+            _apply_requisites(result["parties"], right, right_value, "forwarder")
             _apply_contract(result["shipment"], "\n".join(
-                [f"{left}: {_as_text(left_value)}", f"{right}: {_as_text(right_value)}", left, right]
+                [f"{left}: {_as_text(left_value)}", f"{right}: {_as_text(right_value)}"]
+                + [_cell_text(sheet, row, col) for col in range(1, 6)]
             ))
             if "кол-во" in left_fold and "тс" in left_fold:
                 count = whole_number(left_value)
@@ -270,9 +265,15 @@ def _parse_order_sheet(sheet) -> dict:
 
         elif section == "parties":
             if "наименование" in left_fold:
-                result["parties"]["shipper"] = party_from_blob(_as_text(left_value))
+                result["parties"]["shipper"].update(
+                    {key: value for key, value in party_from_blob(_as_text(left_value)).items() if value}
+                )
             if "наименование" in right_fold:
-                result["parties"]["consignee"] = party_from_blob(_as_text(right_value))
+                result["parties"]["consignee"].update(
+                    {key: value for key, value in party_from_blob(_as_text(right_value)).items() if value}
+                )
+            _apply_requisites(result["parties"], left, left_value, "shipper")
+            _apply_requisites(result["parties"], right, right_value, "consignee")
             if "конт" in left_fold:
                 _apply_contact(result["parties"]["shipper"], _as_text(left_value))
             if "конт" in right_fold:
@@ -347,6 +348,8 @@ def _parse_order_sheet(sheet) -> dict:
                 result["driver_phone"] = _as_text(left_value).strip()
 
         elif section == "sign":
+            if "заказчик" in left_fold and left_value:
+                result["parties"]["client"]["signatory_fio"] = _as_text(left_value).strip()
             if "исполнитель" in right_fold:
                 result["forwarder_signatory_short"] = _as_text(right_value).strip()
 
@@ -660,6 +663,24 @@ def _note_stale_vat(text: str, warnings: list[str]) -> None:
     )
     if message not in warnings:
         warnings.append(message)
+
+
+def _apply_requisites(parties: dict, label: str, value, column_role: str) -> None:
+    caption = fold(label)
+    if not re.match(r"^(?:кпп|инн\s*/\s*кпп|эдо|эпд|id\s+|идентификатор\s+)", caption):
+        return
+    role = column_role
+    for word, candidate in (
+        ("грузополучател", "consignee"), ("грузоотправител", "shipper"),
+        ("заказчик", "client"), ("экспедитор", "forwarder"), ("исполнител", "forwarder"),
+    ):
+        if word in caption:
+            role = candidate
+            break
+    blob = party_from_blob(f"{label}: {_as_text(value)}")
+    if caption.startswith("кпп") and re.fullmatch(r"\d{9}", _as_text(value)):
+        blob["kpp"] = _as_text(value)
+    parties[role].update({key: blob[key] for key in ("inn", "kpp", "edo_id") if blob.get(key)})
 
 
 def _apply_contact(party: dict, contact: str, phone: str = "") -> None:

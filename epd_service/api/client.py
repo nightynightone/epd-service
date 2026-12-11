@@ -20,6 +20,8 @@ from ..generators.ezz import generate_ezz
 from ..generators.pe1 import generate_pe1
 from ..xsd_check import OfficialSchemaRejected, xsd_headers
 from ..intake.client_order import (
+    PUBLIC_FORWARDER_FIELDS,
+    blank_workbook_bytes,
     excel_filename,
     forwarder_party,
     public_order,
@@ -43,19 +45,9 @@ class ClientOrderBody(BaseModel):
     warnings: list[Any] = Field(default_factory=list)
 
 
-def _demo_forwarder() -> dict:
-    from ..intake.demo_data import demo_directory
-
-    for party in demo_directory()["counterparties"]:
-        blob = f"{party.get('name') or ''} {party.get('short_name') or ''}".casefold()
-        if "экспедитор" in blob:
-            shown = {}
-            for key in ("name", "short_name", "type", "address"):
-                text = str(party.get(key) or "").strip()
-                if text:
-                    shown[key] = text
-            return shown
-    return {"name": "ООО «Образец-экспедитор»", "short_name": "Образец-экспедитор", "type": "ЮЛ"}
+def _review(payload: dict, request: Request) -> dict:
+    work = is_work(request)
+    return public_order(payload, use_profile=work, public_profile=not work)
 
 
 def _payload(body: ClientOrderBody) -> dict:
@@ -84,11 +76,18 @@ def client_page():
 
 @router.get("/client/forwarder")
 def client_forwarder(request: Request):
-    if not is_work(request):
-        party = _demo_forwarder()
-        return {"party": party, "found": True, "demo": True}
+    work = is_work(request)
     party = forwarder_party()
-    return {"party": party, "found": bool(party.get("name")), "demo": False}
+    if not work:
+        party = {key: party[key] for key in PUBLIC_FORWARDER_FIELDS if party.get(key)}
+        if not party:
+            return {"party": {"name": "ООО «Образец-экспедитор»"}, "found": False, "demo": True}
+    return {"party": party, "found": bool(party.get("name") or party.get("inn")), "demo": not work}
+
+
+@router.get("/client/blank")
+def client_blank():
+    return _file(blank_workbook_bytes(), "Бланк-заявки.xlsx", _XLSX)
 
 
 @router.get("/client/sample")
@@ -122,16 +121,15 @@ async def parse_client_order(
         finally:
             if os.path.exists(path):
                 os.unlink(path)
-        return public_order(parsed, use_profile=is_work(request))
+        return _review(parsed, request)
     if text.strip():
-        return public_order(parse_order_text(text), use_profile=is_work(request))
+        return _review(parse_order_text(text), request)
     raise HTTPException(status_code=400, detail="Вставьте текст заявки или выберите файл.")
 
 
 @router.post("/client/excel")
 def client_excel(body: ClientOrderBody, request: Request):
-    work = is_work(request)
-    order = public_order(_payload(body), use_profile=work)
+    order = _review(_payload(body), request)
     content = workbook_bytes(order, use_profile=False)
     return _file(content, excel_filename(order.get("order_number") or ""), _XLSX)
 
@@ -142,7 +140,7 @@ def client_xml(body: ClientOrderBody, request: Request, document: str = "pe1"):
     if document not in {"pe1", "ezz", "etrn"}:
         raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
     work = is_work(request)
-    order = public_order(_payload(body), use_profile=work)
+    order = _review(_payload(body), request)
     missing = (order.get("missing") or {}).get(document, {}).get("fields") or []
     if missing:
         labels = {item["key"]: item["label"] for item in missing}
