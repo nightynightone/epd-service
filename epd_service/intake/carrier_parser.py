@@ -20,7 +20,7 @@ from .common import (
     soften_caps,
 )
 
-_SECTION_RE = re.compile(r"(?=Для\s+оплаты\s+(?:БЕЗ|С)\s+НДС)", re.IGNORECASE)
+_SECTION_RE = re.compile(r"(?=Для\s+оплаты\s+(?:(?:БЕЗ|С)\s+НДС|(?:на\s+)?УСН))", re.IGNORECASE)
 _FIELD_RE = re.compile(
     r"^(ИНН|КПП|ОРГНИП|ОГРНИП|ОГРН|Расч[её]тный\s+сч[её]т|Название\s+Банка|"
     r"Банк|К/с|БИК(?:\s+банка)?|Адрес|Код\s+АТИ|Генеральный\s+директор|Директор|"
@@ -247,6 +247,10 @@ def _parse_chunk(chunk: str) -> dict:
         entity["index"] = postal.group(1)
     entity["bank_name"] = soften_caps(re.sub(r"\s+", " ", entity["bank_name"]).strip())
     entity["type"] = classify_party(entity["name"], entity["inn"])
+    if entity["type"] == "ИП":
+        entity["name"] = re.sub(r"(?:\s+|\s*[,;(]\s*)(?:на\s+)?УСН\)?$", "", entity["name"], flags=re.IGNORECASE)
+    if not entity["vat_mode"]:
+        entity["vat_mode"] = _vat_mode(chunk)
     if entity["type"] == "ИП" and not entity["signatory_fio"]:
         person = re.sub(r"^(?:ИП|Индивидуальный предприниматель)\s+", "", entity["name"], flags=re.IGNORECASE).strip()
         entity["signatory_fio"] = person
@@ -261,9 +265,9 @@ def _fill_inline_requisites(chunk: str, entity: dict) -> None:
     name_fold = fold(entity.get("name") or "")
     polluted = bool(re.search(r"\b(?:инн|адрес|тел)\b", name_fold))
     inline = polluted or not entity.get("inn") or "инн/кпп" in fold(chunk)
-    if not inline and entity.get("phone"):
-        return
     blob = party_from_blob(re.sub(r"\s+", " ", chunk))
+    if blob.get("edo_id"):
+        entity["edo_id"] = blob["edo_id"]
     if not blob.get("inn") and not blob.get("name"):
         return
     if not inline:
@@ -279,10 +283,12 @@ def _fill_inline_requisites(chunk: str, entity: dict) -> None:
 
 def _vat_mode(header: str) -> str:
     folded = fold(header)
-    if "без ндс" in folded:
+    if re.search(r"\bбез\s+ндс\b", folded):
         return "без НДС"
-    if "с ндс" in folded:
+    if re.search(r"\bс\s+ндс\b", folded):
         return "с НДС"
+    if re.search(r"\bусн\b", folded):
+        return "УСН"
     return ""
 
 

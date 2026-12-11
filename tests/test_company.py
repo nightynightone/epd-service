@@ -85,7 +85,7 @@ def test_missing_document_date_is_not_today_and_ids_are_not_invented():
     assert "2BM-" not in str(ezz_exc.value)
 
 
-def test_demo_does_not_receive_the_company_profile(monkeypatch, tmp_path):
+def test_company_profile_is_public_on_client_but_not_intake_demo(monkeypatch, tmp_path):
     monkeypatch.setenv("EPD_AUTH_TOKEN", WORK_TOKEN)
     monkeypatch.setenv("EPD_DIRECTORY_PATH", str(tmp_path / "directory.json"))
     monkeypatch.setenv(
@@ -96,7 +96,7 @@ def test_demo_does_not_receive_the_company_profile(monkeypatch, tmp_path):
     with TestClient(app) as client:
         anonymous = client.post("/client/parse", data={"text": "Номер заявки: ОБРАЗЕЦ-1\nГруз: образец"})
         assert anonymous.status_code == 200
-        assert "Профиль-образец" not in str(anonymous.json()["parties"]["forwarder"])
+        assert anonymous.json()["parties"]["forwarder"] == {"name": "ООО «Профиль-образец»"}
         review = client.post("/intake/review", json={
             "doc_number": "ОБРАЗЕЦ-1",
             "parties": {"client": {"name": "ООО «Образец-заказчик»"}},

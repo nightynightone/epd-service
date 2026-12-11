@@ -21,6 +21,7 @@ from .common import (
     parse_iso_date,
     parse_schedule,
     party_from_blob,
+    split_contact,
     weight_and_volume,
     whole_number,
 )
@@ -47,7 +48,7 @@ def parse_order_file(path: str) -> dict:
 
 
 def parse_order_workbook(path: str) -> dict:
-    from ..adapters.epd_sheet import card_from_universal, find_universal_sheet
+    from ..adapters.epd_sheet import DATE_KEYS, KNOWN_KEYS, card_from_universal, find_universal_sheet
     from ..adapters.excel import (
         ExcelTemplateError,
         _card_from_contract,
@@ -64,7 +65,17 @@ def parse_order_workbook(path: str) -> dict:
             card = card_from_universal(universal, marker or "EPD-SHEET v1", notes)
         except ExcelTemplateError as exc:
             return _empty_order([str(exc)])
-        return _order_from_card(card)
+        order = _order_from_card(card)
+        for key, value in card.source_keys.items():
+            role, _, field = key.partition(".")
+            if not value or key not in KNOWN_KEYS or key in {"doc.number", "doc.date"} or role == "meta":
+                continue
+            if role in order["parties"]:
+                order["parties"][role].setdefault(field, value)
+            else:
+                parsed_date = parse_iso_date(value) if key in DATE_KEYS else None
+                order["shipment"].setdefault(key, parsed_date.isoformat() if parsed_date else value)
+        return order
 
     names = [sheet.title for sheet in sheets]
     by_title = {sheet.title: sheet for sheet in sheets}
@@ -101,26 +112,18 @@ def parse_order_text(text: str) -> dict:
     result["parties"]["forwarder"] = _labeled_party(raw, ("исполнитель", "экспедитор"))
     shipper = _labeled_party(raw, ("грузоотправитель",))
     consignee = _labeled_party(raw, ("грузополучатель",))
-    shipper_contact = _labeled_value(raw, ("контакт го", "конт.лицо го", "контакт грузоотправителя"))
-    consignee_contact = _labeled_value(raw, ("контакт гп", "конт.лицо гп", "контакт грузополучателя"))
-    shipper_phone = _labeled_value(raw, ("телефон го", "телефон грузоотправителя"))
-    consignee_phone = _labeled_value(raw, ("телефон гп", "телефон грузополучателя"))
-    if shipper_contact:
-        shipper["contact_person"] = shipper_contact.strip()
-    if shipper_phone:
-        shipper["phone"] = shipper_phone.strip()
-    if consignee_contact:
-        consignee["contact_person"] = consignee_contact.strip()
-    if consignee_phone:
-        consignee["phone"] = consignee_phone.strip()
+    shipper_contact = _labeled_value(raw, ("контакт го", "конт.лицо го", "контакт грузоотправителя", "контакт склада погрузки"))
+    consignee_contact = _labeled_value(raw, ("контакт гп", "конт.лицо гп", "контакт грузополучателя", "контакт склада выгрузки", "контакт склада"))
+    shipper_phone = _labeled_value(raw, ("телефон го", "телефон грузоотправителя", "телефон склада погрузки"))
+    consignee_phone = _labeled_value(raw, ("телефон гп", "телефон грузополучателя", "телефон склада выгрузки", "телефон склада"))
+    if not (shipper.get("inn") or shipper.get("name")) and result["parties"]["client"].get("inn"):
+        shipper = dict(result["parties"]["client"])
+    for party, contact, phone in (
+        (shipper, shipper_contact, shipper_phone), (consignee, consignee_contact, consignee_phone)
+    ):
+        _apply_contact(party, contact, phone)
     result["parties"]["shipper"] = shipper
     result["parties"]["consignee"] = consignee
-    if not shipper.get("inn") and result["parties"]["client"].get("inn"):
-        result["parties"]["shipper"] = dict(result["parties"]["client"])
-        if shipper_contact:
-            result["parties"]["shipper"]["contact_person"] = shipper_contact.strip()
-        if shipper_phone:
-            result["parties"]["shipper"]["phone"] = shipper_phone.strip()
 
     shipment = result["shipment"]
     shipment["doc.city"] = _labeled_value(raw, ("город составления", "город"))
@@ -143,7 +146,7 @@ def parse_order_text(text: str) -> dict:
         result["warnings"],
     )
     shipment["cargo.name"] = _labeled_value(raw, ("груз", "наименование груза"))
-    shipment["cargo.dimensions"] = _labeled_value(raw, ("габариты",))
+    shipment["cargo.dimensions"] = _labeled_value(raw, ("габариты", "габариты груза", "размеры груза", "д×ш×в", "дхшхв"))
     weight_text = _labeled_value(raw, ("вес/объем", "вес/объём", "общий вес", "общий вес/объем"))
     weight, volume = weight_and_volume(weight_text)
     if weight is not None:
@@ -155,6 +158,9 @@ def parse_order_text(text: str) -> dict:
     if net is not None:
         shipment["cargo.weight_net_kg"] = net
     _apply_contract(shipment, raw)
+    contract_name = _labeled_value(raw, ("наименование договора", "название договора"))
+    if contract_name:
+        shipment["contract.name"] = contract_name
     signer = _labeled_value(raw, ("подписант заказчика",))
     if signer:
         result["parties"]["client"]["signatory_fio"] = signer.strip()
@@ -230,10 +236,20 @@ def _parse_order_sheet(sheet) -> dict:
             number = _number_from_title_row(sheet, row)
             if number:
                 result["order_number"] = number
-            if "заказчик" in left_fold:
-                result["parties"]["client"] = party_from_blob(_as_text(left_value))
-            if "исполнитель" in right_fold or "экспедитор" in right_fold:
-                result["parties"]["forwarder"] = party_from_blob(_as_text(right_value))
+            if left_fold.startswith("заказчик"):
+                result["parties"]["client"].update(
+                    {key: value for key, value in party_from_blob(_as_text(left_value)).items() if value}
+                )
+            if right_fold.startswith(("исполнитель", "экспедитор")):
+                result["parties"]["forwarder"].update(
+                    {key: value for key, value in party_from_blob(_as_text(right_value)).items() if value}
+                )
+            _apply_requisites(result["parties"], left, left_value, "client")
+            _apply_requisites(result["parties"], right, right_value, "forwarder")
+            _apply_contract(result["shipment"], "\n".join(
+                [f"{left}: {_as_text(left_value)}", f"{right}: {_as_text(right_value)}"]
+                + [_cell_text(sheet, row, col) for col in range(1, 6)]
+            ))
             if "кол-во" in left_fold and "тс" in left_fold:
                 count = whole_number(left_value)
                 if count:
@@ -249,13 +265,19 @@ def _parse_order_sheet(sheet) -> dict:
 
         elif section == "parties":
             if "наименование" in left_fold:
-                result["parties"]["shipper"] = party_from_blob(_as_text(left_value))
+                result["parties"]["shipper"].update(
+                    {key: value for key, value in party_from_blob(_as_text(left_value)).items() if value}
+                )
             if "наименование" in right_fold:
-                result["parties"]["consignee"] = party_from_blob(_as_text(right_value))
+                result["parties"]["consignee"].update(
+                    {key: value for key, value in party_from_blob(_as_text(right_value)).items() if value}
+                )
+            _apply_requisites(result["parties"], left, left_value, "shipper")
+            _apply_requisites(result["parties"], right, right_value, "consignee")
             if "конт" in left_fold:
-                result["parties"]["shipper"]["contact_person"] = _as_text(left_value).strip()
+                _apply_contact(result["parties"]["shipper"], _as_text(left_value))
             if "конт" in right_fold:
-                result["parties"]["consignee"]["contact_person"] = _as_text(right_value).strip()
+                _apply_contact(result["parties"]["consignee"], _as_text(right_value))
             if "телефон" in left_fold:
                 result["parties"]["shipper"]["phone"] = _as_text(left_value).strip()
             if "телефон" in right_fold:
@@ -272,9 +294,14 @@ def _parse_order_sheet(sheet) -> dict:
         elif section == "cargo":
             if "наименование" in left_fold:
                 result["shipment"]["cargo.name"] = _as_text(left_value).strip()
-            if "габарит" in right_fold:
-                result["shipment"]["cargo.dimensions"] = _as_text(right_value).strip()
-            if "вес" in left_fold:
+            for label, value in ((left_fold, left_value), (right_fold, right_value)):
+                if "габарит" in label or "размеры груза" in label:
+                    result["shipment"]["cargo.dimensions"] = _as_text(value).strip()
+                if "нетто" in label:
+                    net, _ = weight_and_volume(_as_text(value))
+                    if net is not None:
+                        result["shipment"]["cargo.weight_net_kg"] = net
+            if "вес" in left_fold and "нетто" not in left_fold:
                 weight, volume = weight_and_volume(_as_text(left_value))
                 if weight is not None:
                     result["shipment"]["cargo.weight_gross_kg"] = weight
@@ -321,6 +348,8 @@ def _parse_order_sheet(sheet) -> dict:
                 result["driver_phone"] = _as_text(left_value).strip()
 
         elif section == "sign":
+            if "заказчик" in left_fold and left_value:
+                result["parties"]["client"]["signatory_fio"] = _as_text(left_value).strip()
             if "исполнитель" in right_fold:
                 result["forwarder_signatory_short"] = _as_text(right_value).strip()
 
@@ -351,7 +380,7 @@ def _parse_order_sheet(sheet) -> dict:
         warnings.append("У заказчика в заявке нет ОГРН.")
     if result["parties"]["consignee"].get("inn") and not result["parties"]["consignee"].get("kpp"):
         warnings.append("У грузополучателя в заявке нет КПП.")
-    if not result["parties"]["shipper"].get("inn") and result["parties"]["client"].get("inn"):
+    if not any(result["parties"]["shipper"].get(key) for key in ("inn", "name")) and result["parties"]["client"].get("inn"):
         copied = dict(result["parties"]["client"])
         copied["contact_person"] = result["parties"]["shipper"].get("contact_person", "")
         copied["phone"] = result["parties"]["shipper"].get("phone", "")
@@ -435,6 +464,8 @@ def _order_from_card(card) -> dict:
             shipment["cargo.packaging"] = item.packaging
         if item.weight_gross:
             shipment["cargo.weight_gross_kg"] = item.weight_gross
+        if item.weight_net is not None:
+            shipment["cargo.weight_net_kg"] = item.weight_net
         if item.volume:
             shipment["cargo.volume_m3"] = item.volume
         if item.dimensions:
@@ -634,17 +665,51 @@ def _note_stale_vat(text: str, warnings: list[str]) -> None:
         warnings.append(message)
 
 
+def _apply_requisites(parties: dict, label: str, value, column_role: str) -> None:
+    caption = fold(label)
+    if not re.match(r"^(?:кпп|инн\s*/\s*кпп|эдо|эпд|id\s+|идентификатор\s+)", caption):
+        return
+    role = column_role
+    for word, candidate in (
+        ("грузополучател", "consignee"), ("грузоотправител", "shipper"),
+        ("заказчик", "client"), ("экспедитор", "forwarder"), ("исполнител", "forwarder"),
+    ):
+        if word in caption:
+            role = candidate
+            break
+    blob = party_from_blob(f"{label}: {_as_text(value)}")
+    if caption.startswith("кпп") and re.fullmatch(r"\d{9}", _as_text(value)):
+        blob["kpp"] = _as_text(value)
+    parties[role].update({key: blob[key] for key in ("inn", "kpp", "edo_id") if blob.get(key)})
+
+
+def _apply_contact(party: dict, contact: str, phone: str = "") -> None:
+    name, inline_phone = split_contact(contact)
+    if name:
+        party["contact_person"] = name
+    if phone or inline_phone:
+        party["phone"] = phone or inline_phone
+
+
 def _apply_contract(shipment: dict, raw: str) -> None:
     blob = _labeled_value(raw, ("договор тэо", "номер договора тэо", "номер договора"))
+    if not blob:
+        inline = re.search(
+            r"\bдоговор(?:а|у)?\s+ТЭО\s*(?:№|N[оo]?\.?)\s*([^\n;,:]+)",
+            raw, re.IGNORECASE,
+        )
+        if inline:
+            blob = inline.group(1)
     if blob:
-        match = re.search(r"(.+?)\s+от\s+(\d{1,2}[.\-]\d{1,2}[.\-]\d{2,4})", blob, re.IGNORECASE)
+        blob = re.sub(r"^\s*(?:№|N[оo]?\.?)\s*", "", blob, flags=re.IGNORECASE)
+        match = re.search(r"(.+?)\s+от\s+(\d{4}-\d{2}-\d{2}|\d{1,2}[.]\d{1,2}[.]\d{2,4})(?!\d)", blob, re.IGNORECASE)
         if match:
             shipment["contract.number"] = match.group(1).strip()
             parsed = parse_iso_date(match.group(2))
             if parsed:
                 shipment["contract.date"] = parsed.isoformat()
         else:
-            shipment["contract.number"] = blob.strip()
+            shipment["contract.number"] = blob.strip(" :;")
     date_text = _labeled_value(raw, ("дата договора тэо", "дата договора"))
     if date_text:
         parsed = parse_iso_date(date_text)
@@ -682,7 +747,7 @@ def _labeled_value(text: str, labels: tuple[str, ...]) -> str:
     stop = (
         r"(?=\n\s*(?:заказчик|исполнитель|экспедитор|грузоотправитель|грузополучатель|"
         r"контакт|телефон|адрес|дата|маршрут|груз|габарит|вес|упаковк|мест|погрузк|"
-        r"температур|пломб|особые|количество|город|номер|ставк)\b|$)"
+        r"температур|пломб|особые|количество|город|номер|ставк|договор|подписант|масса|размеры|наименование|название|основание)\b|$)"
     )
     match = re.search(
         rf"(?:^|\n)\s*(?:{label_pattern})\s*:\s*(.+?){stop}",

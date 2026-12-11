@@ -32,6 +32,10 @@ _DOB_RE = re.compile(
     r"(?:дата\s+рождения|д\.?\s*р\.?)\s*[:\-–]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4})",
     re.IGNORECASE,
 )
+_DOB_SUFFIX_RE = re.compile(
+    r"(\d{1,2}[./]\d{1,2}[./]\d{2,4})[ \t]*г\.?[ \t]*р\.(?!\w)",
+    re.IGNORECASE,
+)
 _PASSPORT_ANCHOR_RE = re.compile(
     r"(?:паспорт\w*|сери[яи])\s*[:\-–]?\s*(?:сери[яи]\s*)?(\d{4})\s*(?:номер|№)?\s*(\d{6})",
     re.IGNORECASE,
@@ -78,7 +82,7 @@ _STS_RE = re.compile(
     re.IGNORECASE,
 )
 _REG_RE = re.compile(
-    r"(?:адрес\s+регистрации|прописка|зарегистрирован\w*|регистрация)\s*[:\-–]\s*(.+)",
+    r"\b(?:адрес\s+регистрации|прописка|прописан[ао]?|зарегистрирован\w*|регистрация)\b(?:[ \t]*[:\-–]\s*|[ \t]+)([^\n]+)",
     re.IGNORECASE,
 )
 _LINE_FIO_RE = re.compile(
@@ -124,7 +128,7 @@ def parse_driver_text(text: str) -> dict:
     phone = _PHONE_RE.search(flat)
     if phone:
         driver["phone"] = re.sub(r"\s+", " ", phone.group(1)).strip()
-    dob = _DOB_RE.search(flat)
+    dob = _DOB_RE.search(flat) or _DOB_SUFFIX_RE.search(flat)
     if dob:
         parsed = parse_iso_date(dob.group(1))
         if parsed:
@@ -193,7 +197,7 @@ def _apply_passport(flat: str, driver: dict) -> None:
         return
     body = re.split(
         r"(?:код\s+подразделения|к\s*/\s*п|в\s*/\s*у|вод\.?\s*уд|водительск|"
-        r"адрес\s+регистрации|прописка|регистрац|автомобил|собственник|(?<!\w)стс(?!\w)|госномер)",
+        r"адрес\s+регистрации|прописка|прописан\w*|зарегистрирован\w*|регистрац|автомобил|собственник|(?<!\w)стс(?!\w)|госномер)",
         issued.group(1),
         maxsplit=1,
         flags=re.IGNORECASE,
@@ -226,8 +230,9 @@ def _fill_unlabeled(raw: str, result: dict) -> None:
         if not driver.get("phone") and _LINE_PHONE_RE.match(line):
             driver["phone"] = line
             continue
-        if not driver.get("last_name") and _LINE_FIO_RE.match(line) and not _FIO_SKIP_RE.match(line):
-            _split_fio(line, driver)
+        name = _DOB_SUFFIX_RE.split(line, maxsplit=1)[0].rstrip(" ,;")
+        if not driver.get("last_name") and _LINE_FIO_RE.fullmatch(soften_caps(name)) and not _FIO_SKIP_RE.match(name):
+            _split_fio(name, driver)
             continue
         if not driver.get("make") and _looks_like_make(line):
             driver["make"] = line.strip(" :.-")

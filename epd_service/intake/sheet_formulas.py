@@ -43,21 +43,21 @@ FORWARDER_LINE_FORMULA = (
     'IF(ДАННЫЕ!$C$81="","",ДАННЫЕ!$C$81&", ИНН "&ДАННЫЕ!$C$83'
     '&IF(ДАННЫЕ!$C$87="","",", "&ДАННЫЕ!$C$87)'
     '&IF(ДАННЫЕ!$C$86="","",", "&ДАННЫЕ!$C$86)'
-    '&IF(ДАННЫЕ!$C$90="",""," Телефон: "&ДАННЫЕ!$C$90))'
+    '&IF(ДАННЫЕ!$C$90="","",CHAR(10)&"Телефон: "&ДАННЫЕ!$C$90))'
 )
 CLIENT_LINE_FORMULA = (
     'IF(ДАННЫЕ!$C$65="","",ДАННЫЕ!$C$65'
     '&IF(AND(ДАННЫЕ!$C$66="",ДАННЫЕ!$C$67=""),"","; ИНН/КПП: "&ДАННЫЕ!$C$66'
     '&IF(ДАННЫЕ!$C$67="","","/"&ДАННЫЕ!$C$67))'
     '&IF(ДАННЫЕ!$C$69="","","; Юр. Адрес: "&ДАННЫЕ!$C$69)'
-    '&IF(ДАННЫЕ!$C$72="","","; Телефон: "&ДАННЫЕ!$C$72))'
+    '&IF(ДАННЫЕ!$C$72="","",CHAR(10)&"Телефон: "&ДАННЫЕ!$C$72))'
 )
 SHIPPER_LINE_FORMULA = (
     'IF(ДАННЫЕ!$C$104="","",ДАННЫЕ!$C$104'
     '&IF(AND(ДАННЫЕ!$C$105="",ДАННЫЕ!$C$106=""),"","; ИНН/КПП: "&ДАННЫЕ!$C$105'
     '&IF(ДАННЫЕ!$C$106="","","/"&ДАННЫЕ!$C$106))'
     '&IF(ДАННЫЕ!$C$108="","","; Юр. Адрес: "&ДАННЫЕ!$C$108)'
-    '&IF(ДАННЫЕ!$C$111="","","; Телефон: "&ДАННЫЕ!$C$111))'
+    '&IF(ДАННЫЕ!$C$111="","",CHAR(10)&"Телефон: "&ДАННЫЕ!$C$111))'
 )
 _CARRIER_SHEETS = ("Договор-заявка ТЭ", "Договор-заявка ИПК")
 
@@ -88,6 +88,11 @@ def print_updates(
         ("B6", CLIENT_LINE_FORMULA),
         ("D6", FORWARDER_LINE_FORMULA),
         ("B13", SHIPPER_LINE_FORMULA),
+        ("B34", 'IF(G34&G35="","",G34&IF(G35="",""," гос.№: "&G35))'),
+        ("B40", 'IF(ДАННЫЕ!$C$76="","",ДАННЫЕ!$C$76)'),
+        ("D40", 'IF(ДАННЫЕ!$C$99="",IF(ДАННЫЕ!$C$98="","",ДАННЫЕ!$C$98),ДАННЫЕ!$C$99)'),
+        ("A45", 'IF(ДАННЫЕ!$C$65="","","Прошу выставить счёт и УПД"'
+         '&IF(A5="",""," от "&TEXT(A5,"DD.MM.YYYY"))&". Плательщик: "&ДАННЫЕ!$C$65&".")'),
     ):
         cell = order.get(coord)
         if cell is not None:
@@ -101,11 +106,15 @@ def print_updates(
     if premium and premium.get("formula") and premium["formula"].replace(" ", "").endswith('="",0,ДАННЫЕ!$C$182)'):
         premium["formula"] = 'IF(ДАННЫЕ!$C$182="","",ДАННЫЕ!$C$182)'
         premium["value"] = None
-    for name in _CARRIER_SHEETS:
-        cell = sheets.get(name, {}).get("D5")
-        if cell is not None:
-            cell["formula"] = CARRIER_FORMULA
-            cell["value"] = None
+    for name, row in zip(_CARRIER_SHEETS, (43, 42)):
+        for coord, formula in (
+            ("D5", CARRIER_FORMULA),
+            (f"B{row}", """IF('1. Поручение'!D40="","",'1. Поручение'!D40)"""),
+        ):
+            cell = sheets.get(name, {}).get(coord)
+            if cell is not None:
+                cell["formula"] = formula
+                cell["value"] = None
 
     # Every filled data cell can change a printed line. A cache that is not
     # refreshed keeps the sample trip, including contract number 105.

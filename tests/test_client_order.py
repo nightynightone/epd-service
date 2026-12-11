@@ -293,3 +293,162 @@ def test_client_sources_do_not_invent_tax_ids():
         assert not re.search(r"\b\d{10}\b", source)
         assert not re.search(r"\b\d{12}\b", source)
         assert not re.search(r"\b\d{9}\b", source)
+
+
+def test_client_workbook_round_trip_to_intake_pe(client, monkeypatch):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    monkeypatch.delenv("EPD_COMPANY_PROFILE", raising=False)
+    text = (
+        ORDER_TEXT.replace("0000000025", "9696000254").replace("000000002", "969602001")
+        .replace("0000000032", "9696000328").replace("000000003,", "969603001,")
+        .replace("ОГРН 0000000000001, ", "")
+        .replace("ООО «Чужой», ИНН 0000000096", "ООО «Образец-экспедитор», ИНН/КПП: 9696000180/969601001, ЭДО-id: 2BM-9696000180-TEST")
+        .replace("Габариты:", "Габариты груза:")
+        .replace("Договор ТЭО: ТЕО-100 от", "Основание — договор ТЭО № ТЕО-100 от")
+        + "\nКонтакт склада: Образцов Иван, +7-000-000-00-27"
+    )
+    parsed = client.post("/client/parse", data={"text": text})
+    assert parsed.status_code == 200, parsed.text
+    order = parsed.json()
+    assert order["parties"]["forwarder"]["edo_id"] == "2BM-9696000180-TEST"
+    assert order["parties"]["consignee"]["contact_person"] == "Образцов Иван"
+    assert order["parties"]["consignee"]["phone"] == "+7-000-000-00-27"
+    assert order["shipment"]["contract.number"] == "ТЕО-100"
+    assert order["shipment"]["contract.date"] == "2026-12-01"
+    assert order["shipment"]["cargo.dimensions"] == "130*80*170 см"
+    order["shipment"].update({
+        "vehicle.kind": "1", "contract.name": "Договор транспортной экспедиции",
+        "cargo.marking": "Отсутствует", "cargo.origin_country": "643",
+        "cargo.origin_country_name": "Россия", "address.country_code": "643",
+        "address.country_name": "Россия", "doc.cargo_docs": "0",
+        "roles.notify_on_arrival": "0", "cargo.transport_sign": "0",
+        "cargo.dangerous": "0", "cargo.restricted": "0", "cargo.state_system": "0",
+        "cargo.has_packaging": "0", "cargo.has_hs_code": "0", "signer.authority": "1",
+    })
+    order["parties"]["forwarder"].update({
+        "address": "г. Образцов, ул. Учебная, д. 4",
+        "phone": "+7-000-000-00-28",
+        "signatory_fio": "Образцов Пётр Учебнович",
+        "signatory_position": "Генеральный директор",
+        "signatory_basis": "Устав",
+    })
+    with TestClient(app) as guest:
+        direct = guest.post("/client/xml", json=order)
+    assert direct.status_code == 200, direct.text
+    assert direct.headers["X-Xsd-Validation"] == "passed"
+
+    excel = client.post("/client/excel", json=order)
+    assert excel.status_code == 200, excel.text
+    imported = client.post("/intake/parse/order", files={"file": ("order.xlsx", excel.content, XLSX)})
+    assert imported.status_code == 200, imported.text
+    trip = imported.json()
+    assert trip["parties"]["forwarder"]["edo_id"] == order["parties"]["forwarder"]["edo_id"]
+    assert trip["parties"]["consignee"]["phone"] == "+7-000-000-00-27"
+
+    driver = client.post("/intake/parse/driver", data={"text": (
+        "Образцов Дмитрий Учебнович, 01.02.1980 г.р.\n"
+        "Прописан: г. Образцов, д. 5\n"
+        "Телефон: +7-000-000-00-03\nГАЗ 3302\nА000АА03"
+    )}).json()["driver"]
+    assert driver["birth_date"] == "1980-02-01"
+    assert driver["registration"] == "г. Образцов, д. 5"
+    carrier = client.post("/intake/parse/carrier", data={
+        "text": "ИП Образцов Пётр Учебнович на УСН\nИНН 969600018425",
+    }).json()["entities"][0]
+    assert carrier["name"] == "ИП Образцов Пётр Учебнович"
+    assert carrier["vat_mode"] == "УСН"
+    trip.update(doc_number=trip["order_number"], doc_date=trip["order_date"], driver=driver)
+    trip["parties"]["carrier"] = carrier
+    ufz = client.post("/intake/xlsm", json=trip)
+    assert ufz.status_code == 200, ufz.text
+    workbook = load_workbook(BytesIO(ufz.content), data_only=True)
+    with_order = workbook["1. Поручение"]
+    assert "Плательщик:" in with_order["A45"].value
+    assert with_order["B38"].value == "+7-000-000-00-03"
+    assert with_order["B40"].value == trip["parties"]["client"]["signatory_fio"]
+    assert "Образцов Пётр" in workbook["Договор-заявка ИПК"]["D42"].value
+    workbook.close()
+
+    xml = client.post("/intake/xml?document=pe1", json=trip)
+    assert xml.status_code == 200, xml.text
+    assert xml.headers["X-Xsd-Validation"] == "passed"
+    assert "2BM-9696000180-TEST" in xml.headers["Content-Disposition"]
+
+
+def test_guest_gets_only_public_forwarder_and_blank_workbook(client, monkeypatch):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    profile = {
+        "name": "ООО «Образец-экспедитор»",
+        "inn": "9696000180",
+        "kpp": "969601001",
+        "address": "г. Образцов, ул. Учебная, д. 4",
+        "edo_id": "2BM-9696000180-TEST",
+        "phone": "+7-000-000-00-98",
+        "email": "internal@example.test",
+        "signatory_basis": "Внутренний документ",
+    }
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(profile))
+    visible = {key: profile[key] for key in ("name", "inn", "kpp", "address", "edo_id")}
+    with TestClient(app) as guest:
+        assert guest.get("/client/forwarder").json()["party"] == visible
+        parsed = guest.post("/client/parse", data={"text": "Груз: оборудование"})
+        assert parsed.status_code == 200
+        assert parsed.json()["parties"]["forwarder"] == visible
+
+        excel = guest.post("/client/excel", json={"parties": {}})
+        assert excel.status_code == 200
+        book = load_workbook(BytesIO(excel.content))
+        fields = {row[0]: row[2] for row in book["ДАННЫЕ"].values}
+        assert fields["forwarder.edo_id"] == visible["edo_id"]
+        assert "forwarder.phone" not in fields
+        book.close()
+
+        blank = guest.get("/client/blank")
+        assert blank.status_code == 200
+        book = load_workbook(BytesIO(blank.content))
+        assert book.sheetnames == ["ДАННЫЕ"]
+        fields = {row[0]: row[2] for row in book.active.values}
+        for key in ("client.signatory_fio", "contract.number", "contract.date",
+                    "cargo.weight_net_kg", "consignee.kpp", "consignee.edo_id"):
+            assert key in fields and fields[key] is None
+        assert all(cell.data_type != "f" for row in book.active for cell in row)
+        book.close()
+
+
+def test_legacy_excel_header_reads_explicit_tax_and_edo_fields(tmp_path):
+    from openpyxl import load_workbook
+
+    from epd_service.intake.order_parser import parse_order_file
+
+    path = tmp_path / "Заявка 55.xlsx"
+    workbook = load_workbook(Path(__file__).parent / "fixtures" / "sample_client_order.xlsx")
+    sheet = workbook.active
+    for cell, value in {
+        "A6": "Договор ТЭО № ОБР-5 от 24.05.2021",
+        "C6": "КПП",
+        "D6": "969601001",
+        "A7": "ЭПД id",
+        "B7": "2BM-9696000254-TEST",
+        "C7": "ЭПД id",
+        "D7": "2BM-9696000180-TEST",
+        "C10": "ЭПД id грузополучателя",
+        "D10": "2BM-0000000032-969603001-TEST",
+    }.items():
+        sheet[cell] = value
+    workbook.save(path)
+    workbook.close()
+
+    order = parse_order_file(str(path))
+    assert order["shipment"]["contract.number"] == "ОБР-5"
+    assert order["shipment"]["contract.date"] == "2021-05-24"
+    assert order["parties"]["client"]["edo_id"] == "2BM-9696000254-TEST"
+    assert order["parties"]["forwarder"]["edo_id"] == "2BM-9696000180-TEST"
+    assert order["parties"]["forwarder"]["kpp"] == "969601001"
+    assert order["parties"]["consignee"]["edo_id"] == "2BM-0000000032-969603001-TEST"
+    assert not order["parties"]["consignee"].get("kpp")

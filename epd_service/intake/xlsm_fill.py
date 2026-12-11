@@ -101,17 +101,16 @@ _SAMPLE_LITERALS = (
     ("Договор-заявка ТЭ", "B7"),
     ("Договор-заявка ТЭ", "B11"),
     ("Договор-заявка ТЭ", "D4"),
+    ("Договор-заявка ТЭ", "D43"),
     ("Договор-заявка ИПК", "B5"),
     ("Договор-заявка ИПК", "B6"),
     ("Договор-заявка ИПК", "D4"),
+    ("Договор-заявка ИПК", "D42"),
     ("Заявление", "G2"),
     ("Заявление", "D7"),
     ("Заявление", "J7"),
     ("Заявление", "F65"),
     ("1. Поручение", "A44"),
-    ("1. Поручение", "A45"),
-    ("1. Поручение", "A46"),
-    ("1. Поручение", "A47"),
     ("1. Поручение", "A48"),
     ("1. Поручение", "A49"),
     ("1. Поручение", "A51"),
@@ -408,6 +407,8 @@ def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, par
     """Replace the template's sample company. An unknown value stays blank."""
     forwarder = _find(parties, "short_name", values.get("sel.forwarder")) or {}
     shipper = _find(parties, "short_name", values.get("sel.shipper")) or {}
+    carrier = _find(parties, "short_name", values.get("sel.carrier")) or {}
+    carrier_signer = format_signatory_line(carrier)
     city = values.get("doc.city") or ""
     insurer = values.get("insurance.insurer") or ""
     forwarder_line = format_forwarder_requisites(forwarder)
@@ -420,9 +421,16 @@ def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, par
         ("Договор-заявка ТЭ", "B5"): forwarder_line,
         ("Договор-заявка ТЭ", "B7"): forwarder.get("ati_code") or "",
         ("Договор-заявка ТЭ", "D4"): city,
+        ("Договор-заявка ТЭ", "D43"): carrier_signer,
         ("Договор-заявка ИПК", "B5"): forwarder_line,
         ("Договор-заявка ИПК", "B6"): forwarder.get("ati_code") or "",
         ("Договор-заявка ИПК", "D4"): city,
+        ("Договор-заявка ИПК", "D42"): carrier_signer,
+        ("1. Поручение", "A44"): "Добрый день!",
+        ("1. Поручение", "A48"): "Спасибо!",
+        ("1. Поручение", "A49"): "С уважением,",
+        ("1. Поручение", "A51"): signatory,
+        ("1. Поручение", "A52"): forwarder.get("phone") or "",
         ("Заявление", "G2"): insurer,
         ("Заявление", "D7"): forwarder.get("name") or "",
         ("Заявление", "J7"): forwarder.get("phone") or "",

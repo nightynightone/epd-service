@@ -24,6 +24,11 @@ _INN_KPP_RE = re.compile(
 )
 _INN_RE = re.compile(r"ИНН\s*[:.]?\s*(\d{10}|\d{12})\b", re.IGNORECASE)
 _KPP_RE = re.compile(r"КПП\s*[:.]?\s*(\d{9})\b", re.IGNORECASE)
+_EDO_ID_RE = re.compile(
+    r"(?<!\w)(?:(?:ID|идентификатор)\s+(?:участника\s+)?(?:ЭДО|ЭПД)|(?:ЭДО|ЭПД)(?:\s*[-–]?\s*ID)?)(?:[ \t]+(?:грузополучател[яь]|грузоотправител[яь]|заказчика|экспедитора|исполнителя))?\s*[:№]?\s*"
+    r"([0-9][A-Z0-9]{2}[A-Z0-9-]+)(?!\w)",
+    re.IGNORECASE,
+)
 _OGRNIP_RE = re.compile(r"ОГРНИП\s*[:.]?\s*(\d{15})\b", re.IGNORECASE)
 _OGRN_TYPO_RE = re.compile(r"ОРГНИП\s*[:.]?\s*(\d{15})\b", re.IGNORECASE)
 _OGRN_RE = re.compile(r"ОГРН(?!ИП)\s*[:.]?\s*(\d{13})\b", re.IGNORECASE)
@@ -345,10 +350,14 @@ def format_signatory_line(party: dict | None) -> str:
 
 def party_from_blob(text: str) -> dict:
     """Name, tax ids and address packed into one client-order cell."""
-    card = parse_enterprise_card(text)
-    if card is not None:
-        return card
     raw = clean_text(text)
+    edo_match = _EDO_ID_RE.search(raw)
+    edo = {"edo_id": edo_match.group(1)} if edo_match else {}
+    if edo_match:
+        raw = _EDO_ID_RE.sub("", raw).strip(" ,;")
+    card = parse_enterprise_card(raw)
+    if card is not None:
+        return {**card, **edo}
     raw = raw.replace("\r", "\n")
     flat = re.sub(r"\s+", " ", raw).strip()
     combined = _INN_KPP_RE.search(flat)
@@ -403,7 +412,17 @@ def party_from_blob(text: str) -> dict:
         "index": index,
         "phone": _clean_phone(phone.group(1)) if phone else "",
         "type": kind,
+        **edo,
     }
+
+
+def split_contact(value: str) -> tuple[str, str]:
+    text = clean_text(value)
+    phone = _PHONE_RE.search(text) or _BARE_PHONE_RE.search(text)
+    if not phone:
+        return text, ""
+    name = (text[:phone.start()] + text[phone.end():]).strip(" ,;:()")
+    return name, _clean_phone(phone.group(1))
 
 
 def parse_iso_date(value) -> date | None:

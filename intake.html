@@ -156,14 +156,13 @@
     </div>
     <div class="card actions">
       <button id="xlsm" type="button">Скачать заполненный УФЗ (.xlsm)</button>
-      <label style="margin:0">XML
+      <label style="margin:0">Проверить поля для
         <select id="xml-kind">
           <option value="pe1">ПЭ</option>
           <option value="ezz">ЭЗЗ</option>
           <option value="etrn">ЭТрН</option>
         </select>
       </label>
-      <button id="xml" class="secondary" type="button">Сгенерировать XML</button>
       <button id="xml-pe1" class="secondary" type="button">Скачать ПЭ</button>
       <button id="xml-ezz" class="secondary" type="button">Скачать ЭЗЗ</button>
       <button id="xml-etrn" class="secondary" type="button">Скачать ЭТрН</button>
@@ -1455,6 +1454,8 @@ document.getElementById("excerpt-close").addEventListener("click", () => {
 });
 
 async function downloadXml(kind) {
+  document.getElementById("xml-kind").value = kind;
+  renderCheckPanel();
   try {
     showDownload("", "Генерирую XML…");
     const file = await download("/intake/xml?document=" + encodeURIComponent(kind), kind + ".xml");
@@ -1464,7 +1465,6 @@ async function downloadXml(kind) {
   }
 }
 
-document.getElementById("xml").addEventListener("click", () => downloadXml(document.getElementById("xml-kind").value));
 document.getElementById("xml-pe1").addEventListener("click", () => downloadXml("pe1"));
 document.getElementById("xml-ezz").addEventListener("click", () => downloadXml("ezz"));
 document.getElementById("xml-etrn").addEventListener("click", () => downloadXml("etrn"));

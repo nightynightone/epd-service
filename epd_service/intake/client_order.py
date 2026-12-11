@@ -24,6 +24,7 @@ from ..adapters.epd_sheet import (
     SCHEMA_PREFIX,
     describe_key,
     document_check_keys,
+    possible_check_keys,
     TIME_KEYS,
 )
 from ..company import party_from_profile
@@ -36,6 +37,8 @@ SAMPLE_BANNER = (
     "ОБРАЗЕЦ. Не отправляйте этот файл. Подставьте свои реквизиты и данные рейса. "
     "ИНН и КПП в образце — слово «ПРИМЕР», это не настоящие номера."
 )
+
+PUBLIC_FORWARDER_FIELDS = ("name", "inn", "kpp", "address", "edo_id")
 
 _PARTY_ROLES = ("client", "shipper", "consignee", "forwarder")
 _PARTY_FIELDS = (
@@ -131,13 +134,16 @@ def public_order(
     *,
     use_profile: bool = True,
     use_defaults: bool | None = None,
+    public_profile: bool = False,
 ) -> dict:
-    """Parsed or edited order, with the company profile applied in work mode.
+    """Parsed or edited order with the applicable company requisites.
 
     Saved company defaults are applied only when ``use_defaults`` is true.
-    Callers pass that from the work session. A public request leaves them out.
+    Public requests use only the published forwarder fields.
     """
-    order = apply_forwarder(normalize_order(payload), directory, use_profile=use_profile)
+    if (use_profile or public_profile) and directory is None:
+        directory = load_directory()
+    order = apply_forwarder(normalize_order(payload), directory, use_profile=use_profile, public_profile=public_profile)
     if use_defaults is None:
         use_defaults = use_profile
     if use_defaults:
@@ -159,7 +165,7 @@ def public_order(
         },
     }
     forwarder = order["parties"]["forwarder"]
-    order["forwarder_locked"] = bool(use_profile and (forwarder.get("name") or forwarder.get("inn")))
+    order["forwarder_locked"] = bool(use_profile and forwarder_party(directory))
     if (forwarder.get("name") or forwarder.get("inn")) and not forwarder.get("edo_id"):
         note = (
             "У экспедитора нет идентификатора ЭДО. "
@@ -208,16 +214,20 @@ def normalize_order(payload: dict | None) -> dict:
     }
 
 
-def apply_forwarder(order: dict, directory: dict | None = None, *, use_profile: bool = True) -> dict:
+def apply_forwarder(
+    order: dict, directory: dict | None = None, *, use_profile: bool = True, public_profile: bool = False
+) -> dict:
     """Use the company profile as the forwarder. Leave a typed forwarder when there is no profile."""
     parties = dict(order.get("parties") or {})
     incoming = dict(parties.get("forwarder") or {})
     warnings = list(order.get("warnings") or [])
-    if not use_profile:
+    if not (use_profile or public_profile):
         parties["forwarder"] = incoming
     else:
         directory = directory if directory is not None else load_directory()
         found = forwarder_party(directory)
+        if public_profile:
+            found = {key: found[key] for key in PUBLIC_FORWARDER_FIELDS if found.get(key)}
         if found.get("name") or found.get("inn"):
             incoming_inn = digits(incoming.get("inn"))
             found_inn = digits(found.get("inn"))
@@ -229,6 +239,19 @@ def apply_forwarder(order: dict, directory: dict | None = None, *, use_profile: 
                 message = "Экспедитор из текста заменён на экспедитора из профиля компании."
                 if message not in warnings:
                     warnings.append(message)
+            same_party = bool(incoming_inn and incoming_inn == found_inn) or (
+                not (incoming_inn and found_inn) and bool(incoming_name and incoming_name == found_name)
+            )
+            if same_party:
+                if public_profile:
+                    found = {**incoming, **found}
+                else:
+                    for key in PUBLIC_FORWARDER_FIELDS:
+                        if not found.get(key) and incoming.get(key):
+                            found[key] = incoming[key]
+                    for key in ("edo_id", "signatory_fio", "signatory_position", "signatory_basis"):
+                        if incoming.get(key):
+                            found[key] = incoming[key]
             parties["forwarder"] = found
         else:
             if not incoming.get("name") and not incoming.get("inn"):
@@ -309,6 +332,24 @@ def workbook_bytes(payload: dict | None, *, sample: bool = False, use_profile: b
     _write_data(data, values, sample=sample)
     workbook.properties.title = "Заявка экспедитору"
     workbook.properties.creator = "epd-service"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    workbook.close()
+    return buffer.getvalue()
+
+
+def blank_workbook_bytes() -> bytes:
+    """A single editable EPD-SHEET with the fields required for ПЭ."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "ДАННЫЕ"
+    keys = dict.fromkeys((
+        *(key for _, group in _HUMAN_GROUPS for key in group),
+        *possible_check_keys("pe1"),
+        "client.signatory_position", "client.signatory_basis",
+    ), "")
+    values = {"meta.schema": SCHEMA_VALUE, "meta.template_version": TEMPLATE_VERSION, **keys}
+    _write_data(sheet, values, sample=False, blank=True)
     buffer = io.BytesIO()
     workbook.save(buffer)
     workbook.close()
@@ -492,7 +533,7 @@ def _write_human(sheet, order: dict, values: dict, *, sample: bool) -> None:
             row = _pair(sheet, row, _short_label(key), _display(key, values.get(key)))
 
 
-def _write_data(sheet, values: dict, *, sample: bool) -> None:
+def _write_data(sheet, values: dict, *, sample: bool, blank: bool = False) -> None:
     headers = ("Ключ", "Поле", "Значение", "Подсказка")
     for column, header in enumerate(headers, start=1):
         cell = sheet.cell(1, column, header)
@@ -516,11 +557,18 @@ def _write_data(sheet, values: dict, *, sample: bool) -> None:
 
     row = 2
     for key in ordered:
-        if key not in values or not _filled(values[key]):
+        if key not in values or (not blank and not _filled(values[key])):
             continue
         sheet.cell(row, 1, key).font = _LABEL_FONT
         sheet.cell(row, 2, KEY_LABELS.get(key, "")).font = _LABEL_FONT
-        _write_value(sheet, row, key, values[key])
+        if _filled(values[key]):
+            _write_value(sheet, row, key, values[key])
+        else:
+            cell = sheet.cell(row, 3)
+            if key in DATE_KEYS:
+                cell.number_format = "DD.MM.YYYY"
+            elif key not in NUMERIC_KEYS:
+                cell.number_format = "@"
         if key == "meta.schema":
             hint = "Не удаляйте эту строку."
             if sample:
