@@ -24,13 +24,14 @@ KPP_RE = re.compile(r"^(?:[0-9][1-9]|[1-9][0-9])[0-9]{2}[0-9A-Z]{2}[0-9]{3}$")
 TARE_2 = re.compile(r"^[0-9A-Z]{2}$")
 MASS_METHOD = {"01", "02", "03"}
 ZONE = "+03:00"
-PROGRAM = "EPD-Service 0.2.1"
+PROGRAM = "EPD-Service 0.2.2"
 
 
 class DocumentIncomplete(Exception):
     def __init__(self, fields: list[str]):
         self.fields = list(fields)
-        super().__init__("Не заполнены обязательные поля: " + ", ".join(self.fields))
+        listed = ", ".join(self.fields)
+        super().__init__("Не заполнены обязательные поля: " + listed)
 
 
 class Gaps:
@@ -243,19 +244,38 @@ def add_identity(parent, party: Party) -> None:
     SubElement(holder, "СвЮЛУч", attrs)
 
 
-def add_address_info(parent, address: str, *, wrapper: str | None, info_tag: str, country_name: bool) -> None:
+def add_address_info(
+    parent,
+    address: str,
+    *,
+    wrapper: str | None,
+    info_tag: str,
+    country_code: str,
+    country_name: str = "",
+) -> None:
     target = SubElement(parent, wrapper) if wrapper else parent
-    attrs = {"КодСтр": "643", "АдрТекст": address.strip()}
+    attrs = {"КодСтр": country_code, "АдрТекст": address.strip()}
     if country_name:
-        attrs["НаимСтр"] = "Россия"
+        attrs["НаимСтр"] = country_name
     SubElement(target, info_tag, attrs)
 
 
-def add_party_block(parent, tag: str, party: Party, *, contact_tag: str, phone_limit: int, with_address: bool) -> None:
+def add_party_block(
+    parent,
+    tag: str,
+    party: Party,
+    *,
+    contact_tag: str,
+    phone_limit: int,
+    with_address: bool,
+    country_code: str,
+) -> None:
     node = SubElement(parent, tag)
     add_identity(node, party)
     if with_address and (party.address or "").strip():
-        add_address_info(node, party.address, wrapper="Адрес", info_tag="АдрИнф", country_name=False)
+        add_address_info(
+            node, party.address, wrapper="Адрес", info_tag="АдрИнф", country_code=country_code
+        )
     contact = SubElement(node, contact_tag)
     SubElement(contact, "Тлф").text = phone(party.phone, phone_limit)
 
@@ -269,6 +289,35 @@ def norms(card: ShipmentCard) -> str:
         if notes:
             return notes
     return ""
+
+
+def require_choice(gaps: Gaps, value, allowed: set[str], label: str, blocked: set[str] | None = None) -> str:
+    """A schema code the person chose. A value that needs a block we do not emit is refused."""
+    text = "" if value is None else str(value).strip()
+    if text not in allowed:
+        gaps.add(label)
+        return ""
+    if text in (blocked or set()):
+        gaps.add(f"{label}: значение «{text}» требует дополнительный блок, которого нет на карточке рейса")
+        return ""
+    return text
+
+
+def require_bool_choice(gaps: Gaps, value, label: str, *, block_true: bool = False) -> str:
+    if value is True or value is False:
+        if value and block_true:
+            gaps.add(f"{label}: значение «да» требует дополнительный блок, которого нет на карточке рейса")
+            return ""
+        return "1" if value else "0"
+    return require_choice(gaps, value, {"0", "1"}, label, {"1"} if block_true else set())
+
+
+def require_country_code(gaps: Gaps, value: str | None, label: str) -> str:
+    text = (value or "").strip()
+    if not re.fullmatch(r"\d{3}", text):
+        gaps.add(label)
+        return ""
+    return text
 
 
 def require_text(gaps: Gaps, value: str | None, label: str) -> None:

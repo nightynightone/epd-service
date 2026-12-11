@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from epd_service.api.main import app
 from epd_service.feedback import mask_secrets
+from tests.session_login import login_work
 
 TOKEN = "github_pat_testtokenvalue123"
 REPO = "nightynightone/epd-service"
@@ -160,12 +161,38 @@ def test_github_api_error(client, monkeypatch):
     assert "[скрыто]" in detail
 
 
+def test_work_mode_does_not_post_to_the_public_tracker(client, monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", TOKEN)
+    monkeypatch.delenv("EPD_ALLOW_PUBLIC_FEEDBACK", raising=False)
+    calls = _install(monkeypatch)
+    login_work(client, monkeypatch)
+    response = client.post("/feedback", data={
+        "page": "/intake",
+        "text": "Водитель Образцов, договор Договор-образец, госномер А000АА77",
+    })
+    assert response.status_code == 403
+    assert "публичный трекер" in response.json()["detail"]
+    assert calls == []
+
+    monkeypatch.setenv("EPD_ALLOW_PUBLIC_FEEDBACK", "1")
+    allowed = client.post("/feedback", data={"page": "/intake", "text": "Проверка флага, без реквизитов"})
+    assert allowed.status_code == 200, allowed.text
+    assert len([item for item in calls if str(item["url"]).endswith("/issues")]) == 1
+
+
 def test_pages_have_the_button(client):
-    for path in ("/intake", "/client"):
+    for path in ("/intake", "/client", "/excel"):
         page = client.get(path)
         assert page.status_code == 200
+        assert 'src="/version.js"' in page.text
+    for path in ("/intake", "/client"):
+        page = client.get(path)
         assert "Сообщить о проблеме" in page.text
         assert 'src="/feedback.js"' in page.text
+    version = client.get("/version.js")
+    assert version.status_code == 200
+    assert version.headers["cache-control"] == "no-store"
+    assert "Вышла новая версия" in version.text
     script = client.get("/feedback.js")
     assert script.status_code == 200
     assert script.headers["cache-control"] == "no-store"

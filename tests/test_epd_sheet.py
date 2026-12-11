@@ -69,6 +69,8 @@ def _values(**overrides):
         "shipper.index": "000005",
         "shipper.region_code": "00",
         "shipper.phone": "+7-000-000-00-05",
+        "shipper.signatory_fio": "Образцов Артём Учебнович",
+        "shipper.signatory_position": "Директор склада",
         "shipper.contact_person": "Диспетчер склада",
         "shipper.edo_id": "2BM-9696000575-969605001-000000000000000000005",
         "consignee.type": "ЮЛ",
@@ -88,10 +90,10 @@ def _values(**overrides):
         "carrier.phone": "+7-000-000-00-04",
         "carrier.edo_id": "2BM-9696000409-969604001-000000000000000000004",
         "carrier.signatory_fio": "Образцова Мария Учебна",
-        "roles.go_is_forwarder": "да",
-        "roles.loader_same_as_go": "2",
-        "roles.owner_same_as_go": "2",
-        "roles.notify_on_arrival": "да",
+        "roles.go_is_forwarder": "нет",
+        "roles.loader_same_as_go": "1",
+        "roles.owner_same_as_go": "1",
+        "roles.notify_on_arrival": "нет",
         "roles.forwarder_takes_cargo": "нет",
         "roles.redirect_party": "Грузоотправитель",
         "load.address": "000008, г. Примерск, ул. Образцовая, д. 8",
@@ -120,6 +122,20 @@ def _values(**overrides):
         "cargo.value_rub": 8500000,
         "cargo.currency_code": "643",
         "cargo.origin_country": "643, Россия",
+        "cargo.origin_country_name": "Россия",
+        "cargo.dangerous": "0",
+        "cargo.restricted": "0",
+        "cargo.state_system": "0",
+        "cargo.has_packaging": "0",
+        "cargo.has_hs_code": "0",
+        "cargo.transport_sign": "0",
+        "address.country_code": "643",
+        "address.country_name": "Россия",
+        "doc.cargo_docs": "0",
+        "doc.operation": "Передача груза водителю",
+        "doc.fact_title": "Транспортная накладная, информация грузоотправителя",
+        "signer.authority": "1",
+        "signer.status": "1",
         "cargo.marking": "Отсутствует",
         "cargo.condition": "Без видимых повреждений",
         "cargo.temperature": "нет",
@@ -271,11 +287,11 @@ def _assert_mapped(card):
     assert card.carrier.signer == "Образцова Мария Учебна"
     assert card.carrier_signatory == "Образцова Мария Учебна"
 
-    assert card.go_is_forwarder is True
+    assert card.go_is_forwarder is False
     assert card.forwarder_takes_cargo is False
-    assert card.notify_on_arrival is True
-    assert card.loader_same_as_go == "2"
-    assert card.owner_same_as_go == "2"
+    assert card.notify_on_arrival is False
+    assert card.loader_same_as_go == "1"
+    assert card.owner_same_as_go == "1"
 
     assert "Образцовая" in card.loading_address
     assert "Учебная" in card.unloading_address
@@ -402,7 +418,8 @@ def test_keys_without_marker_still_select_the_first_matching_sheet(tmp_path):
     with pytest.raises(ExcelTemplateError) as ten_keys:
         excel_to_card(str(border))
     assert "Не заполнены обязательные поля" in str(ten_keys.value)
-    assert "load.address" in str(ten_keys.value)
+    assert "Погрузка → Адрес погрузки" in str(ten_keys.value)
+    assert "load.address" not in str(ten_keys.value)
     assert "Доступные листы" not in str(ten_keys.value)
 
     fewer = {key: _values()[key] for key in PE_REQUIRED_KEYS[: MIN_EPD_KEYS - 1]}
@@ -440,8 +457,8 @@ def test_missing_required_key_lists_the_key_and_manager_label(tmp_path):
     with pytest.raises(ExcelTemplateError) as exc:
         excel_to_card(str(path))
     message = str(exc.value)
-    assert "client.inn" in message
-    assert "ИНН" in message
+    assert "Заказчик → ИНН" in message
+    assert "client.inn" not in message
     assert "Не заполнены обязательные поля" in message
 
 
@@ -452,7 +469,8 @@ def test_plate_length_and_non_numeric_weight_are_rejected(tmp_path):
     _write(path, [("ДАННЫЕ", _rows(long_plate))])
     with pytest.raises(ExcelTemplateError) as plate_error:
         excel_to_card(str(path))
-    assert "vehicle.plate" in str(plate_error.value)
+    assert "Водитель и ТС → Госномер тягача" in str(plate_error.value)
+    assert "vehicle.plate" not in str(plate_error.value)
     assert "9" in str(plate_error.value)
 
     bad_weight = _values()
@@ -464,8 +482,9 @@ def test_plate_length_and_non_numeric_weight_are_rejected(tmp_path):
     with pytest.raises(ExcelTemplateError) as weight_error:
         excel_to_card(str(weight_path))
     text = str(weight_error.value)
-    assert "cargo.weight_gross_kg" in text
-    assert "cargo.volume_m3" in text
+    assert "Груз → Масса брутто, кг" in text
+    assert "Груз → Объём, м³" in text
+    assert "cargo.weight_gross_kg" not in text
     assert "число" in text
 
 
@@ -679,16 +698,18 @@ def test_ezz_and_etrn_report_their_own_missing_keys(client, tmp_path):
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
     assert ezz.status_code == 400
     ezz_detail = ezz.json()["detail"]
-    assert "carrier.inn" in ezz_detail
-    assert "vehicle.capacity_t" in ezz_detail
+    assert "Перевозчик → ИНН" in ezz_detail
+    assert "Водитель и ТС → Грузоподъёмность, т" in ezz_detail
+    assert "carrier.inn" not in ezz_detail
     assert "Не заполнены обязательные поля" in ezz_detail
 
     etrn = client.post(f"/shipments/{shipment_id}/documents/etrn")
     assert etrn.status_code == 400
     etrn_detail = etrn.json()["detail"]
-    assert "driver.last_name" in etrn_detail
-    assert "vehicle.ownership" in etrn_detail
-    assert "vehicle.plate" in etrn_detail
+    assert "Водитель и ТС → Фамилия" in etrn_detail
+    assert "Водитель и ТС → Тип владения ТС" in etrn_detail
+    assert "Водитель и ТС → Госномер тягача" in etrn_detail
+    assert "vehicle.ownership" not in etrn_detail
 
 
 def test_inn_warning_is_returned_with_the_upload(client, tmp_path):

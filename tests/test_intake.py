@@ -239,7 +239,11 @@ def test_directory_auto_enrichment_keeps_existing_values():
     assert prepared["driver_match"]["key"] == "Образцов А.У. А000АА77"
     missing_keys = {item["key"] for item in prepared["missing"]["pe1"]["fields"]}
     assert {"contract.number", "contract.date", "client.signatory_fio", "cargo.weight_net_kg"} <= missing_keys
-    assert any(item["key"] == "vehicle.ownership" for item in prepared["missing"]["etrn"]["fields"])
+    etrn_missing = {item["key"] for item in prepared["missing"]["etrn"]["fields"]}
+    assert "vehicle.ownership" in etrn_missing
+    assert not str(prepared["projected"].get("vehicle.ownership") or "").strip()
+    assert not str(prepared["driver"].get("ownership") or "").strip()
+    assert prepared["projected"].get("vehicle.body_type") != "грузовой"
 
     parties = prepared["directory"]["counterparties"]
     inns = [item.get("inn") for item in parties]
@@ -433,11 +437,15 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
 
     xml = client.post("/intake/xml?document=pe1", json=body)
     assert xml.status_code == 400
-    assert "contract.number" in xml.json()["detail"]
-    assert "cargo.weight_net_kg" in xml.json()["detail"]
+    assert "Заказчик → Номер договора ТЭО" in xml.json()["detail"]
+    assert "Груз → Масса нетто, кг" in xml.json()["detail"]
+    assert "contract.number" not in xml.json()["detail"]
     etrn = client.post("/intake/xml?document=etrn", json=body)
     assert etrn.status_code == 400
-    assert "Тип владения ТС" in etrn.json()["detail"]
+    detail = etrn.json()["detail"]
+    assert "Водитель и ТС → Тип владения ТС" in detail
+    assert "vehicle.ownership" not in detail
+    assert "карточка рейса (/intake)" in detail
     assert client.post("/intake/parse/order").status_code == 400
 
 
@@ -646,7 +654,26 @@ def test_second_live_files_review_xlsm_and_pe1_xml(client):
     }
     body["shipment"]["contract.number"] = "ТЕО-ОБРАЗЕЦ"
     body["shipment"]["contract.date"] = "2026-01-15"
+    body["shipment"]["contract.name"] = "Договор ТЭО"
     body["shipment"]["cargo.weight_net_kg"] = 400
+    body["shipment"].update({
+        "cargo.marking": "Отсутствует",
+        "cargo.origin_country": "643",
+        "cargo.origin_country_name": "Россия",
+        "address.country_code": "643",
+        "address.country_name": "Россия",
+        "vehicle.kind": "1",
+        "doc.cargo_docs": "0",
+        "roles.notify_on_arrival": "0",
+        "cargo.transport_sign": "0",
+        "cargo.dangerous": "0",
+        "cargo.restricted": "0",
+        "cargo.state_system": "0",
+        "cargo.has_packaging": "0",
+        "cargo.has_hs_code": "0",
+        "signer.authority": "1",
+    })
+    body["driver"]["kind"] = "1"
     body["parties"]["client"]["signatory_fio"] = "Образцов Артём Учебнович"
     review = client.post("/intake/review", json=body)
     assert review.status_code == 200

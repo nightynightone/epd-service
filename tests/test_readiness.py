@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from epd_service.adapters.epd_sheet import ensure_document_ready
+from epd_service.adapters.epd_sheet import document_check_keys, ensure_document_ready
 from epd_service.adapters.excel import ExcelTemplateError
 from epd_service.api.main import app
 from epd_service.generators.ezz import generate_ezz
@@ -59,12 +59,29 @@ def _ready_card(**kwargs) -> ShipmentCard:
         "consignee": _party(inn="9696000328", kpp="969603001"),
         "loading_date": date(2026, 12, 1),
         "contract_number": "ТЕО-ОБРАЗЕЦ",
+        "contract_name": "Договор транспортной экспедиции",
         "contract_date": date(2026, 1, 15),
+        "vehicle_type": "1",
+        "vehicle_kind": "1",
+        "address_country_code": "643",
+        "address_country_name": "Россия",
+        "cargo_docs": "0",
+        "transport_sign": "0",
+        "signer_authority": "1",
+        "notify_on_arrival": False,
         "cargo_items": [CargoItem(
             name="Образец груза",
+            places=1,
             weight_gross=480,
             weight_net=400,
             marking="Отсутствует",
+            country_code="643",
+            origin_country_name="Россия",
+            dangerous="0",
+            restricted="0",
+            state_system="0",
+            has_packaging="0",
+            has_hs_code="0",
         )],
     }
     data.update(kwargs)
@@ -94,10 +111,11 @@ def test_contract_and_signer_are_required_and_emitted_when_present():
     with pytest.raises(ExcelTemplateError) as exc:
         ensure_document_ready(bare, "pe1")
     text = str(exc.value)
-    assert "contract.number" in text
-    assert "contract.date" in text
-    assert "client.signatory_fio" in text
-    assert "cargo.weight_net_kg" in text
+    assert "Заказчик → Номер договора ТЭО" in text
+    assert "Заказчик → Дата договора ТЭО" in text
+    assert "Заказчик → Подписант" in text
+    assert "Груз → Масса нетто, кг" in text
+    assert "contract.number" not in text
 
     filled = _ready_card(
         customer=_party(
@@ -109,11 +127,20 @@ def test_contract_and_signer_are_required_and_emitted_when_present():
         contract_date=date(2026, 1, 15),
         cargo_items=[CargoItem(
             name="Образец груза",
+            places=1,
             weight_gross=480,
             weight_net=400,
             marking="Отсутствует",
+            country_code="643",
+            origin_country_name="Россия",
+            dangerous="0",
+            restricted="0",
+            state_system="0",
+            has_packaging="0",
+            has_hs_code="0",
         )],
         source_keys={
+            **{key: "заполнено" for key in document_check_keys("pe1")},
             "doc.number": "ОБРАЗЕЦ-1",
             "doc.date": "01.12.2026",
             "client.name": "ООО «Образец»",

@@ -13,6 +13,7 @@ from ..generators.etrn import generate_etrn
 from ..adapters.excel import excel_to_card, ExcelTemplateError
 from ..adapters.epd_sheet import ensure_document_ready
 from ..auth import COOKIE, MAX_AGE, issue_session, require_work
+from ..buildinfo import VERSION, info as build_info
 import io
 import logging
 import re
@@ -60,7 +61,7 @@ def _json_error(exc: Exception) -> JSONResponse:
 app = FastAPI(
     title="EPD Service",
     description="Сервис подготовки электронных перевозочных документов по правилам ФНС (прототип)",
-    version="0.2.1"
+    version=VERSION
 )
 
 # Added first so it stays inside CORSMiddleware (last add_middleware is outermost).
@@ -76,6 +77,11 @@ app.add_middleware(
 app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 
 shipments: dict[str, ShipmentCard] = {}
+
+
+@app.get("/version")
+def version():
+    return build_info()
 
 
 @app.get("/")
@@ -190,7 +196,10 @@ async def create_from_excel(request: Request, file: UploadFile = File(...)):
         tmp_path = tmp.name
     try:
         try:
-            card = excel_to_card(tmp_path)
+            from ..defaults import load_company_defaults, rules_enabled
+
+            saved = load_company_defaults()
+            card = excel_to_card(tmp_path, saved=saved, vehicle_rules=rules_enabled(saved))
         except ExcelTemplateError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         shipment_id = _shipment_id(card.number)

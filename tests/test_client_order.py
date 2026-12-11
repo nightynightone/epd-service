@@ -100,7 +100,9 @@ def test_text_review_excel_round_trip(client, monkeypatch):
     assert shipment["cargo.dimensions"] == "130*80*170 см"
     assert shipment["cargo.special_conditions"] == "выгрузка по времени"
     assert "Образцов" in shipment["doc.route"]
-    assert review["missing"]["pe1"]["fields"] == []
+    pe1_gap = review["missing"]["pe1"]["fields"]
+    assert "cargo.name" not in {item["key"] for item in pe1_gap}
+    assert "vehicle.kind" in {item["key"] for item in pe1_gap}
 
     review["shipment"]["cargo.special_conditions"] = "выгрузка по времени, пропуск на склад"
     excel = client.post("/client/excel", json=review)
@@ -155,13 +157,16 @@ def test_client_xml_ok_and_missing(client, monkeypatch):
     _use_directory_company(monkeypatch)
     parsed = client.post("/client/parse", data={"text": ORDER_TEXT})
     review = parsed.json()
-    assert review["missing"]["pe1"]["fields"] == []
+    pe1_missing = review["missing"]["pe1"]["fields"]
+    assert pe1_missing
+    assert "cargo.name" not in {item["key"] for item in pe1_missing}
+    assert "vehicle.kind" in {item["key"] for item in pe1_missing}
 
     xml = client.post("/client/xml", json=review)
     assert xml.status_code == 400
     detail = xml.json()["detail"]
     assert "Не заполнены обязательные поля" in detail
-    assert "не проходит шаблон XSD" in detail
+    assert "карточка рейса (/intake)" in detail
     assert "0000000000" not in detail
     assert "000000000" not in detail
     assert shipments == {}
@@ -178,15 +183,18 @@ def test_client_xml_ok_and_missing(client, monkeypatch):
     refused = client.post("/client/xml", json=broken)
     assert refused.status_code == 400
     detail = refused.json()["detail"]
-    assert "cargo.name" in detail
-    assert "Наименование груза" in detail
+    assert "Груз → Наименование груза" in detail
+    assert "заявка (/client)" in detail
+    assert "карточка рейса (/intake)" in detail
+    assert "cargo.name" not in detail
     assert "Не заполнены обязательные поля" in detail
 
     empty = client.post("/client/xml", json={})
     assert empty.status_code == 400
     empty_detail = empty.json()["detail"]
-    assert "client.inn" in empty_detail
-    assert "cargo.name" in empty_detail
+    assert "Заказчик → ИНН" in empty_detail
+    assert "Груз → Наименование груза" in empty_detail
+    assert "client.inn" not in empty_detail
     assert "forwarder.inn" not in empty_detail
     assert "forwarder.name" not in empty_detail
     assert not os.path.exists(store)

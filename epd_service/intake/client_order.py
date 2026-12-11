@@ -22,6 +22,7 @@ from ..adapters.epd_sheet import (
     KNOWN_KEYS,
     NUMERIC_KEYS,
     SCHEMA_PREFIX,
+    describe_key,
     document_check_keys,
     TIME_KEYS,
 )
@@ -100,9 +101,49 @@ def forwarder_party(directory: dict | None = None) -> dict:
     return _copy_party(party_from_profile(directory.get("counterparties") or []))
 
 
-def public_order(payload: dict | None, directory: dict | None = None, *, use_profile: bool = True) -> dict:
-    """Parsed or edited order, with the company profile applied in work mode."""
+def _merge_defaults(order: dict, saved: dict | None) -> None:
+    """Write company defaults into empty order fields. ``saved`` is already loaded."""
+    if not saved:
+        return
+    from ..defaults import apply_to_values, rules_enabled
+
+    base = sheet_values(order)
+    filled = apply_to_values(base, saved, vehicle_rules=rules_enabled(saved))
+    parties = order.setdefault("parties", {})
+    shipment = dict(order.get("shipment") or {})
+    for key, value in filled.items():
+        if not _filled(value) or _filled(base.get(key)):
+            continue
+        role, _, field = key.partition(".")
+        if role in _PARTY_ROLES and field in _PARTY_FIELDS:
+            record = parties.setdefault(role, {})
+            if not _filled(record.get(field)):
+                record[field] = value
+            continue
+        if key in KNOWN_KEYS:
+            shipment[key] = value
+    order["shipment"] = shipment
+
+
+def public_order(
+    payload: dict | None,
+    directory: dict | None = None,
+    *,
+    use_profile: bool = True,
+    use_defaults: bool | None = None,
+) -> dict:
+    """Parsed or edited order, with the company profile applied in work mode.
+
+    Saved company defaults are applied only when ``use_defaults`` is true.
+    Callers pass that from the work session. A public request leaves them out.
+    """
     order = apply_forwarder(normalize_order(payload), directory, use_profile=use_profile)
+    if use_defaults is None:
+        use_defaults = use_profile
+    if use_defaults:
+        from ..defaults import load_company_defaults
+
+        _merge_defaults(order, load_company_defaults())
     order["missing"] = {
         "pe1": {
             "title": "Поручение экспедитору (ПЭ)",
@@ -206,29 +247,29 @@ def missing_for_document(order: dict, document: str) -> list[dict]:
         return missing_fields(order)
     values = sheet_values(order)
     missing = []
-    for key in document_check_keys(document):
+    for key in document_check_keys(document, values):
         if not _filled(values.get(key)):
-            missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+            missing.append(describe_key(key))
     return missing
 
 
 def missing_fields(order: dict) -> list[dict]:
     values = sheet_values(order)
     missing = []
-    for key in document_check_keys("pe1"):
+    for key in document_check_keys("pe1", values):
         if not _filled(values.get(key)):
-            missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+            missing.append(describe_key(key))
     for role in _KPP_ROLES:
         if not _kpp_required(order, role):
             continue
         key = f"{role}.kpp"
         if not _filled(values.get(key)):
-            missing.append({"key": key, "label": KEY_LABELS.get(key, key)})
+            missing.append(describe_key(key))
     for role in _PARTY_ROLES:
         party = (order.get("parties") or {}).get(role) or {}
         if needs_ip_confirm(party.get("name") or "", party.get("inn") or "", party.get("type") or ""):
             key = f"{role}.type"
-            missing.append({"key": key, "label": KEY_LABELS.get(key, "подтвердите ИП")})
+            missing.append(describe_key(key, {key: "Тип"}))
     return missing
 
 

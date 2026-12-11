@@ -8,11 +8,11 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
-from ..adapters.epd_sheet import _format_missing
-from ..adapters.excel import ExcelTemplateError, excel_to_card
+from ..adapters.epd_sheet import describe_missing
+from ..adapters.excel import ExcelTemplateError
 from ..generators.etrn import generate_etrn
 from ..generators.ezz import generate_ezz
 from ..generators.pe1 import generate_pe1
@@ -21,6 +21,7 @@ from ..company import box_id
 from ..intake.assemble import prepare, render_xlsm
 from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
 from ..intake.demo_data import demo_directory
+from ..defaults import public_defaults, save_company_defaults
 from ..intake.directory import load_directory, save_directory, update_counterparty
 from ..intake.driver_parser import parse_driver_file, parse_driver_text
 from ..intake.common import sniff_bytes
@@ -56,6 +57,10 @@ class IntakeBody(BaseModel):
 class DirectoryBody(BaseModel):
     counterparties: list[dict[str, Any]]
     drivers: list[dict[str, Any]]
+
+
+class DefaultsBody(BaseModel):
+    values: dict[str, Any] = Field(default_factory=dict)
 
 
 def _intake_page():
@@ -95,9 +100,25 @@ def read_directory_endpoint(request: Request):
 @router.put("/intake/directory")
 def write_directory_endpoint(body: DirectoryBody, request: Request):
     require_work(request)
+    current = load_directory()
     data = {"counterparties": body.counterparties, "drivers": body.drivers}
+    if current.get("defaults"):
+        data["defaults"] = current["defaults"]
     save_directory(data)
     return {"status": "saved", "counterparties": len(body.counterparties), "drivers": len(body.drivers)}
+
+
+@router.get("/intake/defaults")
+def read_defaults_endpoint(request: Request):
+    require_work(request)
+    return public_defaults()
+
+
+@router.put("/intake/defaults")
+def write_defaults_endpoint(body: DefaultsBody, request: Request):
+    require_work(request)
+    saved = save_company_defaults(body.values)
+    return {"status": "saved", "saved": saved}
 
 
 class DirectoryUpdateBody(BaseModel):
@@ -187,9 +208,23 @@ async def parse_driver_endpoint(
     raise HTTPException(status_code=400, detail="Нужна карточка водителя: PDF или текст")
 
 
+def _company_defaults(request: Request):
+    """Saved company values for a work session. Public and demo requests get none."""
+    if not is_work(request):
+        return None
+    from ..defaults import load_company_defaults
+
+    return load_company_defaults()
+
+
 @router.post("/intake/review")
 def review_endpoint(body: IntakeBody, request: Request):
-    prepared = prepare(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    prepared = prepare(
+        body.model_dump(),
+        _directory_for(request),
+        use_profile=is_work(request),
+        saved=_company_defaults(request),
+    )
     if is_work(request):
         from ..trial import start_trial
 
@@ -199,7 +234,12 @@ def review_endpoint(body: IntakeBody, request: Request):
 
 @router.post("/intake/xlsm")
 def xlsm_endpoint(body: IntakeBody, request: Request):
-    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    prepared, blob = render_xlsm(
+        body.model_dump(),
+        _directory_for(request),
+        use_profile=is_work(request),
+        saved=_company_defaults(request),
+    )
     _finish_trial(request, body, "xlsm")
     number = prepared["values"].get("doc.number") or "ufz"
     return Response(
@@ -216,69 +256,66 @@ def xml_endpoint(body: IntakeBody, request: Request, document: str = "pe1"):
         raise HTTPException(status_code=400, detail="Документ: pe1, ezz или etrn")
     from .main import _ready, _shipment_id, shipments
 
-    prepared, blob = render_xlsm(body.model_dump(), _directory_for(request), use_profile=is_work(request))
+    prepared, _blob = render_xlsm(
+        body.model_dump(),
+        _directory_for(request),
+        use_profile=is_work(request),
+        saved=_company_defaults(request),
+    )
     gaps = (prepared.get("missing") or {}).get(document, {}).get("fields") or []
     if gaps:
         labels = {item["key"]: item["label"] for item in gaps}
-        raise HTTPException(
-            status_code=400,
-            detail=_format_missing([item["key"] for item in gaps], labels),
-        )
-    path = ""
+        text, items = describe_missing([item["key"] for item in gaps], labels)
+        return JSONResponse(status_code=400, content={"detail": text, "missing": items})
     try:
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".xlsm") as tmp:
-            tmp.write(blob)
-            path = tmp.name
-        try:
-            card = excel_to_card(path)
-        except ExcelTemplateError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        _ready(card, document)
-        shipment_id = _shipment_id(card.number)
-        if is_work(request):
-            shipments[shipment_id] = card
-        from .main import _document_xml, _fns_filename
+        from ..adapters.epd_sheet import card_from_mapping
 
-        if document == "pe1":
-            xml = _document_xml(
-                lambda: generate_pe1(card, _party_box(card.forwarder), _party_box(card.customer)),
-                "utf-8",
-            )
-            encoding = "utf-8"
-            filename = _fns_filename(xml, f"PE1_{shipment_id}.xml")
-        elif document == "ezz":
-            xml = _document_xml(
-                lambda: generate_ezz(card, _party_box(card.carrier), _party_box(card.forwarder)),
-                "windows-1251",
-            )
-            encoding = "windows-1251"
-            filename = _fns_filename(xml, f"EZZ_{shipment_id}.xml")
-        else:
-            xml = _document_xml(
-                lambda: generate_etrn(
-                    card,
-                    _party_box(card.carrier),
-                    _party_box(card.consignee),
-                    _party_box(card.forwarder),
-                ),
-                "windows-1251",
-            )
-            encoding = "windows-1251"
-            filename = _fns_filename(xml, f"ETRN_{shipment_id}.xml")
-        headers = {
-            "Content-Disposition": _content_disposition(filename),
-            "X-Shipment-Id": shipment_id,
-        }
-        headers.update(_xsd_headers(document, xml, encoding))
-        _finish_trial(request, body, document)
-        return Response(
-            content=xml.encode(encoding),
-            media_type="application/xml",
-            headers=headers,
+        card = card_from_mapping(prepared["projected"])
+    except ExcelTemplateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _ready(card, document)
+    shipment_id = _shipment_id(card.number)
+    if is_work(request):
+        shipments[shipment_id] = card
+    from .main import _document_xml, _fns_filename
+
+    if document == "pe1":
+        xml = _document_xml(
+            lambda: generate_pe1(card, _party_box(card.forwarder), _party_box(card.customer)),
+            "utf-8",
         )
-    finally:
-        if path and os.path.exists(path):
-            os.unlink(path)
+        encoding = "utf-8"
+        filename = _fns_filename(xml, f"PE1_{shipment_id}.xml")
+    elif document == "ezz":
+        xml = _document_xml(
+            lambda: generate_ezz(card, _party_box(card.carrier), _party_box(card.forwarder)),
+            "windows-1251",
+        )
+        encoding = "windows-1251"
+        filename = _fns_filename(xml, f"EZZ_{shipment_id}.xml")
+    else:
+        xml = _document_xml(
+            lambda: generate_etrn(
+                card,
+                _party_box(card.carrier),
+                _party_box(card.consignee),
+                _party_box(card.forwarder),
+            ),
+            "windows-1251",
+        )
+        encoding = "windows-1251"
+        filename = _fns_filename(xml, f"ETRN_{shipment_id}.xml")
+    headers = {
+        "Content-Disposition": _content_disposition(filename),
+        "X-Shipment-Id": shipment_id.encode("ascii", "ignore").decode("ascii") or "shipment",
+    }
+    headers.update(_xsd_headers(document, xml, encoding))
+    _finish_trial(request, body, document)
+    return Response(
+        content=xml.encode(encoding),
+        media_type="application/xml",
+        headers=headers,
+    )
 
 
 def _xsd_headers(document: str, xml: str, encoding: str) -> dict:

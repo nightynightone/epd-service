@@ -72,6 +72,86 @@ ETRN_EXTRA_KEYS = (
     "load.time_from",
 )
 
+# XSD values that used to be written as constants. They are required on the
+# branch this service emits, and a constant is not a source.
+PE_XSD_KEYS = (
+    "load.date_from",
+    "cargo.places",
+    "cargo.weight_gross_kg",
+    "cargo.marking",
+    "cargo.origin_country",
+    "cargo.origin_country_name",
+    "address.country_code",
+    "address.country_name",
+    "vehicle.kind",
+    "contract.name",
+    "doc.cargo_docs",
+    "roles.notify_on_arrival",
+    "cargo.transport_sign",
+    "cargo.dangerous",
+    "cargo.restricted",
+    "cargo.state_system",
+    "cargo.has_packaging",
+    "cargo.has_hs_code",
+    "signer.authority",
+)
+EZZ_XSD_KEYS = (
+    "doc.func",
+    "pickup.address",
+    "pickup.datetime",
+    "cargo.food_flag",
+    "cargo.condition",
+    "cargo.package_code",
+    "cargo.places",
+    "cargo.mass_method",
+    "cargo.volume_m3",
+    "cargo.distributable",
+    "cargo.divisible",
+    "cargo.weight_gross_kg",
+    "cargo.height_m",
+    "cargo.length_m",
+    "cargo.width_m",
+    "cargo.special_conditions",
+    "vehicle.body_type",
+    "vehicle.volume_m3",
+    "address.country_code",
+    "shipper.phone",
+    "carrier.phone",
+    "shipper.signatory_fio",
+    "shipper.signatory_position",
+    "signer.authority",
+)
+ETRN_XSD_KEYS = (
+    "cargo.condition",
+    "cargo.packaging",
+    "cargo.package_code",
+    "cargo.places",
+    "cargo.marking",
+    "cargo.mass_method",
+    "cargo.weight_gross_kg",
+    "cargo.special_conditions",
+    "vehicle.body_type",
+    "vehicle.volume_m3",
+    "address.country_code",
+    "roles.redirect_party",
+    "roles.go_is_forwarder",
+    "roles.loader_same_as_go",
+    "roles.owner_same_as_go",
+    "load.arrived_at",
+    "load.departed_at",
+    "doc.operation",
+    "doc.fact_title",
+    "signer.status",
+    "shipper.phone",
+    "consignee.phone",
+    "carrier.phone",
+    "shipper.signatory_fio",
+)
+LEASE_KEYS = (
+    "vehicle.lease_name",
+    "vehicle.lease_number",
+    "vehicle.lease_date",
+)
 EZZ_REQUIRED_KEYS = PE_REQUIRED_KEYS + EZZ_EXTRA_KEYS
 ETRN_REQUIRED_KEYS = PE_REQUIRED_KEYS + ETRN_EXTRA_KEYS
 
@@ -82,17 +162,32 @@ DOCUMENT_REQUIRED_KEYS = {
 }
 
 
-def document_check_keys(document: str) -> tuple:
+def document_check_keys(document: str, values: dict | None = None) -> tuple:
     """Keys the readiness list treats as required for this document.
 
-    ПЭ adds the elements the published order marks as obligatory. ЭЗЗ and
-    ЭТрН stay on their existing lists: their official schemas, where we have
-    one, are applied to the XML itself rather than guessed here.
+    The extra tuples are the XSD attributes this service used to fill with a
+    constant. ОснАрЛиз is minOccurs 0. It is required only when the ownership
+    code is 3, 4 or 5 — the schema's condition for a lease, finance lease or
+    gratuitous-use document. Ownership 1 and 2 omit the element.
     """
-    required = DOCUMENT_REQUIRED_KEYS.get(document, ())
+    required = list(DOCUMENT_REQUIRED_KEYS.get(document, ()))
     if document == "pe1":
-        return required + PE_FORMAT_KEYS
-    return required
+        required.extend(PE_FORMAT_KEYS)
+        required.extend(PE_XSD_KEYS)
+    elif document == "ezz":
+        required.extend(EZZ_XSD_KEYS)
+    elif document == "etrn":
+        required.extend(ETRN_XSD_KEYS)
+        ownership = str((values or {}).get("vehicle.ownership") or "").strip()
+        if ownership in {"3", "4", "5"}:
+            required.extend(LEASE_KEYS)
+    return tuple(dict.fromkeys(required))
+
+
+def possible_check_keys(document: str) -> tuple:
+    """Every key the readiness list can name, including the conditional ones."""
+    keys = list(document_check_keys(document, {"vehicle.ownership": "3"}))
+    return tuple(dict.fromkeys(keys))
 
 PARTY_PREFIXES = ("client", "forwarder", "shipper", "consignee", "carrier")
 
@@ -165,12 +260,29 @@ _OTHER_LABELS = {
     "cargo.dimensions": "Габариты",
     "cargo.value_rub": "Объявленная стоимость, руб",
     "cargo.currency_code": "Код валюты",
-    "cargo.origin_country": "Страна происхождения",
+    "cargo.origin_country": "Код страны происхождения",
     "cargo.marking": "Маркировка",
     "cargo.condition": "Состояние груза",
     "cargo.temperature": "Температурный режим",
     "cargo.seal": "Пломба",
     "cargo.special_conditions": "Особые условия",
+    "cargo.origin_country_name": "Страна происхождения",
+    "cargo.dangerous": "Опасный груз",
+    "cargo.restricted": "Изъятые или ограниченные вещества",
+    "cargo.state_system": "Учет в государственной системе",
+    "cargo.has_packaging": "Наличие упаковки",
+    "cargo.has_hs_code": "Код ТН ВЭД",
+    "cargo.transport_sign": "Признак перевозки",
+    "address.country_code": "Код страны адреса",
+    "address.country_name": "Страна адреса",
+    "doc.cargo_docs": "Документы на груз",
+    "doc.operation": "Содержание операции",
+    "doc.fact_title": "Наименование по факту хозяйственной жизни",
+    "signer.authority": "Полномочия подписанта",
+    "signer.status": "Статус подписанта",
+    "vehicle.lease_name": "Основание владения: документ",
+    "vehicle.lease_number": "Основание владения: номер",
+    "vehicle.lease_date": "Основание владения: дата",
     "cargo.loading_method": "Способ погрузки",
     "cargo.documents": "Сопроводительные документы",
     "cargo.hs_code": "Товарный код",
@@ -251,6 +363,7 @@ DATE_KEYS = frozenset({
     "driver.passport_issued_date",
     "driver.license_date",
     "insurance.policy_date",
+    "vehicle.lease_date",
 })
 TIME_KEYS = frozenset({
     "load.time_from",
@@ -384,7 +497,14 @@ def find_universal_sheet(sheets: list):
     return sheet, "EPD-SHEET v1", [warning]
 
 
-def card_from_universal(sheet: SheetView, marker: str, notes: list) -> ShipmentCard:
+def card_from_universal(
+    sheet: SheetView,
+    marker: str,
+    notes: list,
+    *,
+    saved: dict | None = None,
+    vehicle_rules: bool = False,
+) -> ShipmentCard:
     from .excel import ExcelTemplateError
 
     values, labels = _read_kv(sheet)
@@ -392,6 +512,7 @@ def card_from_universal(sheet: SheetView, marker: str, notes: list) -> ShipmentC
     problems = []
     norm = dict(values)
     _normalize(norm, values, labels, warnings, problems)
+    _fill_defaults(norm, values, saved=saved, vehicle_rules=vehicle_rules)
     numbers = _read_numbers(values, labels, problems)
     dates = _read_dates(norm, labels, problems)
     times = _read_times(norm, labels, problems)
@@ -406,6 +527,40 @@ def card_from_universal(sheet: SheetView, marker: str, notes: list) -> ShipmentC
     return card
 
 
+def card_from_mapping(
+    values: dict,
+    marker: str = "EPD-SHEET v1",
+    *,
+    saved: dict | None = None,
+    vehicle_rules: bool = False,
+) -> ShipmentCard:
+    """Build a card from the trip projection, including keys the УФЗ sheet has no row for.
+
+    The workbook is still rendered. Keys that are not on the template would be
+    dropped by a round-trip through the sheet, so the XML uses this mapping.
+    """
+    from .excel import ExcelTemplateError
+
+    raw = {
+        key: value
+        for key, value in (values or {}).items()
+        if key in KNOWN_KEYS or str(key).startswith("sel.")
+    }
+    warnings: list[str] = []
+    problems: list[str] = []
+    norm = dict(raw)
+    labels = dict(KEY_LABELS)
+    _normalize(norm, raw, labels, warnings, problems)
+    _fill_defaults(norm, raw, saved=saved, vehicle_rules=vehicle_rules)
+    numbers = _read_numbers(raw, labels, problems)
+    dates = _read_dates(norm, labels, problems)
+    times = _read_times(norm, labels, problems)
+    pickup = _read_pickup(norm, labels, problems)
+    if problems:
+        raise ExcelTemplateError(_compose_error([], labels, problems, warnings))
+    return _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings)
+
+
 def ensure_document_ready(card: ShipmentCard, document: str) -> None:
     """400-style error when an EPD-SHEET card is missing keys for this document.
 
@@ -417,7 +572,7 @@ def ensure_document_ready(card: ShipmentCard, document: str) -> None:
     version = (card.schema_version or "").casefold()
     if not version.startswith("epd-sheet"):
         return
-    required = document_check_keys(document)
+    required = document_check_keys(document, card.source_keys)
     if not required and document not in DOCUMENT_REQUIRED_KEYS:
         return
     missing = [key for key in required if not (card.source_keys.get(key) or "").strip()]
@@ -523,6 +678,27 @@ def _text_value(value) -> str:
     return _stringify(value)
 
 
+def _fill_defaults(
+    norm: dict,
+    mirror: dict | None = None,
+    *,
+    saved: dict | None = None,
+    vehicle_rules: bool = False,
+) -> None:
+    """Apply an explicit company dict. An empty call leaves the sheet unchanged."""
+    if not saved and not vehicle_rules:
+        return
+    from ..defaults import apply_to_values
+
+    filled = apply_to_values(norm, saved, vehicle_rules=vehicle_rules)
+    for key, value in filled.items():
+        if _is_filled(norm.get(key)) or not _is_filled(value):
+            continue
+        norm[key] = value
+        if mirror is not None and not _is_filled(mirror.get(key)):
+            mirror[key] = value
+
+
 def _is_filled(value) -> bool:
     if value is None:
         return False
@@ -535,16 +711,33 @@ def _was_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def describe_key(key: str, labels: dict | None = None) -> dict:
+    """Russian section and name. The technical key stays on the record, not in front of the text."""
+    from ..fields import field_place
+
+    provided = (labels or {}).get(key) or ""
+    catalog = KEY_LABELS.get(key) or ""
+    section, title = field_place(key, catalog or provided or key)
+    return {"key": key, "section": section, "label": title}
+
+
+def describe_missing(keys, labels: dict | None = None) -> tuple[str, list[dict]]:
+    items = [describe_key(key, labels) for key in keys]
+    from ..fields import entry_text
+
+    rendered = ", ".join(
+        f"{entry_text(item['key'])} → {item['section']} → {item['label']}" for item in items
+    )
+    return f"Не заполнены обязательные поля: {rendered}", items
+
+
 def _labeled(key: str, labels: dict) -> str:
-    label = (labels or {}).get(key) or KEY_LABELS.get(key) or ""
-    if label:
-        return f"{key} ({label})"
-    return key
+    item = describe_key(key, labels)
+    return f"{item['section']} → {item['label']}"
 
 
 def _format_missing(keys, labels: dict) -> str:
-    rendered = ", ".join(_labeled(key, labels) for key in keys)
-    return f"Не заполнены обязательные поля: {rendered}"
+    return describe_missing(keys, labels)[0]
 
 
 def _compose_error(missing, labels, problems, warnings) -> str:
@@ -824,7 +1017,7 @@ def _party(prefix: str, norm) -> Party:
         return _text_value(norm.get(f"{prefix}.{suffix}"))
 
     type_text = text("type")
-    name = text("name") or "Не указано"
+    name = text("name")
     inn = text("inn")
     party = _parse_party(name, inn, is_ip=_is_individual(type_text, name, inn))
     party.kpp = text("kpp") or None
@@ -862,9 +1055,14 @@ def _whole(number):
     return int(round(number))
 
 
-def _country(value) -> str:
-    match = re.search(r"\d{3}", _text_value(value))
-    return match.group(0) if match else "643"
+def _origin_parts(value) -> tuple[str, str]:
+    """Country code and the name typed next to it. Nothing is invented."""
+    text = _text_value(value)
+    match = re.search(r"\d{3}", text)
+    if not match:
+        return "", text.strip()
+    name = (text[:match.start()] + text[match.end():]).strip(" ,.-")
+    return match.group(0), name
 
 
 def _source_keys(norm, numbers, dates, times, pickup) -> dict:
@@ -910,10 +1108,13 @@ def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -
     carrier = _party_if_any("carrier", norm)
 
     places = _whole(numbers.get("cargo.places"))
-    if places is None or places < 1:
-        places = 1
     weight_gross = numbers.get("cargo.weight_gross_kg")
 
+    origin_code, origin_parsed = _origin_parts(norm.get("cargo.origin_country"))
+    origin_name = _text_value(norm.get("cargo.origin_country_name")) or origin_parsed
+    kind_text = _text_value(norm.get("vehicle.kind"))
+    from ..fields import vehicle_kind_code
+    kind_code = vehicle_kind_code(kind_text)
     make = _text_value(norm.get("vehicle.make"))
     plate = _text_value(norm.get("vehicle.plate"))
     vehicle = ", ".join(part for part in (make, plate) if part) or None
@@ -933,8 +1134,8 @@ def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -
         shipper=shipper,
         consignee=consignee,
         carrier=carrier,
-        loading_address=_text_value(norm.get("load.address")) or "Адрес погрузки не указан",
-        unloading_address=_text_value(norm.get("unload.address")) or "Адрес выгрузки не указан",
+        loading_address=_text_value(norm.get("load.address")),
+        unloading_address=_text_value(norm.get("unload.address")),
         loading_date=dates.get("load.date_from"),
         unloading_date=dates.get("unload.date_from"),
         loading_date_to=dates.get("load.date_to"),
@@ -952,12 +1153,18 @@ def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -
         loading_departed_at=_text_value(norm.get("load.departed_at")) or None,
         redirect_party=_text_value(norm.get("roles.redirect_party")) or None,
         cargo_items=[CargoItem(
-            name=_text_value(norm.get("cargo.name")) or "Груз",
+            name=_text_value(norm.get("cargo.name")),
             places=places,
             weight_gross=weight_gross,
             weight_net=numbers.get("cargo.weight_net_kg"),
             volume=numbers.get("cargo.volume_m3"),
-            country_code=_country(norm.get("cargo.origin_country")),
+            country_code=origin_code,
+            origin_country_name=origin_name or None,
+            dangerous=_text_value(norm.get("cargo.dangerous")) or None,
+            restricted=_text_value(norm.get("cargo.restricted")) or None,
+            state_system=_text_value(norm.get("cargo.state_system")) or None,
+            has_packaging=_text_value(norm.get("cargo.has_packaging")) or None,
+            has_hs_code=_text_value(norm.get("cargo.has_hs_code")) or None,
             packaging=_text_value(norm.get("cargo.packaging")) or None,
             dimensions=_text_value(norm.get("cargo.dimensions")) or None,
             package_code=_text_value(norm.get("cargo.package_code")) or None,
@@ -999,7 +1206,19 @@ def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -
         vehicle_capacity_t=numbers.get("vehicle.capacity_t"),
         vehicle_volume_m3=numbers.get("vehicle.volume_m3"),
         vehicle_sts=_text_value(norm.get("vehicle.sts")) or None,
-        vehicle_kind=_text_value(norm.get("vehicle.kind")) or None,
+        vehicle_type=kind_code,
+        vehicle_kind=kind_text or None,
+        address_country_code=_text_value(norm.get("address.country_code")) or None,
+        address_country_name=_text_value(norm.get("address.country_name")) or None,
+        cargo_docs=_text_value(norm.get("doc.cargo_docs")) or None,
+        transport_sign=_text_value(norm.get("cargo.transport_sign")) or None,
+        signer_authority=_text_value(norm.get("signer.authority")) or None,
+        signer_status=_text_value(norm.get("signer.status")) or None,
+        operation_text=_text_value(norm.get("doc.operation")) or None,
+        fact_title=_text_value(norm.get("doc.fact_title")) or None,
+        lease_doc_name=_text_value(norm.get("vehicle.lease_name")) or None,
+        lease_doc_number=_text_value(norm.get("vehicle.lease_number")) or None,
+        lease_doc_date=dates.get("vehicle.lease_date"),
         driver_name=driver_name,
         driver_last_name=driver_last or None,
         driver_first_name=driver_first or None,
