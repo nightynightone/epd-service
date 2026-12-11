@@ -156,6 +156,8 @@ def prepare(
 
     values = {}
     shipment = dict(payload.get("shipment") or {})
+    if "kind" not in driver_in and shipment.get("vehicle.kind") not in (None, ""):
+        driver_record["kind"] = shipment["vehicle.kind"]
     for key, value in shipment.items():
         if value not in (None, ""):
             values[key] = value

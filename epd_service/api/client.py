@@ -132,7 +132,7 @@ async def parse_client_order(
 def client_excel(body: ClientOrderBody, request: Request):
     work = is_work(request)
     order = public_order(_payload(body), use_profile=work)
-    content = workbook_bytes(order, use_profile=work)
+    content = workbook_bytes(order, use_profile=False)
     return _file(content, excel_filename(order.get("order_number") or ""), _XLSX)
 
 
@@ -148,7 +148,7 @@ def client_xml(body: ClientOrderBody, request: Request, document: str = "pe1"):
         labels = {item["key"]: item["label"] for item in missing}
         text, items = describe_missing([item["key"] for item in missing], labels)
         return JSONResponse(status_code=400, content={"detail": text, "missing": items})
-    path = _write_temp(workbook_bytes(order, use_profile=work))
+    path = _write_temp(workbook_bytes(order, use_profile=False))
     encoding = "utf-8" if document == "pe1" else "windows-1251"
     try:
         try:

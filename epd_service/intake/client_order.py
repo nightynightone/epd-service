@@ -137,6 +137,8 @@ def public_order(
     Saved company defaults are applied only when ``use_defaults`` is true.
     Callers pass that from the work session. A public request leaves them out.
     """
+    if use_profile and directory is None:
+        directory = load_directory()
     order = apply_forwarder(normalize_order(payload), directory, use_profile=use_profile)
     if use_defaults is None:
         use_defaults = use_profile
@@ -159,7 +161,7 @@ def public_order(
         },
     }
     forwarder = order["parties"]["forwarder"]
-    order["forwarder_locked"] = bool(use_profile and (forwarder.get("name") or forwarder.get("inn")))
+    order["forwarder_locked"] = bool(use_profile and forwarder_party(directory))
     if (forwarder.get("name") or forwarder.get("inn")) and not forwarder.get("edo_id"):
         note = (
             "У экспедитора нет идентификатора ЭДО. "
@@ -229,6 +231,13 @@ def apply_forwarder(order: dict, directory: dict | None = None, *, use_profile: 
                 message = "Экспедитор из текста заменён на экспедитора из профиля компании."
                 if message not in warnings:
                     warnings.append(message)
+            same_party = bool(incoming_inn and incoming_inn == found_inn) or (
+                not (incoming_inn and found_inn) and bool(incoming_name and incoming_name == found_name)
+            )
+            if same_party:
+                for key in ("edo_id", "signatory_fio", "signatory_position", "signatory_basis"):
+                    if incoming.get(key):
+                        found[key] = incoming[key]
             parties["forwarder"] = found
         else:
             if not incoming.get("name") and not incoming.get("inn"):

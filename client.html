@@ -96,6 +96,15 @@
     </div>
 
     <fieldset>
+      <legend>Договор ТЭО</legend>
+      <div class="row">
+        <div><label for="contract-name">Наименование</label><input id="contract-name" data-field-key="contract.name" type="text" autocomplete="off"></div>
+        <div><label for="contract-number">Номер</label><input id="contract-number" data-field-key="contract.number" type="text" autocomplete="off"></div>
+        <div><label for="contract-date">Дата</label><input id="contract-date" data-field-key="contract.date" type="date" autocomplete="off"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
       <legend>Заказчик (плательщик)</legend>
       <div class="row">
         <div><label for="client-name">Наименование</label><input id="client-name" data-field-key="client.name" autocomplete="off"></div>
@@ -108,6 +117,14 @@
         <div><label for="client-phone">Телефон</label><input id="client-phone" data-field-key="client.phone" autocomplete="off"></div>
         <div><label for="client-email">E-mail</label><input id="client-email" data-field-key="client.email" autocomplete="off"></div>
         <div><label for="client-contact">Контакт</label><input id="client-contact" data-field-key="client.contact_person" autocomplete="off"></div>
+      </div>
+      <div class="row">
+        <div><label for="client-edo_id">ID участника ЭДО</label><input id="client-edo_id" data-field-key="client.edo_id" type="text" autocomplete="off"></div>
+        <div><label for="client-signatory_fio">ФИО подписанта</label><input id="client-signatory_fio" data-field-key="client.signatory_fio" type="text" autocomplete="off"></div>
+        <div><label for="client-signatory_position">Должность подписанта</label><input id="client-signatory_position" data-field-key="client.signatory_position" type="text" autocomplete="off"></div>
+        <div><label for="client-signatory_basis">Основание полномочий</label><input id="client-signatory_basis" data-field-key="client.signatory_basis" type="text" autocomplete="off"></div>
+        <div><label for="signer-status">Статус подписанта</label><select id="signer-status" data-field-key="signer.status"><option value="">Выберите</option><option value="1">Без доверенности</option><option value="2">По электронной доверенности в пакете</option><option value="3">По электронной доверенности в информационной системе</option><option value="4">Реквизиты электронной доверенности переданы иначе</option><option value="5">По бумажной доверенности</option><option value="6">Иное</option></select></div>
+        <div><label for="signer-authority">Полномочия подписанта</label><select id="signer-authority" data-field-key="signer.authority"><option value="">Выберите</option><option value="1">По данным электронной подписи</option><option value="2">Электронная доверенность в пакете документов</option><option value="3">Электронная доверенность в информационной системе</option><option value="4">Реквизиты электронной доверенности переданы иначе</option><option value="5">Бумажная доверенность</option><option value="6">Иное</option></select></div>
       </div>
     </fieldset>
 
@@ -125,6 +142,9 @@
         <div><label for="shipper-phone">Телефон</label><input id="shipper-phone" data-field-key="shipper.phone" autocomplete="off"></div>
         <div><label for="shipper-contact">Контакт</label><input id="shipper-contact" data-field-key="shipper.contact_person" autocomplete="off"></div>
       </div>
+      <div class="row">
+        <div><label for="shipper-edo_id">ID участника ЭДО</label><input id="shipper-edo_id" data-field-key="shipper.edo_id" type="text" autocomplete="off"></div>
+      </div>
     </fieldset>
 
     <fieldset>
@@ -139,6 +159,24 @@
       <div class="row">
         <div><label for="consignee-phone">Телефон</label><input id="consignee-phone" data-field-key="consignee.phone" autocomplete="off"></div>
         <div><label for="consignee-contact">Контакт</label><input id="consignee-contact" data-field-key="consignee.contact_person" autocomplete="off"></div>
+      </div>
+      <div class="row">
+        <div><label for="consignee-edo_id">ID участника ЭДО</label><input id="consignee-edo_id" data-field-key="consignee.edo_id" type="text" autocomplete="off"></div>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Экспедитор</legend>
+      <div class="row">
+        <div><label for="forwarder-name">Наименование</label><input id="forwarder-name" data-field-key="forwarder.name" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-inn">ИНН</label><input id="forwarder-inn" data-field-key="forwarder.inn" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-kpp">КПП</label><input id="forwarder-kpp" data-field-key="forwarder.kpp" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-address">Адрес</label><input id="forwarder-address" data-field-key="forwarder.address" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-phone">Телефон</label><input id="forwarder-phone" data-field-key="forwarder.phone" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-edo_id">ID участника ЭДО</label><input id="forwarder-edo_id" data-field-key="forwarder.edo_id" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-signatory_fio">ФИО представителя</label><input id="forwarder-signatory_fio" data-field-key="forwarder.signatory_fio" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-signatory_position">Должность представителя</label><input id="forwarder-signatory_position" data-field-key="forwarder.signatory_position" type="text" autocomplete="off"></div>
+        <div><label for="forwarder-signatory_basis">Основание полномочий</label><input id="forwarder-signatory_basis" data-field-key="forwarder.signatory_basis" type="text" autocomplete="off"></div>
       </div>
     </fieldset>
 
@@ -169,7 +207,8 @@
       <label for="cargo-name">Наименование</label>
       <input id="cargo-name" data-field-key="cargo.name" autocomplete="off">
       <div class="row">
-        <div><label for="cargo-weight">Масса, кг</label><input id="cargo-weight" data-field-key="cargo.weight_gross_kg" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="cargo-weight">Масса брутто, кг</label><input id="cargo-weight" data-field-key="cargo.weight_gross_kg" inputmode="decimal" autocomplete="off"></div>
+        <div><label for="cargo-weight-net">Масса нетто, кг</label><input id="cargo-weight-net" data-field-key="cargo.weight_net_kg" type="text" autocomplete="off"></div>
         <div><label for="cargo-volume">Объём, м³</label><input id="cargo-volume" data-field-key="cargo.volume_m3" inputmode="decimal" autocomplete="off"></div>
         <div><label for="cargo-places">Мест</label><input id="cargo-places" data-field-key="cargo.places" inputmode="numeric" autocomplete="off"></div>
       </div>
@@ -181,48 +220,60 @@
       <textarea id="cargo-special" data-field-key="cargo.special_conditions" style="min-height:3.2rem"></textarea>
     </fieldset>
 
+    <fieldset>
+      <legend>Дополнительные реквизиты ПЭ</legend>
+      <div class="row">
+        <div><label for="vehicle-kind">Вид транспорта</label><select id="vehicle-kind" data-field-key="vehicle.kind"><option value="">Выберите</option><option value="1">Автомобильный</option><option value="2">Железнодорожный</option><option value="3">Морской</option><option value="4">Воздушный</option><option value="5">Иной</option></select></div>
+        <div><label for="address-country-code">Код страны адреса</label><input id="address-country-code" data-field-key="address.country_code" autocomplete="off"></div>
+        <div><label for="address-country-name">Страна адреса</label><input id="address-country-name" data-field-key="address.country_name" autocomplete="off"></div>
+      </div>
+      <div class="row">
+        <div><label for="cargo-marking">Маркировка груза</label><input id="cargo-marking" data-field-key="cargo.marking" autocomplete="off"></div>
+        <div><label for="cargo-origin-country">Код страны происхождения</label><input id="cargo-origin-country" data-field-key="cargo.origin_country" autocomplete="off"></div>
+        <div><label for="cargo-origin-country-name">Страна происхождения груза</label><input id="cargo-origin-country-name" data-field-key="cargo.origin_country_name" autocomplete="off"></div>
+      </div>
+      <div class="row">
+        <div><label for="doc-cargo-docs">Есть документы на груз</label><select id="doc-cargo-docs" data-field-key="doc.cargo_docs"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+        <div><label for="roles-notify-on-arrival">Уведомить о прибытии</label><select id="roles-notify-on-arrival" data-field-key="roles.notify_on_arrival"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+        <div><label for="cargo-transport-sign">Признак перевозки</label><select id="cargo-transport-sign" data-field-key="cargo.transport_sign"><option value="">Выберите</option><option value="0">Без контейнера</option><option value="1">В контейнере</option><option value="2">Порожний контейнер</option></select></div>
+      </div>
+      <div class="row">
+        <div><label for="cargo-dangerous">Опасный груз</label><select id="cargo-dangerous" data-field-key="cargo.dangerous"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+        <div><label for="cargo-restricted">Изъятые или ограниченные вещества</label><select id="cargo-restricted" data-field-key="cargo.restricted"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+        <div><label for="cargo-state-system">Учет в государственной системе</label><select id="cargo-state-system" data-field-key="cargo.state_system"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option><option value="2">Не подлежит учету</option></select></div>
+      </div>
+      <div class="row">
+        <div><label for="cargo-has-packaging">Есть упаковка</label><select id="cargo-has-packaging" data-field-key="cargo.has_packaging"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+        <div><label for="cargo-has-hs-code">Есть код ТН ВЭД</label><select id="cargo-has-hs-code" data-field-key="cargo.has_hs_code"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+      </div>
+    </fieldset>
+
     <div class="actions">
       <button id="excel" type="button">Скачать заявку Excel</button>
       <button id="xml" class="secondary" type="button">Скачать ПЭ</button>
-      <button id="xml-ezz" class="secondary" type="button">Скачать ЭЗЗ</button>
-      <button id="xml-etrn" class="secondary" type="button">Скачать ЭТрН</button>
       <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
       <div id="download-status"></div>
     </div>
     <div id="doc-ready" class="hint"></div>
-    <p class="hint">Excel можно скачать сразу и отправить экспедитору. ПЭ, ЭЗЗ и ЭТрН скачиваются, когда документ проходит проверку: иначе красная строка перечисляет, чего не хватает.</p>
+    <p class="hint">Excel можно скачать сразу и отправить экспедитору. ПЭ скачивается после проверки обязательных полей.</p>
   </form>
 </main>
 <script>
-const PARTY_INPUTS = ["name", "inn", "kpp", "address", "phone", "email", "contact_person"];
-const ROLES = ["client", "shipper", "consignee"];
-const SHIPMENT_FIELDS = [
-  ["doc.route", "route"],
-  ["load.address", "load-address"],
-  ["load.date_from", "load-date"],
-  ["load.time_from", "load-time-from"],
-  ["load.time_to", "load-time-to"],
-  ["unload.address", "unload-address"],
-  ["unload.date_from", "unload-date"],
-  ["unload.time_from", "unload-time-from"],
-  ["unload.time_to", "unload-time-to"],
-  ["cargo.name", "cargo-name"],
-  ["cargo.weight_gross_kg", "cargo-weight"],
-  ["cargo.volume_m3", "cargo-volume"],
-  ["cargo.places", "cargo-places"],
-  ["cargo.packaging", "cargo-packaging"],
-  ["cargo.dimensions", "cargo-dimensions"],
-  ["cargo.special_conditions", "cargo-special"]
-];
+const PARTY_INPUTS = ["name", "inn", "kpp", "address", "phone", "email", "contact_person", "edo_id", "signatory_fio", "signatory_position", "signatory_basis"];
+const ROLES = ["client", "shipper", "consignee", "forwarder"];
+const SHIPMENT_FIELDS = Array.from(document.querySelectorAll("#card [data-field-key]"))
+  .filter((node) => !ROLES.includes(node.dataset.fieldKey.split(".")[0])
+    && node.id !== "order-number" && node.id !== "order-date")
+  .map((node) => [node.dataset.fieldKey, node.id]);
 const REQUIRED = [
   ["doc.number", "Номер поручения / заявки", () => valueOf("order-number")],
   ["doc.date", "Дата документа", () => valueOf("order-date")],
   ["client.name", "Заказчик: Наименование", () => valueOf("client-name")],
   ["client.inn", "Заказчик: ИНН", () => valueOf("client-inn")],
   ["client.kpp", "Заказчик: КПП", () => valueOf("client-kpp"), () => kppNeeded("client")],
-  ["forwarder.name", "Экспедитор: Наименование", () => (state.forwarder.name || "")],
-  ["forwarder.inn", "Экспедитор: ИНН", () => (state.forwarder.inn || "")],
-  ["forwarder.kpp", "Экспедитор: КПП", () => (state.forwarder.kpp || ""), () => kppNeeded("forwarder")],
+  ["forwarder.name", "Экспедитор: Наименование", () => valueOf("forwarder-name")],
+  ["forwarder.inn", "Экспедитор: ИНН", () => valueOf("forwarder-inn")],
+  ["forwarder.kpp", "Экспедитор: КПП", () => valueOf("forwarder-kpp"), () => kppNeeded("forwarder")],
   ["shipper.name", "Грузоотправитель: Наименование", () => valueOf("shipper-name")],
   ["shipper.inn", "Грузоотправитель: ИНН", () => valueOf("shipper-inn")],
   ["shipper.kpp", "Грузоотправитель: КПП", () => valueOf("shipper-kpp"), () => kppNeeded("shipper")],
@@ -235,9 +286,8 @@ const REQUIRED = [
 ];
 
 const state = {
-  forwarder: {},
   extra: {},
-  partyExtra: { client: {}, shipper: {}, consignee: {} }
+  partyExtra: {}
 };
 let lastDownloadUrl = "";
 
@@ -251,10 +301,10 @@ function digits(value) {
 }
 
 function kppNeeded(role) {
-  const party = role === "forwarder" ? (state.forwarder || {}) : (state.partyExtra[role] || {});
+  const party = state.partyExtra[role] || {};
   const kind = String(party.type || "").toLowerCase();
   if (kind === "ип" || kind === "фл") return false;
-  const inn = role === "forwarder" ? digits(party.inn) : digits(valueOf(role + "-inn"));
+  const inn = digits(valueOf(role + "-inn"));
   if (inn.length === 12) return false;
   return true;
 }
@@ -301,9 +351,15 @@ function isoDate(value) {
   return russian[3] + "-" + russian[2].padStart(2, "0") + "-" + russian[1].padStart(2, "0");
 }
 
+function lockForwarder(locked) {
+  ["name", "inn", "kpp", "address", "phone"].forEach((field) => {
+    document.getElementById("forwarder-" + field).readOnly = Boolean(locked);
+  });
+}
+
 function fill(order) {
   state.extra = Object.assign({}, order.shipment || {});
-  state.forwarder = (order.parties && order.parties.forwarder) || {};
+  lockForwarder(order.forwarder_locked);
   setInput("order-number", order.order_number || "");
   setInput("order-date", isoDate(order.order_date || ""));
   ROLES.forEach((role) => {
@@ -314,7 +370,9 @@ function fill(order) {
       setInput(id, party[field] || "");
     });
   });
-  SHIPMENT_FIELDS.forEach(([key, id]) => setInput(id, state.extra[key] == null ? "" : state.extra[key]));
+  SHIPMENT_FIELDS.forEach(([key, id]) => {
+    setInput(id, key.endsWith(".date") || key.endsWith(".date_from") ? isoDate(state.extra[key]) : state.extra[key]);
+  });
   renderWarnings(order.warnings || []);
   renderDocumentStatus(order);
   applyCompanyDefaults();
@@ -358,20 +416,12 @@ function renderDocumentStatus(order) {
   if (!box) return;
   box.textContent = "";
   const missing = (order && order.missing) || {};
-  const titles = { pe1: "ПЭ", ezz: "ЭЗЗ", etrn: "ЭТрН" };
-  ["pe1", "ezz", "etrn"].forEach((code) => {
-    const fields = ((missing[code] || {}).fields) || [];
-    const line = document.createElement("div");
-    if (!fields.length) {
-      line.textContent = titles[code] + ": поля заявки заполнены";
-    } else {
-      line.appendChild(document.createTextNode(titles[code] + ": не хватает"));
-      fields.forEach((item) => {
-        const title = item.section ? item.section + " → " + item.label : item.label;
-        line.appendChild(placeButton(title, item.key));
-      });
-    }
-    box.appendChild(line);
+  const fields = ((missing.pe1 || {}).fields) || [];
+  if (!fields.length) return;
+  box.appendChild(document.createTextNode("ПЭ: проверьте обязательные поля"));
+  fields.forEach((item) => {
+    const title = item.section ? item.section + " → " + item.label : item.label;
+    box.appendChild(placeButton(title, item.key));
   });
 }
 
@@ -505,6 +555,7 @@ document.getElementById("copy-shipper").addEventListener("click", () => {
 
 document.getElementById("card").addEventListener("input", () => {
   document.getElementById("download-status").dataset.auto = "1";
+  document.getElementById("doc-ready").textContent = "";
   refreshMissing();
 });
 
@@ -537,8 +588,6 @@ async function downloadXml(kind, fallback) {
 }
 
 document.getElementById("xml").addEventListener("click", () => downloadXml("pe1", "PE.xml"));
-document.getElementById("xml-ezz").addEventListener("click", () => downloadXml("ezz", "EZZ.xml"));
-document.getElementById("xml-etrn").addEventListener("click", () => downloadXml("etrn", "ETRN.xml"));
 
 document.getElementById("card").addEventListener("submit", (event) => event.preventDefault());
 
@@ -557,6 +606,17 @@ function applyCompanyDefaults() {
 }
 
 applyCompanyDefaults();
+fetch("/client/forwarder")
+  .then((response) => response.ok ? response.json() : null)
+  .then((data) => {
+    if (!data || !data.found || data.demo || state.partyExtra.forwarder) return;
+    if (Object.keys(partyFromForm("forwarder")).length) return;
+    state.partyExtra.forwarder = data.party;
+    lockForwarder(true);
+    PARTY_INPUTS.forEach((field) => setInput("forwarder-" + field, data.party[field]));
+    refreshMissing();
+  })
+  .catch(() => {});
 </script>
 <script src="/feedback.js"></script>
 <script src="/version.js"></script>

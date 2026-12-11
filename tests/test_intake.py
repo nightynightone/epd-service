@@ -377,7 +377,7 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     page = client.get("/intake")
     assert page.status_code == 200
     assert "Скачать заполненный УФЗ (.xlsm)" in page.text
-    assert "Сгенерировать XML" in page.text
+    assert "Скачать ПЭ" in page.text
     assert client.get("/intake/").status_code == 200
     excel = client.get("/excel")
     assert 'href="/intake"' in excel.text
