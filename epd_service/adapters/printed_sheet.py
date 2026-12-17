@@ -27,6 +27,9 @@ _CONTRACT_LINE = re.compile(
 _PLATE = re.compile(r"прицеп\s*[:.]?\s*([^\s)]+)", re.IGNORECASE)
 _PASSPORT = re.compile(r"(\d{4})\s+(\d{6})")
 _PRINT_SHEETS = ("1. Поручение", "Договор-заявка ТЭ")
+# E1 is the order number: the template computes it (=4422447+A1), and
+# «ДАННЫЕ»!C14 («doc.number») only points at it.
+_ORDER_NUMBER_CELL = ("1. Поручение", "E1")
 # Composite formulas. A single ДАННЫЕ cell is mapped automatically.
 _SPECIAL = {
     ("1. Поручение", "B4"),
@@ -47,6 +50,7 @@ def apply_printed_literals(path: str, data_sheet: SheetView) -> list[str]:
     updates: dict[str, object] = {}
     warnings: list[str] = []
     matched = set()
+    taken: dict[str, list[str]] = {}
     for sheet_name in _PRINT_SHEETS:
         sheet_formulas = formulas.get(sheet_name, {})
         if not _same_form(sheet_formulas, uploaded.get(sheet_name, {})):
@@ -56,8 +60,16 @@ def apply_printed_literals(path: str, data_sheet: SheetView) -> list[str]:
             value = uploaded.get(sheet_name, {}).get(coord)
             if not _is_literal(value):
                 continue
+            if (sheet_name, coord) == _ORDER_NUMBER_CELL:
+                number = _stringify(value).strip()
+                if number:
+                    updates["doc.number"] = number
+                    taken.setdefault(sheet_name, []).append(coord)
+                continue
             if (sheet_name, coord) in _SPECIAL:
+                before = len(warnings)
                 _special(sheet_name, coord, value, updates, warnings)
+                _collect_taken(sheet_name, coord, warnings, before, taken)
                 continue
             key = _single_key(formula, row_to_key)
             if not key:
@@ -71,9 +83,12 @@ def apply_printed_literals(path: str, data_sheet: SheetView) -> list[str]:
                 )
                 continue
             updates[key] = value
-            warnings.append(f"взято с печатного листа: «{sheet_name}»!{coord}")
+            taken.setdefault(sheet_name, []).append(coord)
     if "Договор-заявка ТЭ" in matched:
-        _contract_side(uploaded, updates, warnings)
+        _contract_side(uploaded, updates, warnings, taken)
+    summary = _summary(taken)
+    if summary:
+        warnings.insert(0, summary)
     _write(data_sheet, updates)
     return warnings
 
@@ -98,7 +113,7 @@ def _special(sheet_name: str, coord: str, value, updates: dict, warnings: list[s
     text = _stringify(value)
     note = f"взято с печатного листа: «{sheet_name}»!{coord}"
     if coord == "B4":
-        if _contract_phrase(text, updates):
+        if _contract_phrase(text, updates) or _contract_name_only(text, updates):
             warnings.append(note)
         return
     if coord == "B18":
@@ -136,7 +151,30 @@ def _special(sheet_name: str, coord: str, value, updates: dict, warnings: list[s
         warnings.append(note)
 
 
-def _contract_side(uploaded: dict, updates: dict, warnings: list[str]) -> None:
+def _collect_taken(sheet_name, coord, warnings, before, taken) -> None:
+    """A composite cell counts as taken when its handler added the plain note."""
+    added = warnings[before:]
+    note = f"взято с печатного листа: «{sheet_name}»!{coord}"
+    if any(
+        item == note or (item.startswith(note + ":") and "не разобрали" not in item)
+        for item in added
+    ):
+        taken.setdefault(sheet_name, []).append(coord)
+    warnings[before:] = [item for item in added if item != note]
+
+
+def _summary(taken: dict[str, list[str]]) -> str:
+    parts = [
+        f"«{sheet}»!" + ", ".join(coords)
+        for sheet, coords in taken.items()
+        if coords
+    ]
+    if not parts:
+        return ""
+    return "взято с печатного листа: " + "; ".join(parts)
+
+
+def _contract_side(uploaded: dict, updates: dict, warnings: list[str], taken: dict) -> None:
     sheet = uploaded.get("Договор-заявка ТЭ", {})
     requisites = sheet.get("D5")
     if _is_literal(requisites):
@@ -149,7 +187,7 @@ def _contract_side(uploaded: dict, updates: dict, warnings: list[str]) -> None:
             updates["carrier.kpp"] = blob["kpp"]
         if blob.get("phone"):
             updates["carrier.phone"] = blob["phone"]
-        warnings.append("взято с печатного листа: «Договор-заявка ТЭ»!D5")
+        taken.setdefault("Договор-заявка ТЭ", []).append("D5")
     code = sheet.get("D7")
     if _is_literal(code):
         text = _stringify(code)
@@ -158,7 +196,7 @@ def _contract_side(uploaded: dict, updates: dict, warnings: list[str]) -> None:
             updates["carrier.phone"] = text
         else:
             updates["carrier.ati_code"] = text
-        warnings.append("взято с печатного листа: «Договор-заявка ТЭ»!D7")
+        taken.setdefault("Договор-заявка ТЭ", []).append("D7")
 
 
 def _schedule(text: str, updates: dict, warnings: list[str], note: str) -> None:
@@ -193,6 +231,15 @@ def _contract_phrase(text: str, updates: dict) -> bool:
     name = text[: match.start()].strip(" ,;:")
     if name:
         updates["contract.name"] = name
+    return True
+
+
+def _contract_name_only(text: str, updates: dict) -> bool:
+    """«Договор ТЭО №/от»: the number and date sit in C4/D4, the name is still real."""
+    name = re.split(r"№", text, maxsplit=1)[0].strip(" ,;:/")
+    if not name or _junk(name) or not re.search(r"[А-Яа-яЁё]{3,}", name):
+        return False
+    updates["contract.name"] = name
     return True
 
 

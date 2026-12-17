@@ -220,6 +220,16 @@ def _shipment_id(number: str) -> str:
     return text or "bez-nomera"
 
 
+def _header_value(value: str) -> str:
+    """HTTP headers are latin-1. A Russian status such as «draft: пустой подписант»
+    is percent-encoded (UTF-8), so the ПЭ draft download is not a 500."""
+    try:
+        value.encode("latin-1")
+    except UnicodeEncodeError:
+        return quote(value, safe=" :")
+    return value
+
+
 def _content_disposition(filename: str) -> str:
     """Header value that stays latin-1 when the document number is Cyrillic.
 
@@ -255,6 +265,7 @@ def _xml_response(xml_content: str, filename: str, encoding: str = "utf-8", docu
     headers = {"Content-Disposition": _content_disposition(filename)}
     if document:
         headers.update(_xsd_headers(document, xml_content, encoding))
+    headers = {key: _header_value(value) for key, value in headers.items()}
     return Response(
         content=xml_content.encode(encoding),
         media_type="application/xml",

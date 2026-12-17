@@ -89,7 +89,8 @@ def test_directory_round_trip_keeps_defaults(tmp_path, monkeypatch):
     assert any(field["key"] == "vehicle.ownership" for field in again["fields"])
 
 
-def test_empty_carrier_vehicle_fields_stay_empty_until_rules_are_on():
+def test_empty_carrier_vehicle_fields_take_the_approved_vehicle_defaults():
+    """Since 17.12 the «правила ТС» values apply without the saved switch."""
     from epd_service.defaults import apply_to_card
 
     card = _card(
@@ -98,9 +99,6 @@ def test_empty_carrier_vehicle_fields_stay_empty_until_rules_are_on():
         vehicle_capacity_t=None,
         vehicle_volume_m3=None,
     )
-    with pytest.raises(DocumentIncomplete) as raised:
-        generate_etrn(card)
-    assert "карточка рейса" not in str(raised.value)
     apply_to_card(card, vehicle_rules=True)
     xml = generate_etrn(card)
     result = validate_xml("etrn", xml, "windows-1251")

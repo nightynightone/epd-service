@@ -335,3 +335,292 @@ def _fill(path, values, *, printed=False):
     workbook.save(path)
     workbook.close()
     return path
+
+
+def _drop_cached(path, sheet_xml, cell):
+    """Remove the cached result of a formula, as a writer without a cache does."""
+    import re
+    import zipfile
+
+    source = zipfile.ZipFile(path)
+    items = [(item, source.read(item.filename)) for item in source.infolist()]
+    source.close()
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for item, data in items:
+            if item.filename == sheet_xml:
+                text = data.decode("utf-8")
+                text = re.sub(
+                    r'(<c r="%s"[^>]*>(?:<f[^>]*>[^<]*</f>|<f[^>]*/>))<v>[^<]*</v>' % cell,
+                    r"\1",
+                    text,
+                )
+                data = text.encode("utf-8")
+            target.writestr(item, data)
+
+
+def test_printed_order_number_fills_doc_number_without_a_cached_formula(tmp_path):
+    path = _fill(tmp_path / "number.xlsm", HAND)
+    workbook = load_workbook(path, keep_vba=True)
+    workbook["1. Поручение"]["E1"] = "ОБРАЗЕЦ-77"
+    workbook.save(path)
+    workbook.close()
+    _drop_cached(path, "xl/worksheets/sheet1.xml", "C14")
+    card = excel_to_card(str(path))
+    assert card.number == "ОБРАЗЕЦ-77"
+    text = " ".join(card.warnings)
+    assert "E1 не разобрали" not in text
+
+
+def test_printed_overrides_are_listed_in_one_line(tmp_path):
+    path = _fill(tmp_path / "printed-line.xlsm", HAND, printed=True)
+    workbook = load_workbook(path, keep_vba=True)
+    workbook["1. Поручение"]["E1"] = "ОБРАЗЕЦ-1"
+    workbook.save(path)
+    workbook.close()
+    card = excel_to_card(str(path))
+    lines = [
+        w for w in card.warnings
+        if w.startswith("взято с печатного листа") and ":" not in w.split("!", 1)[1]
+    ]
+    assert len(lines) == 1
+    assert "«1. Поручение»!E1, C4" in lines[0]
+    assert ", B18," in lines[0]
+
+
+def test_unload_dash_clock_is_read_and_bad_clock_names_the_cell(tmp_path):
+    values = dict(HAND)
+    values["unload.time_to"] = "14-30"
+    card = excel_to_card(str(_fill(tmp_path / "dash.xlsm", values)))
+    assert card.unloading_time_to == "14:30"
+
+    values["unload.time_to"] = "30:00"
+    card = excel_to_card(str(_fill(tmp_path / "bad.xlsm", values)))
+    assert card.unloading_time_to is None
+    text = " ".join(card.warnings)
+    assert "Выгрузка → Время по («ДАННЫЕ»!C36)" in text
+    assert "не разобрали время «30:00»" in text
+
+
+FORMAT_DEFAULT_KEYS = (
+    "cargo.marking",
+    "cargo.origin_country",
+    "cargo.origin_country_name",
+    "cargo.dangerous",
+    "cargo.restricted",
+    "cargo.state_system",
+    "cargo.has_hs_code",
+    "cargo.package_code",
+    "address.country_code",
+    "address.country_name",
+    "vehicle.kind",
+    "roles.go_is_forwarder",
+    "roles.loader_same_as_go",
+    "roles.owner_same_as_go",
+    "signer.authority",
+    "doc.operation",
+    "doc.fact_title",
+)
+
+
+def test_format_defaults_fill_an_empty_ufz_and_pass_xsd(tmp_path, monkeypatch):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = {key: value for key, value in HAND.items() if key not in FORMAT_DEFAULT_KEYS}
+    card = excel_to_card(str(_fill(tmp_path / "defaults.xlsm", values)))
+    for kind in ("pe1", "ezz", "etrn"):
+        ensure_document_ready(card, kind)
+    _assert_three(card)
+    pe = generate_pe1(card)
+    assert "<Марк>Отсутствует</Марк>" in pe
+    assert 'КодСтр="643"' in pe and 'НаимСтран="Россия"' in pe
+    assert 'ВидТС="1"' in pe
+    assert 'ПрзОпаснГруз="0"' in pe and 'НалКодТовНом="0"' in pe
+    assert 'СпосПодтПолном="1"' in pe
+    etrn = generate_etrn(card)
+    assert 'ГОЭксп="1"' in etrn
+    assert 'СовпГОП="2"' in etrn and 'СовпГОВ="2"' in etrn
+    assert 'ВидТар="8A"' in etrn
+    assert "Транспортная накладная, информация грузоотправителя" in etrn
+
+
+def test_a_typed_value_wins_over_the_format_default(tmp_path):
+    values = dict(HAND)
+    values["cargo.marking"] = "Образец-маркировка"
+    values["cargo.package_code"] = "PX"
+    card = excel_to_card(str(_fill(tmp_path / "typed.xlsm", values)))
+    apply_company_rules(card)
+    assert card.cargo_items[0].marking == "Образец-маркировка"
+    assert card.cargo_items[0].package_code == "PX"
+
+
+def test_latin_address_gets_no_country_default():
+    card = _card(address_country_code=None, address_country_name=None, unloading_address="Examplestrasse 1, Musterstadt")
+    apply_company_rules(card)
+    assert not card.address_country_code
+
+
+def test_contract_name_from_b4_without_number(tmp_path):
+    values = dict(HAND)
+    values.pop("contract.name")
+    path = _fill(tmp_path / "b4.xlsm", values, printed=True)
+    workbook = load_workbook(path, keep_vba=True)
+    workbook["1. Поручение"]["B4"] = "Договор ТЭО №/от"
+    workbook.save(path)
+    workbook.close()
+    card = excel_to_card(str(path))
+    assert card.contract_name == "Договор ТЭО"
+    assert card.contract_number == "ТЕО-ОБРАЗЕЦ"
+
+
+def test_partner_card_caption_is_dropped_from_the_name(tmp_path):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+
+    values = dict(HAND)
+    values["carrier.name"] = (
+        "Карта Партнера Полное наименование Индивидуальный предприниматель "
+        "Образцов Пётр Учебнович Краткое наименование ИП Образцов П.У."
+    )
+    values["carrier.inn"] = "969600018425"
+    values.pop("carrier.kpp")
+    card = excel_to_card(str(_fill(tmp_path / "card.xlsm", values)))
+    assert card.carrier.name.startswith("Индивидуальный предприниматель Образцов")
+    assert "Краткое" not in card.carrier.name
+    assert card.carrier.is_individual
+    try:
+        ensure_document_ready(card, "ezz")
+    except Exception as exc:  # other keys are complete; only the type check matters
+        assert "Подтвердите тип" not in str(exc)
+
+
+def test_etrn_without_customer_phone_leaves_out_svzak(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = dict(HAND)
+    values.pop("client.phone")
+    card = excel_to_card(str(_fill(tmp_path / "nophone.xlsm", values)))
+    etrn = generate_etrn(card)
+    assert "СвЗак" not in etrn
+    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
+    assert any("СвЗак" in warning for warning in card.warnings)
+
+
+def test_missing_fields_name_the_ufz_cell(tmp_path):
+    import re
+
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+    from epd_service.adapters.excel import ExcelTemplateError
+
+    values = dict(HAND)
+    for key in ("vehicle.plate", "driver.last_name"):
+        values.pop(key)
+    card = excel_to_card(str(_fill(tmp_path / "cells.xlsm", values)))
+    with pytest.raises(ExcelTemplateError) as caught:
+        ensure_document_ready(card, "etrn")
+    text = str(caught.value)
+    assert text.startswith("Не заполнены обязательные поля")
+    assert re.search(r"«ДАННЫЕ»!C\d+ «Госномер тягача»", text)
+    assert "«1. Поручение»!G36" in text
+    assert "/intake" not in text
+
+
+APPROVED_KEYS = (
+    "cargo.food_flag",
+    "cargo.condition",
+    "cargo.mass_method",
+    "cargo.distributable",
+    "cargo.divisible",
+    "roles.redirect_party",
+    "vehicle.body_type",
+    "vehicle.capacity_t",
+    "vehicle.volume_m3",
+)
+
+
+def test_approved_defaults_fill_empty_fields_with_a_warning(tmp_path, monkeypatch):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+    from epd_service.company_rules import DEFAULTS_NOTE
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = {key: value for key, value in HAND.items() if key not in APPROVED_KEYS}
+    card = excel_to_card(str(_fill(tmp_path / "approved.xlsm", values)))
+    for kind in ("pe1", "ezz", "etrn"):
+        ensure_document_ready(card, kind)
+    _assert_three(card)
+    item = card.cargo_items[0]
+    assert item.food_flag == "нет"
+    assert item.condition == "Без видимых повреждений"
+    assert item.mass_method == "03"
+    assert item.distributable == "0" and item.divisible == "0"
+    assert card.redirect_party == "Грузоотправитель"
+    assert card.vehicle_body_type == "грузовой"
+    ezz = generate_ezz(card)
+    assert 'ПрвзПищПрод="нет"' in ezz
+    assert 'МетОпрМасс="03"' in ezz
+    assert 'Тип="грузовой"' in ezz
+    notes = [w for w in card.warnings if w.startswith(DEFAULTS_NOTE)]
+    assert len(notes) == 1
+    assert "пищевой груз — нет" in notes[0]
+    assert "делимость 0" in notes[0]
+
+
+def test_file_values_win_over_the_approved_defaults(tmp_path):
+    from epd_service.company_rules import DEFAULTS_NOTE
+
+    values = dict(HAND)
+    values.update({
+        "cargo.condition": "Образец: упаковка помята",
+        "cargo.mass_method": "01",
+        "roles.redirect_party": "Грузополучатель",
+        "vehicle.body_type": "тент",
+    })
+    card = excel_to_card(str(_fill(tmp_path / "typed-approved.xlsm", values)))
+    apply_company_rules(card)
+    assert card.cargo_items[0].condition == "Образец: упаковка помята"
+    assert card.cargo_items[0].mass_method == "01"
+    assert card.redirect_party == "Грузополучатель"
+    assert card.vehicle_body_type == "тент"
+    notes = [w for w in card.warnings if w.startswith(DEFAULTS_NOTE)]
+    assert all("состояние" not in note and "тип кузова" not in note for note in notes)
+
+
+def test_signatory_is_not_defaulted(tmp_path, monkeypatch):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+    from epd_service.adapters.excel import ExcelTemplateError
+
+    monkeypatch.delenv("EPD_COMPANY_PROFILE", raising=False)
+    values = dict(HAND)
+    for key in ("forwarder.signatory_fio", "forwarder.signatory_position", "shipper.signatory_fio", "shipper.signatory_position"):
+        values.pop(key, None)
+    card = excel_to_card(str(_fill(tmp_path / "nosigner.xlsm", values)))
+    with pytest.raises(ExcelTemplateError) as caught:
+        ensure_document_ready(card, "ezz")
+    assert "Подписант" in str(caught.value)
+    assert "профиле компании" in str(caught.value)
+
+
+def test_pe1_draft_downloads_twice_after_readiness(tmp_path, monkeypatch):
+    from urllib.parse import unquote
+
+    from fastapi.testclient import TestClient
+
+    from epd_service.api.main import app, shipments
+    from tests.session_login import login_work
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = dict(HAND)
+    values.pop("client.signatory_fio", None)
+    path = _fill(tmp_path / "draft-download.xlsm", values)
+    shipments.clear()
+    with TestClient(app) as client:
+        login_work(client, monkeypatch)
+        with path.open("rb") as handle:
+            created = client.post("/shipments/from-excel", files={"file": ("draft.xlsm", handle, "application/octet-stream")})
+        assert created.status_code == 200, created.text
+        sid = created.json()["id"]
+        client.post(f"/shipments/{sid}/documents/readiness")
+        for _ in range(2):
+            response = client.post(f"/shipments/{sid}/documents/pe1")
+            assert response.status_code == 200, response.text
+            assert unquote(response.headers["x-xsd-validation"]) == "draft: пустой подписант"
+            assert b"<\xd0\xa4\xd0\x98\xd0\x9e" in response.content
+    shipments.clear()

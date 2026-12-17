@@ -516,7 +516,7 @@ def card_from_universal(
     _fill_defaults(norm, values, saved=saved, vehicle_rules=vehicle_rules)
     numbers = _read_numbers(values, labels, problems)
     dates = _read_dates(norm, labels, problems)
-    times = _read_times(norm, labels, warnings)
+    times = _read_times(norm, labels, warnings, _key_cells(sheet))
     pickup = _read_pickup(norm, labels, warnings)
     _check_time_order(dates, times, warnings)
 
@@ -525,6 +525,11 @@ def card_from_universal(
         raise ExcelTemplateError(_compose_error(missing, labels, problems, warnings))
 
     card = _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings)
+    card.key_cells = _key_cells(sheet)
+    # The upload answer lists the warnings, so the defaults note is added here too.
+    from ..company_rules import apply_company_rules
+
+    apply_company_rules(card)
     return card
 
 
@@ -583,7 +588,10 @@ def ensure_document_ready(card: ShipmentCard, document: str) -> None:
     confirms = _unconfirmed_ip_keys(card)
     parts = []
     if missing:
-        parts.append(_format_missing(missing, card.key_labels or {}))
+        if card.key_cells:
+            parts.append(_format_missing_cells(missing, card.key_labels or {}, card.key_cells))
+        else:
+            parts.append(_format_missing(missing, card.key_labels or {}))
     if confirms:
         rendered = ", ".join(_labeled(key, card.key_labels or {}) for key in confirms)
         parts.append(f"Подтвердите тип, 12 цифр ИНН сами по себе не означают ИП: {rendered}")
@@ -921,11 +929,93 @@ def _parse_time(value):
     return f"{hours:02d}:{minutes:02d}"
 
 
-def _read_times(norm, labels, warnings) -> dict:
+# The print sheet cell a Тройка УФЗ fills by hand for these keys.
+PRINTED_CELLS = {
+    "contract.name": "«1. Поручение»!B4",
+    "contract.number": "«1. Поручение»!C4",
+    "contract.date": "«1. Поручение»!D4",
+    "shipper.contact_person": "«1. Поручение»!B15",
+    "shipper.phone": "«1. Поручение»!B16",
+    "load.date_from": "«1. Поручение»!B18",
+    "load.time_from": "«1. Поручение»!B18",
+    "load.time_to": "«1. Поручение»!B18",
+    "vehicle.make": "«1. Поручение»!G34",
+    "vehicle.body_type": "«1. Поручение»!G34",
+    "vehicle.plate": "«1. Поручение»!G35",
+    "driver.last_name": "«1. Поручение»!G36",
+    "driver.first_name": "«1. Поручение»!G36",
+    "driver.phone": "«1. Поручение»!G38",
+    "carrier.name": "«Договор-заявка ТЭ»!D5",
+    "carrier.inn": "«Договор-заявка ТЭ»!D5",
+}
+# Filled from the company profile on the server when the УФЗ leaves them empty.
+_PROFILE_KEYS = {
+    "shipper.signatory_fio": "подписант экспедитора в профиле компании",
+    "shipper.signatory_position": "должность подписанта экспедитора в профиле компании",
+    "forwarder.signatory_fio": "подписант в профиле компании",
+    "forwarder.signatory_position": "должность подписанта в профиле компании",
+    "forwarder.kpp": "КПП в профиле компании или ID ЭДО",
+}
+
+
+def _format_missing_cells(keys, labels: dict, cells: dict[str, str]) -> str:
+    """Missing keys of an uploaded УФЗ, named by the cell to fill."""
+    from ..defaults import DEFAULT_KEYS
+
+    in_sheet = []
+    no_row = []
+    for key in keys:
+        item = describe_key(key, labels)
+        title = f"{item['section']} → {item['label']}"
+        extra = []
+        printed = PRINTED_CELLS.get(key)
+        if printed:
+            extra.append(f"или {printed}")
+        if key in _PROFILE_KEYS:
+            extra.append(f"или {_PROFILE_KEYS[key]}")
+        if key in DEFAULT_KEYS:
+            extra.append("или «Постоянные значения» компании")
+        tail = f" ({'; '.join(extra)})" if extra else ""
+        cell = cells.get(key)
+        if cell:
+            in_sheet.append(f"{cell} «{item['label']}»{tail}")
+        else:
+            no_row.append(f"{title}{tail}")
+    parts = []
+    if in_sheet:
+        parts.append("ячейки УФЗ " + ", ".join(in_sheet))
+    if no_row:
+        parts.append(
+            "нет строки на листе «ДАННЫЕ» этого файла (есть в новом шаблоне УФЗ): " + ", ".join(no_row)
+        )
+    return "Не заполнены обязательные поля: " + "; ".join(parts)
+
+
+def _key_cells(sheet: SheetView) -> dict[str, str]:
+    """Where each key's value sits, so a warning can name the cell to fix."""
+    from openpyxl.utils import get_column_letter
+
+    cells: dict[str, str] = {}
+    for index, row in enumerate(sheet.rows, start=1):
+        if not row:
+            continue
+        key = str(row[0] or "").strip().casefold().replace("ё", "е")
+        if key and key not in cells:
+            column = 3 if len(row) >= 3 else len(row) + 1
+            cells[key] = f"«{sheet.title}»!{get_column_letter(column)}{index}"
+    return cells
+
+
+def _read_times(norm, labels, warnings, cells: dict[str, str] | None = None) -> dict:
     """A clock that does not parse stays empty. It never rejects the workbook."""
     from ..intake.common import parse_schedule
 
     parsed = {}
+    cells = cells or {}
+
+    def where(key: str) -> str:
+        cell = cells.get(key)
+        return f"{_labeled(key, labels)} ({cell})" if cell else _labeled(key, labels)
     for key in TIME_KEYS:
         if key not in norm or not _is_filled(norm.get(key)):
             continue
@@ -949,7 +1039,7 @@ def _read_times(norm, labels, warnings) -> dict:
                 )
             continue
         warnings.append(
-            f"{_labeled(key, labels)}: не разобрали время «{text}», поле оставлено пустым."
+            f"{where(key)}: не разобрали время «{text}», поле оставлено пустым."
         )
     return parsed
 
@@ -1038,8 +1128,10 @@ def _party(prefix: str, norm) -> Party:
     def text(suffix: str) -> str:
         return _text_value(norm.get(f"{prefix}.{suffix}"))
 
+    from ..intake.common import clean_partner_card_name
+
     type_text = text("type")
-    name = text("name")
+    name = clean_partner_card_name(text("name"))
     inn = text("inn")
     party = _parse_party(name, inn, is_ip=_is_individual(type_text, name, inn))
     party.kpp = text("kpp") or None

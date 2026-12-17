@@ -167,3 +167,4 @@ class ShipmentCard(BaseModel):
     # Sheet keys that were present, used to tell a later document which fields are still empty.
     source_keys: dict[str, str] = Field(default_factory=dict, exclude=True)
     key_labels: dict[str, str] = Field(default_factory=dict, exclude=True)
+    key_cells: dict[str, str] = Field(default_factory=dict, exclude=True)

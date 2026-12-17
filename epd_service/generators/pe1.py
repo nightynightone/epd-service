@@ -44,8 +44,9 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "", client_box_id: 
     require_text(gaps, card.contract_number, "номер договора транспортной экспедиции")
     require_date(gaps, card.contract_date, "дата договора транспортной экспедиции")
     draft_signer = not fio_of(card.customer)
-    if draft_signer and "draft: пустой подписант" not in card.warnings:
-        card.warnings.append("draft: пустой подписант")
+    if draft_signer:
+        if "draft: пустой подписант" not in card.warnings:
+            card.warnings.append("draft: пустой подписант")
     else:
         require_signer(gaps, card.customer, "подписанта заказчика", position=False)
     require_text(gaps, card.contract_name, "наименование договора транспортной экспедиции")

@@ -116,10 +116,19 @@ def generate_etrn(
     forwarder_flag = require_bool_choice(
         gaps, card.go_is_forwarder, "грузоотправитель является экспедитором"
     )
+    customer_order = False
     if forwarder_flag == "1":
-        require_party(gaps, card.customer, "заказчика", kpp=False, phone_limit=255)
-        require_text(gaps, card.contract_number, "номер договора для блока СвЗак")
-        require_date(gaps, card.contract_date, "дата договора для блока СвЗак")
+        # СвЗак is minOccurs 0. Without the customer's phone its required
+        # Контакт/Тлф cannot be written, so the block is left out, not invented.
+        customer_order = bool(card.customer is not None and phone(card.customer.phone, 255))
+        if customer_order:
+            require_party(gaps, card.customer, "заказчика", kpp=False, phone_limit=255)
+            require_text(gaps, card.contract_number, "номер договора для блока СвЗак")
+            require_date(gaps, card.contract_date, "дата договора для блока СвЗак")
+        else:
+            note = "ЭТрН: блок СвЗак (заказчик) не выгружен — нет телефона заказчика."
+            if note not in card.warnings:
+                card.warnings.append(note)
     if same_loader == "2" and not _loader_worker(card)[0]:
         gaps.add("работник погрузки: ФИО и должность (контакт грузоотправителя или его подписант)")
     status = require_choice(
@@ -146,6 +155,7 @@ def generate_etrn(
     return _build(card, carrier_box_id, consignee_box_id, forwarder_box_id, who, plate, {
         "country": country,
         "forwarder": forwarder_flag,
+        "customer_order": customer_order,
         "loader": same_loader,
         "owner": same_owner,
         "ownership": ownership,
@@ -197,7 +207,7 @@ def _build(
         shipper, "РекИдентГО", go_party, contact_tag="Контакт", phone_limit=255, with_address=True,
         country_code=chosen["country"],
     )
-    if chosen["forwarder"] == "1":
+    if chosen["forwarder"] == "1" and chosen.get("customer_order"):
         _customer_order(body, card, chosen)
     consignee = SubElement(body, "СвГП")
     add_party_block(

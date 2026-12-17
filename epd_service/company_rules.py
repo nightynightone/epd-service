@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 from .company import company_profile
-from .generators.fns_xml import clock, shown_date, zone_datetime
+from .generators.fns_xml import clock, shown_date, signer_party, zone_datetime
 from .intake.common import digits
 from .models.shipment import ShipmentCard
 
@@ -63,6 +63,12 @@ def apply_company_rules(card: ShipmentCard) -> None:
     _copy_signatory_position(card)
     _copy_carrier_phone(card)
     _fill_flags(card)
+    _fill_format_defaults(card)
+    applied = _fill_approved_defaults(card)
+    if applied:
+        note = DEFAULTS_NOTE + ", ".join(applied) + "."
+        if not any(item.startswith(DEFAULTS_NOTE) for item in warnings):
+            warnings.append(note)
     _fill_net(card, warnings)
     _fill_dimensions(card)
     _fill_trip(card)
@@ -88,6 +94,42 @@ def fill_check_values(values: dict | None) -> dict:
     put("vehicle.ownership", "1")
     put("signer.status", "1")
     put("doc.func", "Заказ")
+    put("cargo.marking", CARGO_MARKING)
+    put("cargo.origin_country", RUSSIA_CODE)
+    if str(filled.get("cargo.origin_country") or "").strip() == RUSSIA_CODE:
+        put("cargo.origin_country_name", RUSSIA_NAME)
+    put("cargo.dangerous", "0")
+    put("cargo.restricted", "0")
+    put("cargo.state_system", "0")
+    put("cargo.has_hs_code", "1" if not empty("cargo.hs_code") else "0")
+    put("cargo.package_code", PACKAGE_CODE)
+    put("vehicle.kind", ROAD_TRANSPORT)
+    put("roles.go_is_forwarder", "1")
+    put("roles.loader_same_as_go", "2")
+    put("roles.owner_same_as_go", "2")
+    put("cargo.food_flag", FOOD_FLAG_DEFAULT)
+    put("cargo.condition", CONDITION_DEFAULT)
+    put("cargo.mass_method", MASS_METHOD_DEFAULT)
+    put("cargo.distributable", "0")
+    put("cargo.divisible", "0")
+    put("roles.redirect_party", REDIRECT_DEFAULT)
+    put("vehicle.body_type", BODY_DEFAULT)
+    tonnes = _tonnes(filled.get("cargo.weight_gross_kg"))
+    if tonnes is not None:
+        put("vehicle.capacity_t", _number_text(tonnes))
+    put("vehicle.volume_m3", filled.get("cargo.volume_m3"))
+    put("doc.operation", OPERATION_TEXT)
+    put("doc.fact_title", FACT_TITLE)
+    if str(filled.get("signer.status") or "").strip() == "1":
+        put("signer.authority", "1")
+    addresses = [filled.get(key) for key in ("load.address", "unload.address")]
+    if all(str(text or "").strip() for text in addresses) and all(
+        _CYRILLIC.search(str(text)) and not _LATIN_WORD.search(_EMAIL.sub(" ", str(text)))
+        for text in addresses
+    ):
+        put("address.country_code", RUSSIA_CODE)
+    if str(filled.get("address.country_code") or "").strip() == RUSSIA_CODE:
+        put("address.country_name", RUSSIA_NAME)
     put("pickup.address", filled.get("load.address"))
     put("shipper.signatory_position", filled.get("forwarder.signatory_position"))
     put("carrier.phone", filled.get("driver.phone"))
@@ -164,6 +206,129 @@ def _fill_flags(card: ShipmentCard) -> None:
             item.has_packaging = "0"
 
 
+# Values Major's reference ПЭ drafts and Тройка's decisions (16.12–17.12) put
+# where a УФЗ has nothing. Each one is a schema code or a format phrase, not a
+# fact about the trip: no name, INN, phone, time or ТН ВЭД code comes from here.
+CARGO_MARKING = "Отсутствует"
+RUSSIA_CODE = "643"
+RUSSIA_NAME = "Россия"
+PACKAGE_CODE = "8A"
+ROAD_TRANSPORT = "1"
+OPERATION_TEXT = "Передача груза водителю"
+FACT_TITLE = "Транспортная накладная, информация грузоотправителя"
+_CYRILLIC = re.compile(r"[А-Яа-яЁё]")
+_LATIN_WORD = re.compile(r"[A-Za-z]{3,}")
+_EMAIL = re.compile(r"\S+@\S+")
+
+
+def _empty(value) -> bool:
+    return value is None or not str(value).strip()
+
+
+def _russian_addresses(card: ShipmentCard) -> bool:
+    """Every address on the card is written in Russian, without a Latin word."""
+    texts = [card.loading_address, card.unloading_address, card.pickup_address]
+    for party in (card.customer, card.forwarder, card.shipper, card.consignee, card.carrier):
+        if party is not None:
+            texts.append(party.address)
+    found = [_EMAIL.sub(" ", str(text)).strip() for text in texts if str(text or "").strip()]
+    return bool(found) and all(
+        _CYRILLIC.search(text) and not _LATIN_WORD.search(text) for text in found
+    )
+
+
+def _fill_format_defaults(card: ShipmentCard) -> None:
+    if _empty(card.address_country_code) and _russian_addresses(card):
+        card.address_country_code = RUSSIA_CODE
+    if _empty(card.address_country_name) and (card.address_country_code or "").strip() == RUSSIA_CODE:
+        card.address_country_name = RUSSIA_NAME
+    if _empty(card.vehicle_type) and _empty(card.vehicle_kind):
+        card.vehicle_type = ROAD_TRANSPORT
+    if _empty(card.signer_authority) and (card.signer_status or "").strip() == "1":
+        # «Без доверенности» (СтатПодп 1) is a signature by the person's own ЭП.
+        card.signer_authority = "1"
+    if card.go_is_forwarder is None:
+        card.go_is_forwarder = True
+    if _empty(card.loader_same_as_go):
+        card.loader_same_as_go = "2"
+    if _empty(card.owner_same_as_go):
+        card.owner_same_as_go = "2"
+    if _empty(card.operation_text):
+        card.operation_text = OPERATION_TEXT
+    if _empty(card.fact_title):
+        card.fact_title = FACT_TITLE
+    for item in card.cargo_items:
+        if _empty(item.marking):
+            item.marking = CARGO_MARKING
+        if _empty(item.country_code):
+            item.country_code = RUSSIA_CODE
+        if _empty(item.origin_country_name) and item.country_code.strip() == RUSSIA_CODE:
+            item.origin_country_name = RUSSIA_NAME
+        if _empty(item.dangerous):
+            item.dangerous = "0"
+        if _empty(item.restricted):
+            item.restricted = "0"
+        if _empty(item.state_system):
+            item.state_system = "0"
+        if _empty(item.has_hs_code):
+            item.has_hs_code = "1" if not _empty(item.hs_code) else "0"
+        if _empty(item.package_code):
+            item.package_code = PACKAGE_CODE
+
+
+# Defaults Poli approved on 17.12 for fields a УФЗ leaves empty. A value from
+# the file or from the saved company settings is already on the card and wins.
+# The signatory name and position are not here: they come from the profile.
+DEFAULTS_NOTE = "Подставлены значения по умолчанию (одобрены 17.12): "
+FOOD_FLAG_DEFAULT = "нет"
+CONDITION_DEFAULT = "Без видимых повреждений"
+MASS_METHOD_DEFAULT = "03"
+REDIRECT_DEFAULT = "Грузоотправитель"
+BODY_DEFAULT = "грузовой"
+
+
+def _tonnes(kg) -> float | None:
+    try:
+        value = float(str(kg).replace(",", ".").replace(" ", ""))
+    except (TypeError, ValueError):
+        return None
+    tonnes = round(value / 1000, 2)
+    return tonnes if tonnes > 0 else None
+
+
+def _fill_approved_defaults(card: ShipmentCard) -> list[str]:
+    applied: list[str] = []
+
+    def put(target, attr: str, value, label: str) -> None:
+        if _empty(getattr(target, attr, None)):
+            setattr(target, attr, value)
+            if label not in applied:
+                applied.append(label)
+
+    if _empty(card.redirect_party):
+        card.redirect_party = REDIRECT_DEFAULT
+        applied.append("переадресовка — грузоотправитель")
+    if _empty(card.vehicle_body_type):
+        card.vehicle_body_type = BODY_DEFAULT
+        applied.append("тип кузова «грузовой»")
+    first = card.cargo_items[0] if card.cargo_items else None
+    if card.vehicle_capacity_t is None and first is not None:
+        tonnes = _tonnes(first.weight_gross)
+        if tonnes is not None:
+            card.vehicle_capacity_t = tonnes
+            applied.append("грузоподъёмность = масса брутто, т")
+    if card.vehicle_volume_m3 is None and first is not None and first.volume is not None:
+        card.vehicle_volume_m3 = first.volume
+        applied.append("вместимость = объём груза")
+    for item in card.cargo_items:
+        put(item, "food_flag", FOOD_FLAG_DEFAULT, "пищевой груз — нет")
+        put(item, "condition", CONDITION_DEFAULT, "состояние «Без видимых повреждений»")
+        put(item, "mass_method", MASS_METHOD_DEFAULT, "метод определения массы 03")
+        put(item, "distributable", "0", "распределяемость 0")
+        put(item, "divisible", "0", "делимость 0")
+    return applied
+
+
 def _fill_net(card: ShipmentCard, warnings: list[str]) -> None:
     for item in card.cargo_items:
         if item.weight_net is not None or item.weight_gross is None:
@@ -227,7 +392,45 @@ def _mirror_source(card: ShipmentCard) -> None:
         "forwarder.ogrn": card.forwarder.ogrn if card.forwarder else "",
         "forwarder.signatory_fio": card.forwarder.signer if card.forwarder else "",
         "forwarder.signatory_position": card.forwarder.signer_position if card.forwarder else "",
+        "address.country_code": card.address_country_code,
+        "address.country_name": card.address_country_name,
+        "vehicle.kind": card.vehicle_kind or card.vehicle_type,
+        "signer.authority": card.signer_authority,
+        "roles.go_is_forwarder": "1" if card.go_is_forwarder is True else ("0" if card.go_is_forwarder is False else ""),
+        "roles.loader_same_as_go": card.loader_same_as_go,
+        "roles.owner_same_as_go": card.owner_same_as_go,
+        "doc.operation": card.operation_text,
+        "doc.fact_title": card.fact_title,
+        "contract.name": card.contract_name,
+        "roles.redirect_party": card.redirect_party,
+        "vehicle.body_type": card.vehicle_body_type,
+        "vehicle.capacity_t": "" if card.vehicle_capacity_t is None else _number_text(card.vehicle_capacity_t),
+        "vehicle.volume_m3": "" if card.vehicle_volume_m3 is None else _number_text(card.vehicle_volume_m3),
     }
+    if first is not None:
+        pairs.update({
+            "cargo.food_flag": first.food_flag,
+            "cargo.condition": first.condition,
+            "cargo.mass_method": first.mass_method,
+            "cargo.distributable": first.distributable,
+            "cargo.divisible": first.divisible,
+        })
+    if first is not None:
+        pairs.update({
+            "cargo.marking": first.marking,
+            "cargo.origin_country": first.country_code,
+            "cargo.origin_country_name": first.origin_country_name,
+            "cargo.dangerous": first.dangerous,
+            "cargo.restricted": first.restricted,
+            "cargo.state_system": first.state_system,
+            "cargo.has_hs_code": first.has_hs_code,
+            "cargo.package_code": first.package_code,
+        })
+    signer = signer_party(card)
+    if signer is not None and signer is not card.shipper:
+        # ГО signs through the forwarder (Тройка 1/2/2): its signatory counts.
+        pairs["shipper.signatory_fio"] = signer.signer or ""
+        pairs["shipper.signatory_position"] = signer.signer_position or ""
     if first is not None and first.weight_net is not None:
         pairs["cargo.weight_net_kg"] = _number_text(first.weight_net)
     if first is not None:
