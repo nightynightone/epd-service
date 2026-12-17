@@ -624,3 +624,148 @@ def test_pe1_draft_downloads_twice_after_readiness(tmp_path, monkeypatch):
             assert unquote(response.headers["x-xsd-validation"]) == "draft: пустой подписант"
             assert b"<\xd0\xa4\xd0\x98\xd0\x9e" in response.content
     shipments.clear()
+
+
+def _resave_as_array_formulas(source, target, *, literal_cells=()):
+    """Rewrite formulas the way Google Sheets and some converters do.
+
+    Every formula becomes ``<f t="array">`` without the leading ``=``, sheet
+    names get quotes, and ``literal_cells`` are replaced by a displayed value.
+    """
+    import re
+    import zipfile
+
+    with zipfile.ZipFile(source) as zin, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith("xl/worksheets/sheet") and item.filename.endswith(".xml"):
+                text = data.decode("utf-8")
+
+                def to_array(match):
+                    ref = re.search(r'r="([A-Z]+\d+)"', match.group(1)).group(1)
+                    formula = re.sub(r"(?<!')\bДАННЫЕ!", "'ДАННЫЕ'!", match.group(2))
+                    return '%s<f t="array" ref="%s">%s</f>' % (match.group(1), ref, formula)
+
+                text = re.sub(r'(<c r="[A-Z]+\d+"[^>]*>)<f(?: [^>]*)?>([^<]*)</f>', to_array, text)
+                for sheet_xml, coord, value in literal_cells:
+                    if item.filename != sheet_xml:
+                        continue
+                    text = re.sub(
+                        r'<c r="%s"([^>]*?)(?:/>|>.*?</c>)' % coord,
+                        lambda m: '<c r="%s"%s t="inlineStr"><is><t>%s</t></is></c>'
+                        % (coord, re.sub(r'\s*t="[^"]*"', "", m.group(1)), value),
+                        text,
+                        count=1,
+                    )
+                data = text.encode("utf-8")
+            zout.writestr(item, data)
+    return target
+
+
+def test_xlsx_with_array_formulas_still_reads_the_print_sheet(tmp_path):
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    values = dict(HAND)
+    values["contract.number"] = "/от"
+    values["load.time_from"] = ""
+    base = _fill(tmp_path / "printed.xlsm", values, printed=True)
+    path = _resave_as_array_formulas(
+        base,
+        tmp_path / "printed-array.xlsx",
+        literal_cells=[
+            ("xl/worksheets/sheet2.xml", "D18", "01.01.2026  с 14:00 до 30:00"),
+            ("xl/worksheets/sheet2.xml", "A45", "Прошу выставить счет"),
+            ("xl/worksheets/sheet7.xml", "B2", "Образец"),
+        ],
+    )
+    workbook = load_workbook(path)
+    assert isinstance(workbook["1. Поручение"]["D5"].value, ArrayFormula)
+    assert workbook["1. Поручение"]["D18"].value == "01.01.2026  с 14:00 до 30:00"
+    workbook.close()
+
+    card = excel_to_card(str(path))
+    text = " ".join(card.warnings)
+    assert "взято с печатного листа" in text
+    assert "«1. Поручение»!B18" in text
+    assert "не разобрали, значение не перенесено" not in text
+    assert "«/от»" not in text
+    assert card.contract_number == "ТЕО-ОБРАЗЕЦ"
+    assert card.loading_time_from == "08:00"
+    assert card.driver_last_name == "Образцов"
+    assert card.shipper.phone == "+7-000-000-00-08"
+
+
+def test_xlsx_saved_without_formulas_is_recognised_by_its_captions(tmp_path):
+    import re
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    values = dict(HAND)
+    values["contract.number"] = "/от"
+    values["load.time_from"] = ""
+    base = _fill(tmp_path / "printed.xlsm", values, printed=True)
+    cached = load_workbook(base, data_only=True, keep_vba=True)
+    shown = {
+        name: {c.coordinate: c.value for row in cached[name].iter_rows() for c in row}
+        for name in ("1. Поручение", "Договор-заявка ТЭ")
+    }
+    cached.close()
+    path = tmp_path / "values-only.xlsx"
+    with zipfile.ZipFile(base) as zin, zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            sheet = {"xl/worksheets/sheet2.xml": "1. Поручение", "xl/worksheets/sheet7.xml": "Договор-заявка ТЭ"}.get(item.filename)
+            if sheet:
+                text = data.decode("utf-8")
+
+                def drop(match, sheet=sheet):
+                    ref = re.search(r'r="([A-Z]+\d+)"', match.group(1)).group(1)
+                    attrs = re.sub(r'\s*t="[^"]*"', "", match.group(2))
+                    value = shown[sheet].get(ref)
+                    if value is None:
+                        return '<c r="%s"%s/>' % (ref, attrs)
+                    if isinstance(value, (int, float)):
+                        return '<c r="%s"%s><v>%s</v></c>' % (ref, attrs, value)
+                    return '<c r="%s"%s t="inlineStr"><is><t>%s</t></is></c>' % (ref, attrs, escape(str(value)))
+
+                text = re.sub(
+                    r'(<c r="[A-Z]+\d+")([^>]*?)>\s*<f(?: [^>]*)?(?:/>|>.*?</f>)(?:<v>[^<]*</v>)?\s*</c>',
+                    drop,
+                    text,
+                    flags=re.S,
+                )
+                data = text.encode("utf-8")
+            zout.writestr(item, data)
+    workbook = load_workbook(path)
+    assert not any(
+        isinstance(c.value, str) and c.value.startswith("=")
+        for row in workbook["1. Поручение"].iter_rows()
+        for c in row
+    )
+    workbook.close()
+
+    card = excel_to_card(str(path))
+    assert "взято с печатного листа" in " ".join(card.warnings)
+    assert card.contract_number == "ТЕО-ОБРАЗЕЦ"
+    assert card.loading_time_from == "08:00"
+    assert card.driver_last_name == "Образцов"
+
+
+def test_fact_arrival_falls_back_to_load_time_when_rows_are_missing(tmp_path):
+    path = _fill(tmp_path / "no-fact-rows.xlsm", HAND, printed=True)
+    workbook = load_workbook(path, keep_vba=True)
+    sheet = workbook["ДАННЫЕ"]
+    for row in range(sheet.max_row, 0, -1):
+        if str(sheet.cell(row, 1).value or "").strip() in ("load.arrived_at", "load.departed_at"):
+            sheet.delete_rows(row)
+    workbook.save(path)
+    workbook.close()
+    card = excel_to_card(str(path))
+    apply_company_rules(card)
+    assert card.loading_time_from
+    assert card.loading_arrived_at
+    assert card.loading_departed_at
+    assert card.loading_time_from in card.loading_arrived_at
+    assert card.loading_arrived_at == card.loading_departed_at
+    xml = generate_etrn(card)
+    assert validate_xml("etrn", xml, "windows-1251")["ok"] is True
