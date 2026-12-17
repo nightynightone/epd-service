@@ -526,6 +526,10 @@ def card_from_universal(
 
     card = _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings)
     card.key_cells = _key_cells(sheet)
+    # The upload answer lists the warnings, so the defaults note is added here too.
+    from ..company_rules import apply_company_rules
+
+    apply_company_rules(card)
     return card
 
 

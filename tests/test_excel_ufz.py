@@ -596,3 +596,31 @@ def test_signatory_is_not_defaulted(tmp_path, monkeypatch):
         ensure_document_ready(card, "ezz")
     assert "Подписант" in str(caught.value)
     assert "профиле компании" in str(caught.value)
+
+
+def test_pe1_draft_downloads_twice_after_readiness(tmp_path, monkeypatch):
+    from urllib.parse import unquote
+
+    from fastapi.testclient import TestClient
+
+    from epd_service.api.main import app, shipments
+    from tests.session_login import login_work
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = dict(HAND)
+    values.pop("client.signatory_fio", None)
+    path = _fill(tmp_path / "draft-download.xlsm", values)
+    shipments.clear()
+    with TestClient(app) as client:
+        login_work(client, monkeypatch)
+        with path.open("rb") as handle:
+            created = client.post("/shipments/from-excel", files={"file": ("draft.xlsm", handle, "application/octet-stream")})
+        assert created.status_code == 200, created.text
+        sid = created.json()["id"]
+        client.post(f"/shipments/{sid}/documents/readiness")
+        for _ in range(2):
+            response = client.post(f"/shipments/{sid}/documents/pe1")
+            assert response.status_code == 200, response.text
+            assert unquote(response.headers["x-xsd-validation"]) == "draft: пустой подписант"
+            assert b"<\xd0\xa4\xd0\x98\xd0\x9e" in response.content
+    shipments.clear()
