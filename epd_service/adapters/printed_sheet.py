@@ -12,6 +12,7 @@ import re
 from functools import lru_cache
 
 from openpyxl import load_workbook
+from openpyxl.worksheet.formula import ArrayFormula
 from openpyxl.utils import get_column_letter
 
 from ..intake.common import parse_iso_date, parse_schedule, party_from_blob
@@ -45,7 +46,7 @@ def apply_printed_literals(path: str, data_sheet: SheetView) -> list[str]:
     """Copy print-sheet literals onto the «ДАННЫЕ» sheet. Returns warnings."""
     if not str(path).lower().endswith((".xlsx", ".xlsm")):
         return []
-    formulas, row_to_key = _template_maps()
+    formulas, row_to_key, labels = _template_maps()
     uploaded = _literal_cells(path)
     updates: dict[str, object] = {}
     warnings: list[str] = []
@@ -53,7 +54,10 @@ def apply_printed_literals(path: str, data_sheet: SheetView) -> list[str]:
     taken: dict[str, list[str]] = {}
     for sheet_name in _PRINT_SHEETS:
         sheet_formulas = formulas.get(sheet_name, {})
-        if not _same_form(sheet_formulas, uploaded.get(sheet_name, {})):
+        cells = uploaded.get(sheet_name, {})
+        if not _same_form(sheet_formulas, cells) and not _same_labels(
+            labels.get(sheet_name, {}), cells
+        ):
             continue
         matched.add(sheet_name)
         for coord, formula in sheet_formulas.items():
@@ -72,6 +76,11 @@ def apply_printed_literals(path: str, data_sheet: SheetView) -> list[str]:
                 _collect_taken(sheet_name, coord, warnings, before, taken)
                 continue
             key = _single_key(formula, row_to_key)
+            if not key and len(set(_DATA_CELL.findall(formula))) != 1:
+                # A print-only formula, or one that joins several «ДАННЫЕ» cells
+                # into a display line. A spreadsheet that saved it as its
+                # displayed value is not an edit of one field.
+                continue
             if not key:
                 warnings.append(
                     f"взято с печатного листа: «{sheet_name}»!{coord} не разобрали, значение не перенесено."
@@ -93,20 +102,53 @@ def apply_printed_literals(path: str, data_sheet: SheetView) -> list[str]:
     return warnings
 
 
+def _formula_text(value) -> str | None:
+    """The formula of a cell, also when a spreadsheet saved it as an array formula.
+
+    Google Sheets and some converters rewrite every formula as
+    ``<f t="array">`` and drop the leading ``=``; openpyxl then returns an
+    ``ArrayFormula`` instead of a string.
+    """
+    if isinstance(value, ArrayFormula):
+        return "=" + str(value.text or "").lstrip("=")
+    if isinstance(value, str) and value.startswith("="):
+        return value
+    return None
+
+
 def _same_form(formulas: dict, cells: dict) -> bool:
     """The print sheet is this template, not another book that reused the title."""
     shared = 0
     for coord, formula in formulas.items():
-        value = cells.get(coord)
-        if isinstance(value, str) and value.startswith("=") and _compact(value) == _compact(formula):
+        value = _formula_text(cells.get(coord))
+        if value is not None and _compact(value) == _compact(formula):
             shared += 1
             if shared >= 5:
                 return True
     return False
 
 
+def _same_labels(labels: dict, cells: dict) -> bool:
+    """Recognise the template by its captions when the formulas were dropped.
+
+    A spreadsheet may save the book with every formula replaced by its
+    displayed value. The captions stay, so enough equal captions mean this is
+    the same print form.
+    """
+    if len(labels) < 5:
+        return False
+    same = 0
+    for coord, label in labels.items():
+        value = cells.get(coord)
+        if isinstance(value, str) and " ".join(value.split()) == label:
+            same += 1
+    return same >= 5 and same >= 0.8 * len(labels)
+
+
 def _compact(formula: str) -> str:
-    return re.sub(r"\s+", "", formula)
+    text = formula.replace("_xlfn.", "").replace("_xlws.", "")
+    text = re.sub(r"'([^']+)'!", r"'\1!", text)
+    return re.sub(r"\s+", "", text)
 
 
 def _special(sheet_name: str, coord: str, value, updates: dict, warnings: list[str]) -> None:
@@ -298,6 +340,8 @@ def _write(sheet: SheetView, updates: dict) -> None:
 def _is_literal(value) -> bool:
     if value is None:
         return False
+    if isinstance(value, ArrayFormula):
+        return False
     if isinstance(value, str) and (not value.strip() or value.strip().startswith("=")):
         return False
     return True
@@ -316,11 +360,12 @@ def _single_key(formula: str, row_to_key: dict[int, str]) -> str | None:
 
 
 @lru_cache(maxsize=1)
-def _template_maps() -> tuple[dict, dict]:
+def _template_maps() -> tuple[dict, dict, dict]:
     formulas: dict[str, dict[str, str]] = {name: {} for name in _PRINT_SHEETS}
+    labels: dict[str, dict[str, str]] = {name: {} for name in _PRINT_SHEETS}
     row_to_key: dict[int, str] = {}
     if not TEMPLATE_PATH.is_file():
-        return formulas, row_to_key
+        return formulas, row_to_key, labels
     workbook = load_workbook(TEMPLATE_PATH, data_only=False, read_only=True, keep_vba=True)
     try:
         data = workbook["ДАННЫЕ"] if "ДАННЫЕ" in workbook.sheetnames else None
@@ -336,11 +381,14 @@ def _template_maps() -> tuple[dict, dict]:
             for row in sheet.iter_rows():
                 for cell in row:
                     value = cell.value
-                    if isinstance(value, str) and value.startswith("="):
-                        formulas[name][cell.coordinate] = value
+                    formula = _formula_text(value)
+                    if formula is not None:
+                        formulas[name][cell.coordinate] = formula
+                    elif isinstance(value, str) and len(value.split()) and not value.strip().startswith("="):
+                        labels[name][cell.coordinate] = " ".join(value.split())
     finally:
         workbook.close()
-    return formulas, row_to_key
+    return formulas, row_to_key, labels
 
 
 def _literal_cells(path: str) -> dict[str, dict[str, object]]:
