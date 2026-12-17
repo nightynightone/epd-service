@@ -64,6 +64,11 @@ def apply_company_rules(card: ShipmentCard) -> None:
     _copy_carrier_phone(card)
     _fill_flags(card)
     _fill_format_defaults(card)
+    applied = _fill_approved_defaults(card)
+    if applied:
+        note = DEFAULTS_NOTE + ", ".join(applied) + "."
+        if not any(item.startswith(DEFAULTS_NOTE) for item in warnings):
+            warnings.append(note)
     _fill_net(card, warnings)
     _fill_dimensions(card)
     _fill_trip(card)
@@ -102,6 +107,17 @@ def fill_check_values(values: dict | None) -> dict:
     put("roles.go_is_forwarder", "1")
     put("roles.loader_same_as_go", "2")
     put("roles.owner_same_as_go", "2")
+    put("cargo.food_flag", FOOD_FLAG_DEFAULT)
+    put("cargo.condition", CONDITION_DEFAULT)
+    put("cargo.mass_method", MASS_METHOD_DEFAULT)
+    put("cargo.distributable", "0")
+    put("cargo.divisible", "0")
+    put("roles.redirect_party", REDIRECT_DEFAULT)
+    put("vehicle.body_type", BODY_DEFAULT)
+    tonnes = _tonnes(filled.get("cargo.weight_gross_kg"))
+    if tonnes is not None:
+        put("vehicle.capacity_t", _number_text(tonnes))
+    put("vehicle.volume_m3", filled.get("cargo.volume_m3"))
     put("doc.operation", OPERATION_TEXT)
     put("doc.fact_title", FACT_TITLE)
     if str(filled.get("signer.status") or "").strip() == "1":
@@ -260,6 +276,59 @@ def _fill_format_defaults(card: ShipmentCard) -> None:
             item.package_code = PACKAGE_CODE
 
 
+# Defaults Poli approved on 17.12 for fields a УФЗ leaves empty. A value from
+# the file or from the saved company settings is already on the card and wins.
+# The signatory name and position are not here: they come from the profile.
+DEFAULTS_NOTE = "Подставлены значения по умолчанию (одобрены 17.12): "
+FOOD_FLAG_DEFAULT = "нет"
+CONDITION_DEFAULT = "Без видимых повреждений"
+MASS_METHOD_DEFAULT = "03"
+REDIRECT_DEFAULT = "Грузоотправитель"
+BODY_DEFAULT = "грузовой"
+
+
+def _tonnes(kg) -> float | None:
+    try:
+        value = float(str(kg).replace(",", ".").replace(" ", ""))
+    except (TypeError, ValueError):
+        return None
+    tonnes = round(value / 1000, 2)
+    return tonnes if tonnes > 0 else None
+
+
+def _fill_approved_defaults(card: ShipmentCard) -> list[str]:
+    applied: list[str] = []
+
+    def put(target, attr: str, value, label: str) -> None:
+        if _empty(getattr(target, attr, None)):
+            setattr(target, attr, value)
+            if label not in applied:
+                applied.append(label)
+
+    if _empty(card.redirect_party):
+        card.redirect_party = REDIRECT_DEFAULT
+        applied.append("переадресовка — грузоотправитель")
+    if _empty(card.vehicle_body_type):
+        card.vehicle_body_type = BODY_DEFAULT
+        applied.append("тип кузова «грузовой»")
+    first = card.cargo_items[0] if card.cargo_items else None
+    if card.vehicle_capacity_t is None and first is not None:
+        tonnes = _tonnes(first.weight_gross)
+        if tonnes is not None:
+            card.vehicle_capacity_t = tonnes
+            applied.append("грузоподъёмность = масса брутто, т")
+    if card.vehicle_volume_m3 is None and first is not None and first.volume is not None:
+        card.vehicle_volume_m3 = first.volume
+        applied.append("вместимость = объём груза")
+    for item in card.cargo_items:
+        put(item, "food_flag", FOOD_FLAG_DEFAULT, "пищевой груз — нет")
+        put(item, "condition", CONDITION_DEFAULT, "состояние «Без видимых повреждений»")
+        put(item, "mass_method", MASS_METHOD_DEFAULT, "метод определения массы 03")
+        put(item, "distributable", "0", "распределяемость 0")
+        put(item, "divisible", "0", "делимость 0")
+    return applied
+
+
 def _fill_net(card: ShipmentCard, warnings: list[str]) -> None:
     for item in card.cargo_items:
         if item.weight_net is not None or item.weight_gross is None:
@@ -333,7 +402,19 @@ def _mirror_source(card: ShipmentCard) -> None:
         "doc.operation": card.operation_text,
         "doc.fact_title": card.fact_title,
         "contract.name": card.contract_name,
+        "roles.redirect_party": card.redirect_party,
+        "vehicle.body_type": card.vehicle_body_type,
+        "vehicle.capacity_t": "" if card.vehicle_capacity_t is None else _number_text(card.vehicle_capacity_t),
+        "vehicle.volume_m3": "" if card.vehicle_volume_m3 is None else _number_text(card.vehicle_volume_m3),
     }
+    if first is not None:
+        pairs.update({
+            "cargo.food_flag": first.food_flag,
+            "cargo.condition": first.condition,
+            "cargo.mass_method": first.mass_method,
+            "cargo.distributable": first.distributable,
+            "cargo.divisible": first.divisible,
+        })
     if first is not None:
         pairs.update({
             "cargo.marking": first.marking,

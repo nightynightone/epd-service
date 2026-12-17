@@ -511,13 +511,88 @@ def test_missing_fields_name_the_ufz_cell(tmp_path):
     from epd_service.adapters.excel import ExcelTemplateError
 
     values = dict(HAND)
-    for key in ("cargo.condition", "driver.last_name"):
+    for key in ("vehicle.plate", "driver.last_name"):
         values.pop(key)
     card = excel_to_card(str(_fill(tmp_path / "cells.xlsm", values)))
     with pytest.raises(ExcelTemplateError) as caught:
         ensure_document_ready(card, "etrn")
     text = str(caught.value)
     assert text.startswith("Не заполнены обязательные поля")
-    assert re.search(r"«ДАННЫЕ»!C\d+ «Состояние груза»", text)
+    assert re.search(r"«ДАННЫЕ»!C\d+ «Госномер тягача»", text)
     assert "«1. Поручение»!G36" in text
     assert "/intake" not in text
+
+
+APPROVED_KEYS = (
+    "cargo.food_flag",
+    "cargo.condition",
+    "cargo.mass_method",
+    "cargo.distributable",
+    "cargo.divisible",
+    "roles.redirect_party",
+    "vehicle.body_type",
+    "vehicle.capacity_t",
+    "vehicle.volume_m3",
+)
+
+
+def test_approved_defaults_fill_empty_fields_with_a_warning(tmp_path, monkeypatch):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+    from epd_service.company_rules import DEFAULTS_NOTE
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = {key: value for key, value in HAND.items() if key not in APPROVED_KEYS}
+    card = excel_to_card(str(_fill(tmp_path / "approved.xlsm", values)))
+    for kind in ("pe1", "ezz", "etrn"):
+        ensure_document_ready(card, kind)
+    _assert_three(card)
+    item = card.cargo_items[0]
+    assert item.food_flag == "нет"
+    assert item.condition == "Без видимых повреждений"
+    assert item.mass_method == "03"
+    assert item.distributable == "0" and item.divisible == "0"
+    assert card.redirect_party == "Грузоотправитель"
+    assert card.vehicle_body_type == "грузовой"
+    ezz = generate_ezz(card)
+    assert 'ПрвзПищПрод="нет"' in ezz
+    assert 'МетОпрМасс="03"' in ezz
+    assert 'Тип="грузовой"' in ezz
+    notes = [w for w in card.warnings if w.startswith(DEFAULTS_NOTE)]
+    assert len(notes) == 1
+    assert "пищевой груз — нет" in notes[0]
+    assert "делимость 0" in notes[0]
+
+
+def test_file_values_win_over_the_approved_defaults(tmp_path):
+    from epd_service.company_rules import DEFAULTS_NOTE
+
+    values = dict(HAND)
+    values.update({
+        "cargo.condition": "Образец: упаковка помята",
+        "cargo.mass_method": "01",
+        "roles.redirect_party": "Грузополучатель",
+        "vehicle.body_type": "тент",
+    })
+    card = excel_to_card(str(_fill(tmp_path / "typed-approved.xlsm", values)))
+    apply_company_rules(card)
+    assert card.cargo_items[0].condition == "Образец: упаковка помята"
+    assert card.cargo_items[0].mass_method == "01"
+    assert card.redirect_party == "Грузополучатель"
+    assert card.vehicle_body_type == "тент"
+    notes = [w for w in card.warnings if w.startswith(DEFAULTS_NOTE)]
+    assert all("состояние" not in note and "тип кузова" not in note for note in notes)
+
+
+def test_signatory_is_not_defaulted(tmp_path, monkeypatch):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+    from epd_service.adapters.excel import ExcelTemplateError
+
+    monkeypatch.delenv("EPD_COMPANY_PROFILE", raising=False)
+    values = dict(HAND)
+    for key in ("forwarder.signatory_fio", "forwarder.signatory_position", "shipper.signatory_fio", "shipper.signatory_position"):
+        values.pop(key, None)
+    card = excel_to_card(str(_fill(tmp_path / "nosigner.xlsm", values)))
+    with pytest.raises(ExcelTemplateError) as caught:
+        ensure_document_ready(card, "ezz")
+    assert "Подписант" in str(caught.value)
+    assert "профиле компании" in str(caught.value)

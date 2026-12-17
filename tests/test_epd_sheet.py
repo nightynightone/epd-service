@@ -699,7 +699,8 @@ def test_ezz_and_etrn_report_their_own_missing_keys(client, tmp_path):
     assert ezz.status_code == 400
     ezz_detail = ezz.json()["detail"]
     assert "Перевозчик → ИНН" in ezz_detail
-    assert "Водитель и ТС → Грузоподъёмность, т" in ezz_detail
+    # Грузоподъёмность is filled by the approved default since 17.12.
+    assert "Грузоподъёмность" not in ezz_detail
     assert "carrier.inn" not in ezz_detail
     assert "Не заполнены обязательные поля" in ezz_detail
 
