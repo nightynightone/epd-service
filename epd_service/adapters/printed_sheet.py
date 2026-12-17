@@ -113,7 +113,7 @@ def _special(sheet_name: str, coord: str, value, updates: dict, warnings: list[s
     text = _stringify(value)
     note = f"взято с печатного листа: «{sheet_name}»!{coord}"
     if coord == "B4":
-        if _contract_phrase(text, updates):
+        if _contract_phrase(text, updates) or _contract_name_only(text, updates):
             warnings.append(note)
         return
     if coord == "B18":
@@ -231,6 +231,15 @@ def _contract_phrase(text: str, updates: dict) -> bool:
     name = text[: match.start()].strip(" ,;:")
     if name:
         updates["contract.name"] = name
+    return True
+
+
+def _contract_name_only(text: str, updates: dict) -> bool:
+    """«Договор ТЭО №/от»: the number and date sit in C4/D4, the name is still real."""
+    name = re.split(r"№", text, maxsplit=1)[0].strip(" ,;:/")
+    if not name or _junk(name) or not re.search(r"[А-Яа-яЁё]{3,}", name):
+        return False
+    updates["contract.name"] = name
     return True
 
 

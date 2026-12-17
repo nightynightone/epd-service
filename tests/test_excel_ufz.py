@@ -399,3 +399,125 @@ def test_unload_dash_clock_is_read_and_bad_clock_names_the_cell(tmp_path):
     text = " ".join(card.warnings)
     assert "Выгрузка → Время по («ДАННЫЕ»!C36)" in text
     assert "не разобрали время «30:00»" in text
+
+
+FORMAT_DEFAULT_KEYS = (
+    "cargo.marking",
+    "cargo.origin_country",
+    "cargo.origin_country_name",
+    "cargo.dangerous",
+    "cargo.restricted",
+    "cargo.state_system",
+    "cargo.has_hs_code",
+    "cargo.package_code",
+    "address.country_code",
+    "address.country_name",
+    "vehicle.kind",
+    "roles.go_is_forwarder",
+    "roles.loader_same_as_go",
+    "roles.owner_same_as_go",
+    "signer.authority",
+    "doc.operation",
+    "doc.fact_title",
+)
+
+
+def test_format_defaults_fill_an_empty_ufz_and_pass_xsd(tmp_path, monkeypatch):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = {key: value for key, value in HAND.items() if key not in FORMAT_DEFAULT_KEYS}
+    card = excel_to_card(str(_fill(tmp_path / "defaults.xlsm", values)))
+    for kind in ("pe1", "ezz", "etrn"):
+        ensure_document_ready(card, kind)
+    _assert_three(card)
+    pe = generate_pe1(card)
+    assert "<Марк>Отсутствует</Марк>" in pe
+    assert 'КодСтр="643"' in pe and 'НаимСтран="Россия"' in pe
+    assert 'ВидТС="1"' in pe
+    assert 'ПрзОпаснГруз="0"' in pe and 'НалКодТовНом="0"' in pe
+    assert 'СпосПодтПолном="1"' in pe
+    etrn = generate_etrn(card)
+    assert 'ГОЭксп="1"' in etrn
+    assert 'СовпГОП="2"' in etrn and 'СовпГОВ="2"' in etrn
+    assert 'ВидТар="8A"' in etrn
+    assert "Транспортная накладная, информация грузоотправителя" in etrn
+
+
+def test_a_typed_value_wins_over_the_format_default(tmp_path):
+    values = dict(HAND)
+    values["cargo.marking"] = "Образец-маркировка"
+    values["cargo.package_code"] = "PX"
+    card = excel_to_card(str(_fill(tmp_path / "typed.xlsm", values)))
+    apply_company_rules(card)
+    assert card.cargo_items[0].marking == "Образец-маркировка"
+    assert card.cargo_items[0].package_code == "PX"
+
+
+def test_latin_address_gets_no_country_default():
+    card = _card(address_country_code=None, address_country_name=None, unloading_address="Examplestrasse 1, Musterstadt")
+    apply_company_rules(card)
+    assert not card.address_country_code
+
+
+def test_contract_name_from_b4_without_number(tmp_path):
+    values = dict(HAND)
+    values.pop("contract.name")
+    path = _fill(tmp_path / "b4.xlsm", values, printed=True)
+    workbook = load_workbook(path, keep_vba=True)
+    workbook["1. Поручение"]["B4"] = "Договор ТЭО №/от"
+    workbook.save(path)
+    workbook.close()
+    card = excel_to_card(str(path))
+    assert card.contract_name == "Договор ТЭО"
+    assert card.contract_number == "ТЕО-ОБРАЗЕЦ"
+
+
+def test_partner_card_caption_is_dropped_from_the_name(tmp_path):
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+
+    values = dict(HAND)
+    values["carrier.name"] = (
+        "Карта Партнера Полное наименование Индивидуальный предприниматель "
+        "Образцов Пётр Учебнович Краткое наименование ИП Образцов П.У."
+    )
+    values["carrier.inn"] = "969600018425"
+    values.pop("carrier.kpp")
+    card = excel_to_card(str(_fill(tmp_path / "card.xlsm", values)))
+    assert card.carrier.name.startswith("Индивидуальный предприниматель Образцов")
+    assert "Краткое" not in card.carrier.name
+    assert card.carrier.is_individual
+    try:
+        ensure_document_ready(card, "ezz")
+    except Exception as exc:  # other keys are complete; only the type check matters
+        assert "Подтвердите тип" not in str(exc)
+
+
+def test_etrn_without_customer_phone_leaves_out_svzak(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = dict(HAND)
+    values.pop("client.phone")
+    card = excel_to_card(str(_fill(tmp_path / "nophone.xlsm", values)))
+    etrn = generate_etrn(card)
+    assert "СвЗак" not in etrn
+    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
+    assert any("СвЗак" in warning for warning in card.warnings)
+
+
+def test_missing_fields_name_the_ufz_cell(tmp_path):
+    import re
+
+    from epd_service.adapters.epd_sheet import ensure_document_ready
+    from epd_service.adapters.excel import ExcelTemplateError
+
+    values = dict(HAND)
+    for key in ("cargo.condition", "driver.last_name"):
+        values.pop(key)
+    card = excel_to_card(str(_fill(tmp_path / "cells.xlsm", values)))
+    with pytest.raises(ExcelTemplateError) as caught:
+        ensure_document_ready(card, "etrn")
+    text = str(caught.value)
+    assert text.startswith("Не заполнены обязательные поля")
+    assert re.search(r"«ДАННЫЕ»!C\d+ «Состояние груза»", text)
+    assert "«1. Поручение»!G36" in text
+    assert "/intake" not in text

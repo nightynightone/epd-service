@@ -189,6 +189,26 @@ def classify_party(name: str, inn: str, type_text: str = "") -> str:
     return ""
 
 
+_PARTNER_CARD = re.compile(
+    r"^\s*карта\s+партн[её]ра\s+(?:полное\s+наименование\s+)?(?P<full>.+?)"
+    r"(?:\s+краткое\s+наименование\s+(?P<short>.+))?\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_partner_card_name(name: str) -> str:
+    """«Карта партнера Полное наименование X Краткое наименование Y» is X.
+
+    A 1С partner card pasted into the name cell keeps its captions. Only the
+    captions are dropped; the name itself is not changed.
+    """
+    text = (name or "").strip()
+    match = _PARTNER_CARD.match(text)
+    if not match:
+        return text
+    return match.group("full").strip() or text
+
+
 def needs_ip_confirm(name: str, inn: str, type_text: str = "") -> bool:
     if explicit_party_kind(type_text):
         return False
