@@ -709,7 +709,12 @@ def _apply_contract(shipment: dict, raw: str) -> None:
             if parsed:
                 shipment["contract.date"] = parsed.isoformat()
         else:
-            shipment["contract.number"] = blob.strip(" :;")
+            number = blob.strip(" :;")
+            folded = re.sub(r"\s+", "", number).casefold()
+            if folded in {"/от", "№/от"} or folded.endswith("№/от"):
+                number = ""
+            if number:
+                shipment["contract.number"] = number
     date_text = _labeled_value(raw, ("дата договора тэо", "дата договора"))
     if date_text:
         parsed = parse_iso_date(date_text)

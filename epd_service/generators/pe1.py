@@ -1,8 +1,10 @@
 """Поручение экспедитору, информация клиента (ON_POREXPKLT, КНД 1110486)."""
 
+import re
 from datetime import datetime
 from xml.etree.ElementTree import Element, SubElement
 
+from ..company_rules import apply_company_rules
 from ..models.shipment import ShipmentCard
 from ..fields import vehicle_kind_code
 from .fns_xml import (
@@ -10,7 +12,9 @@ from .fns_xml import (
     Gaps,
     add_fio,
     add_identity,
+    clock,
     file_id,
+    fio_of,
     prettify,
     quantity,
     require_bool_choice,
@@ -22,24 +26,28 @@ from .fns_xml import (
     require_text,
     shown_date,
     stamp_date,
-    clock,
 )
 
 
 def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "", client_box_id: str = "") -> str:
+    apply_company_rules(card)
     gaps = Gaps()
     require_text(gaps, card.number, "номер поручения")
     require_date(gaps, card.date, "дата поручения")
     require_date(gaps, card.loading_date, "дата отгрузки")
     require_text(gaps, card.loading_address, "адрес погрузки")
     require_text(gaps, card.unloading_address, "адрес выгрузки")
-    require_party(gaps, card.customer, "заказчика", kpp=True)
-    require_party(gaps, card.forwarder, "экспедитора", kpp=True)
-    require_party(gaps, card.shipper, "грузоотправителя", kpp=True)
-    require_party(gaps, card.consignee, "грузополучателя", kpp=True)
+    require_party(gaps, card.customer, "заказчика", kpp=False)
+    require_party(gaps, card.forwarder, "экспедитора", kpp=False)
+    require_party(gaps, card.shipper, "грузоотправителя", kpp=False)
+    require_party(gaps, card.consignee, "грузополучателя", kpp=False)
     require_text(gaps, card.contract_number, "номер договора транспортной экспедиции")
     require_date(gaps, card.contract_date, "дата договора транспортной экспедиции")
-    require_signer(gaps, card.customer, "подписанта заказчика", position=False)
+    draft_signer = not fio_of(card.customer)
+    if draft_signer and "draft: пустой подписант" not in card.warnings:
+        card.warnings.append("draft: пустой подписант")
+    else:
+        require_signer(gaps, card.customer, "подписанта заказчика", position=False)
     require_text(gaps, card.contract_name, "наименование договора транспортной экспедиции")
     kind = vehicle_kind_code(card.vehicle_kind) or (
         card.vehicle_type if card.vehicle_type in {"1", "2", "3", "4", "5"} else ""
@@ -53,7 +61,7 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "", client_box_id: 
         gaps, card.notify_on_arrival, "уведомление сторон о прибытии", block_true=True
     )
     transport = require_choice(
-        gaps, card.transport_sign, {"0", "1", "2"}, "признак перевозки (0, 1 или 2)", {"1", "2"}
+        gaps, card.transport_sign, {"0", "1", "2"}, "признак контейнера (0, 1 или 2)", {"1", "2"}
     )
     authority = require_choice(
         gaps, card.signer_authority, {"1", "2", "3", "4", "5", "6"},
@@ -91,6 +99,7 @@ def generate_pe1(card: ShipmentCard, expeditor_box_id: str = "", client_box_id: 
         "notify": notify,
         "transport": transport,
         "authority": authority,
+        "draft_signer": draft_signer,
     })
 
 
@@ -124,6 +133,11 @@ def _build(card: ShipmentCard, expeditor_box_id: str, client_box_id: str, chosen
         "ПрзПрвз": chosen["transport"],
     }
     cargo_attrs.update(_delivery_window(card))
+    cargo_attrs["ОтмПрием"] = "1"
+    load_from = clock(card.loading_time_from)
+    load_to = clock(card.loading_time_to)
+    if load_from and load_to:
+        cargo_attrs["ВрОтгр"] = f"{load_from}-{load_to}+03:00"
     cargo = SubElement(body, "СвГруз", cargo_attrs)
     _party(cargo, card.consignee, "СвГП")
     _party(cargo, card.shipper, "СвГО")
@@ -153,10 +167,12 @@ def _build(card: ShipmentCard, expeditor_box_id: str, client_box_id: str, chosen
             "ВесНетто": quantity(item.weight_net, 3, 17),
             "ВесБрутто": quantity(item.weight_gross, 3, 17),
         })
+        if item is card.cargo_items[0]:
+            _declared_value(option, card)
     _point(cargo, "АдрГруз", "АдрПриемГруз", card.loading_address, chosen)
     _point(cargo, "АдрПунктНазн", "АдрВыдГруз", card.unloading_address, chosen)
-    _party(body, card.customer, "СвКлнт")
-    _party(body, card.forwarder, "СвЭксп")
+    _party(body, card.customer, "СвКлнт", chosen)
+    _party(body, card.forwarder, "СвЭксп", chosen)
     contract = SubElement(body, "ДогТрЭксп", {
         "РеквНаимДок": card.contract_name.strip(),
         "РеквНомерДок": card.contract_number.strip(),
@@ -165,13 +181,38 @@ def _build(card: ShipmentCard, expeditor_box_id: str, client_box_id: str, chosen
     _contract_side(contract, card.customer)
     _contract_side(contract, card.forwarder)
     signature = SubElement(document, "ПодпИнфКлнт", {"СпосПодтПолном": chosen["authority"]})
-    add_fio(signature, card.customer)
+    add_fio(signature, card.customer, empty=bool(chosen.get("draft_signer")))
     return prettify(root, "UTF-8")
 
 
-def _party(parent, party, tag: str) -> None:
+def _party(parent, party, tag: str, chosen: dict | None = None) -> None:
     node = SubElement(parent, tag)
-    add_identity(node, party)
+    add_identity(node, party, ogrn=True)
+    if chosen and (party.address or "").strip():
+        address_node = SubElement(node, "Адрес")
+        SubElement(address_node, "АдрИнф", {
+            "КодСтр": chosen["country"],
+            "НаимСтр": chosen["country_name"],
+            "АдрТекст": party.address.strip(),
+        })
+    if (party.phone or "").strip():
+        contact = SubElement(node, "Контакт")
+        SubElement(contact, "Тлф").text = party.phone.strip()
+
+
+def _declared_value(option, card: ShipmentCard) -> None:
+    money = quantity(card.cargo_value, 2, 19) if card.cargo_value is not None else ""
+    if not money:
+        return
+    code = re.sub(r"\D", "", (card.cargo_items[0].currency_code if card.cargo_items else "") or "")
+    if len(code) != 3:
+        code = "643"
+    names = {"643": "Российский рубль"}
+    SubElement(option, "ОбъявлСтГруз", {
+        "КодОКВ": code,
+        "НаимОКВ": names.get(code, "Валюта"),
+        "СтГр": money,
+    })
 
 
 def _point(parent, outer: str, inner: str, address: str, chosen: dict) -> None:

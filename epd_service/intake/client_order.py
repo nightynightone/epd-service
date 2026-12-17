@@ -346,7 +346,7 @@ def blank_workbook_bytes() -> bytes:
     keys = dict.fromkeys((
         *(key for _, group in _HUMAN_GROUPS for key in group),
         *possible_check_keys("pe1"),
-        "client.signatory_position", "client.signatory_basis",
+        "client.signatory_fio", "client.signatory_position", "client.signatory_basis",
     ), "")
     values = {"meta.schema": SCHEMA_VALUE, "meta.template_version": TEMPLATE_VERSION, **keys}
     _write_data(sheet, values, sample=False, blank=True)

@@ -179,9 +179,11 @@ def require_signer(gaps: Gaps, party: Party | None, role: str, *, position: bool
         gaps.add(f"должность {role}")
 
 
-def add_fio(parent, party: Party | None, tag: str = "ФИО") -> None:
+def add_fio(parent, party: Party | None, tag: str = "ФИО", *, empty: bool = False) -> None:
     found = fio_of(party)
     if not found:
+        if empty:
+            SubElement(parent, tag)
         return
     last_name, first_name, middle_name = found
     attrs = {"Фамилия": last_name, "Имя": first_name}
@@ -229,8 +231,11 @@ def require_party(gaps: Gaps, party: Party | None, role: str, *, kpp: bool, phon
         gaps.add(f"телефон {role}")
 
 
-def add_identity(parent, party: Party) -> None:
-    """``ИдСв`` for a party whose tax ids have already been checked."""
+def add_identity(parent, party: Party, *, ogrn: bool = False) -> None:
+    """``ИдСв`` for a party whose tax ids have already been checked.
+
+    ``ОГРН`` exists on the ПЭ type ``СвЮЛУч`` and is omitted for ЭЗЗ and ЭТрН.
+    """
     holder = SubElement(parent, "ИдСв")
     inn = re.sub(r"\D", "", party.inn or "")
     if party.is_individual:
@@ -241,6 +246,9 @@ def add_identity(parent, party: Party) -> None:
     raw_kpp = (party.kpp or "").strip().upper()
     if KPP_RE.fullmatch(raw_kpp):
         attrs["КПП"] = raw_kpp
+    raw_ogrn = re.sub(r"\D", "", party.ogrn or "")
+    if ogrn and len(raw_ogrn) == 13:
+        attrs["ОГРН"] = raw_ogrn
     SubElement(holder, "СвЮЛУч", attrs)
 
 

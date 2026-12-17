@@ -88,11 +88,22 @@ def _ready_card(**kwargs) -> ShipmentCard:
     return _card(**data)
 
 
-def test_netto_is_not_copied_from_brutto():
-    with pytest.raises(DocumentIncomplete) as exc:
-        generate_pe1(_card())
-    assert "вес нетто" in str(exc.value)
-    assert "480" not in str(exc.value)
+def test_netto_is_gross_minus_ten_kilograms():
+    xml = generate_pe1(_ready_card(cargo_items=[CargoItem(
+        name="Образец груза",
+        places=1,
+        weight_gross=480,
+        marking="Отсутствует",
+        country_code="643",
+        origin_country_name="Россия",
+        dangerous="0",
+        restricted="0",
+        state_system="0",
+        has_packaging="0",
+        has_hs_code="0",
+    )]))
+    assert 'ВесНетто="470"' in xml
+    assert 'ВесНетто="480"' not in xml
 
 
 def test_unload_window_is_written():
@@ -113,8 +124,8 @@ def test_contract_and_signer_are_required_and_emitted_when_present():
     text = str(exc.value)
     assert "Заказчик → Номер договора ТЭО" in text
     assert "Заказчик → Дата договора ТЭО" in text
-    assert "Заказчик → Подписант" in text
-    assert "Груз → Масса нетто, кг" in text
+    assert "Заказчик → Подписант" not in text
+    assert "Груз → Масса нетто, кг" not in text
     assert "contract.number" not in text
 
     filled = _ready_card(

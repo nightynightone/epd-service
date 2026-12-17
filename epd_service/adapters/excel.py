@@ -309,6 +309,148 @@ def _apply_phone(party: Party, phone: str) -> None:
         party.phone = phone
 
 
+def _is_labeled_poruchenie(sh) -> bool:
+    """The older print layout: «Заказчик» in A5 and «Грузоотправитель» down the sheet.
+
+    The flat template keeps its values in column B and must not take this path.
+    """
+    if "заказчик" not in _fold(_cell(sh, 5, 1)):
+        return False
+    for row in range(1, (sh.max_row or 0) + 1):
+        if "грузоотправитель" in _fold(_cell(sh, row, 1)):
+            return True
+    return False
+
+
+def _card_from_labeled(sh) -> ShipmentCard:
+    """Old УФЗ: labels instead of fixed rows. The ПЭ date is the order date."""
+    from ..intake.common import party_from_blob
+    from ..intake.order_parser import _parse_order_sheet
+
+    parsed = _parse_order_sheet(sh)
+    _supplement_labeled(sh, parsed, party_from_blob)
+    parties = parsed["parties"]
+    shipment = parsed["shipment"]
+    number = _labeled_number(sh) or parsed.get("order_number") or "Без номера"
+    doc_date = _parse_date(sh["A4"].value) or _parse_date(sh["A5"].value)
+    if doc_date is None and parsed.get("order_date"):
+        doc_date = date.fromisoformat(str(parsed["order_date"])[:10])
+    loading_date = None
+    if shipment.get("load.date_from"):
+        loading_date = date.fromisoformat(str(shipment["load.date_from"])[:10])
+    unloading_date = None
+    if shipment.get("unload.date_from"):
+        unloading_date = date.fromisoformat(str(shipment["unload.date_from"])[:10])
+    places = shipment.get("cargo.places") or 1
+    driver = _split_driver(parsed.get("driver_name") or "")
+    vehicle_text = (parsed.get("vehicle_text") or "").strip()
+    return ShipmentCard(
+        number=number,
+        date=doc_date,
+        customer=_party_record(parties.get("client") or {}, "Заказчик не указан"),
+        forwarder=_party_record(parties.get("forwarder") or {}, "Экспедитор не указан"),
+        shipper=_party_record(parties.get("shipper") or {}, "Грузоотправитель не указан"),
+        consignee=_party_record(parties.get("consignee") or {}, "Грузополучатель не указан"),
+        carrier=_party_record(parties["carrier"], "") if parties.get("carrier") else None,
+        loading_address=shipment.get("load.address") or "Адрес погрузки не указан",
+        unloading_address=shipment.get("unload.address") or "Адрес выгрузки не указан",
+        loading_date=loading_date or doc_date,
+        unloading_date=unloading_date,
+        loading_time_from=shipment.get("load.time_from") or None,
+        loading_time_to=shipment.get("load.time_to") or None,
+        cargo_items=[CargoItem(
+            name=shipment.get("cargo.name") or "Груз",
+            places=int(places),
+            weight_gross=shipment.get("cargo.weight_gross_kg"),
+            weight_net=shipment.get("cargo.weight_net_kg"),
+            volume=shipment.get("cargo.volume_m3"),
+            dimensions=shipment.get("cargo.dimensions") or None,
+        )],
+        contract_number=shipment.get("contract.number") or None,
+        contract_date=_parse_date(shipment.get("contract.date")),
+        freight_rate=shipment.get("rate.amount"),
+        vehicle=vehicle_text or None,
+        vehicle_plate=_plate_from_text(vehicle_text) or None,
+        driver_name=parsed.get("driver_name") or None,
+        driver_last_name=driver[0] or None,
+        driver_first_name=driver[1] or None,
+        driver_middle_name=driver[2] or None,
+        driver_phone=parsed.get("driver_phone") or None,
+        warnings=list(parsed.get("warnings") or []),
+    )
+
+
+def _labeled_number(sh) -> str:
+    for coord in ("E1", "A3"):
+        text = _stringify(sh[coord].value)
+        if not text or text.startswith("="):
+            continue
+        match = _DOC_NUMBER_RE.search(text)
+        return match.group(1).strip() if match else text
+    return ""
+
+
+def _supplement_labeled(sh, parsed: dict, party_from_blob) -> None:
+    """Column A labels the shared walker reads from column C, plus the ТЭ contract."""
+    contract = False
+    for row in range(1, (sh.max_row or 0) + 1):
+        label = _fold(_cell(sh, row, 1))
+        value = sh.cell(row=row, column=2).value
+        text = _stringify(value)
+        if "договор-заявка" in label:
+            contract = True
+            continue
+        if contract and (label.startswith("5.") or "подписи" in label or "параметры груза" in label):
+            contract = False
+        if label.startswith(("исполнитель", "экспедитор")) and text:
+            _merge_party(parsed["parties"]["forwarder"], party_from_blob(text))
+        if not contract:
+            continue
+        if any(word in label for word in ("перевозчик", "исполнитель")) and text:
+            parsed["parties"].setdefault("carrier", {})
+            _merge_party(parsed["parties"]["carrier"], party_from_blob(text))
+        if "ати" in label and text:
+            parsed["parties"].setdefault("carrier", {})["ati_code"] = text
+        if "ставк" in label and text:
+            amount = _parse_float(text, default=None)
+            if amount:
+                parsed["shipment"]["rate.amount"] = amount
+
+
+def _merge_party(record: dict, blob: dict) -> None:
+    for key, value in blob.items():
+        if value and not record.get(key):
+            record[key] = value
+
+
+def _party_record(record: dict, fallback: str) -> Party:
+    name = (record.get("name") or fallback or "Не указано").strip()
+    is_ip = str(record.get("type") or "").upper() == "ИП" or name.upper().startswith("ИП ")
+    party = _parse_party(name, str(record.get("inn") or ""), is_ip=is_ip)
+    party.kpp = record.get("kpp") or None
+    party.address = record.get("address") or None
+    party.phone = record.get("phone") or None
+    party.ogrn = record.get("ogrn") or None
+    party.contact_person = record.get("contact_person") or None
+    party.signer = record.get("signatory_fio") or None
+    party.ati_code = record.get("ati_code") or None
+    return party
+
+
+def _split_driver(text: str) -> tuple[str, str, str]:
+    parts = [part for part in text.split() if part]
+    if len(parts) < 2:
+        return "", "", ""
+    return parts[0], parts[1], " ".join(parts[2:])
+
+
+def _plate_from_text(text: str) -> str:
+    for token in text.split():
+        if len(token) >= 6 and any(ch.isdigit() for ch in token):
+            return token
+    return ""
+
+
 def _card_from_poruchenie(sh) -> ShipmentCard:
     def val(row, col=2):
         return _cell(sh, row, col)
@@ -514,6 +656,10 @@ def excel_to_card(
     names = [sheet.title for sheet in sheets]
     universal, marker, notes = find_universal_sheet(sheets)
     if universal is not None:
+        from .printed_sheet import apply_printed_literals
+
+        notes = list(notes or [])
+        notes.extend(apply_printed_literals(excel_path, universal))
         return card_from_universal(
             universal,
             marker or "EPD-SHEET v1",
@@ -526,7 +672,11 @@ def excel_to_card(
     poruchenie = _find_poruchenie(names)
     card = None
     if poruchenie:
-        card = _card_from_poruchenie(by_title[poruchenie])
+        sheet = by_title[poruchenie]
+        if _is_labeled_poruchenie(sheet):
+            card = _card_from_labeled(sheet)
+        else:
+            card = _card_from_poruchenie(sheet)
     else:
         contract = _find_contract_sheet(names)
         if contract:

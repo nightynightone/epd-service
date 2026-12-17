@@ -23,6 +23,7 @@ class Party(BaseModel):
     signer: Optional[str] = None
     signer_position: Optional[str] = None
     signer_basis: Optional[str] = None
+    ati_code: Optional[str] = None
     postal_index: Optional[str] = None
     region_code: Optional[str] = None
     party_type: Optional[str] = None
