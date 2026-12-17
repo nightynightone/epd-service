@@ -235,6 +235,68 @@ def test_printed_literals_override_dannye_and_pass_xsd(tmp_path, monkeypatch):
     assert xsd_headers("pe1", signed_xml, "utf-8")["X-Xsd-Validation"] == "passed"
 
 
+def test_old_ufz_is_read_by_labels(tmp_path):
+    import xlwt
+
+    path = tmp_path / "old-ufz.xls"
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("1. Поручение")
+    sheet.write(0, 4, "ОБР-77")
+    sheet.write(2, 0, "Поручение экспедитору № ОБР-77")
+    sheet.write(3, 0, "15.03.2026")
+    sheet.write(4, 0, "Заказчик")
+    sheet.write(4, 1, 'ООО "Образец-заказчик", ИНН 9696000254, КПП 969602001')
+    sheet.write(5, 0, "Исполнитель")
+    sheet.write(5, 1, 'ООО "Образец-экспедитор", ИНН 9696000180, КПП 969601001')
+    sheet.write(10, 0, "Грузоотправитель")
+    sheet.write(11, 0, "Наименование")
+    sheet.write(11, 1, 'ООО "Образец-склад", ИНН 9696000575')
+    sheet.write(12, 0, "Конт.лицо")
+    sheet.write(12, 1, "Образцов Иван Учебнович")
+    sheet.write(13, 0, "Телефон")
+    sheet.write(13, 1, "+7-000-000-00-02")
+    sheet.write(14, 0, "Адрес погрузки")
+    sheet.write(14, 1, "г. Примерск, ул. Образцовая, д. 8")
+    sheet.write(15, 0, "Дата/время погрузки")
+    sheet.write(15, 1, "15.03.2026 с 9 до 12")
+    sheet.write(19, 0, "5. Транспорт")
+    sheet.write(20, 0, "Машина")
+    sheet.write(20, 1, "ГАЗ А000АА77")
+    sheet.write(21, 0, "Водитель")
+    sheet.write(21, 1, "Образцов Дмитрий Учебнович")
+    sheet.write(22, 0, "Телефон")
+    sheet.write(22, 1, "+7-000-000-00-03")
+    sheet.write(29, 0, "Договор-заявка ТЭ")
+    sheet.write(30, 0, "Перевозчик")
+    sheet.write(30, 1, 'ООО "Образец-перевозчик", ИНН 9696000409')
+    sheet.write(31, 0, "Код в АТИ")
+    sheet.write(31, 1, "ОБР-77")
+    sheet.write(32, 0, "Ставка")
+    sheet.write(32, 1, "15000")
+    sheet.write(39, 0, "Письмо")
+    sheet.write(39, 1, "Это сопроводительное письмо, не реквизит.")
+    book.save(str(path))
+
+    card = excel_to_card(str(path))
+    assert card.number == "ОБР-77"
+    assert card.date == date(2026, 3, 15)
+    assert card.customer.inn == "9696000254"
+    assert card.forwarder.inn == "9696000180"
+    assert card.shipper.inn == "9696000575"
+    assert card.shipper.contact_person == "Образцов Иван Учебнович"
+    assert "Образцовая" in card.loading_address
+    assert card.loading_time_from == "09:00"
+    assert card.loading_time_to == "12:00"
+    assert card.vehicle_plate == "А000АА77"
+    assert card.driver_last_name == "Образцов"
+    assert card.driver_phone == "+7-000-000-00-03"
+    assert card.carrier is not None
+    assert card.carrier.inn == "9696000409"
+    assert card.carrier.ati_code == "ОБР-77"
+    assert card.freight_rate == 15000
+    assert "письмо" not in card.customer.name.casefold()
+
+
 def _assert_three(card: ShipmentCard) -> None:
     documents = (
         ("pe1", generate_pe1(card), "utf-8"),
