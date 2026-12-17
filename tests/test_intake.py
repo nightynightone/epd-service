@@ -238,9 +238,11 @@ def test_directory_auto_enrichment_keeps_existing_values():
     assert prepared["driver_match"]["status"] == "new"
     assert prepared["driver_match"]["key"] == "Образцов А.У. А000АА77"
     missing_keys = {item["key"] for item in prepared["missing"]["pe1"]["fields"]}
-    assert {"contract.number", "contract.date", "client.signatory_fio", "cargo.weight_net_kg"} <= missing_keys
+    assert {"contract.number", "contract.date"} <= missing_keys
+    assert "client.signatory_fio" not in missing_keys
+    assert "cargo.weight_net_kg" not in missing_keys
     etrn_missing = {item["key"] for item in prepared["missing"]["etrn"]["fields"]}
-    assert "vehicle.ownership" in etrn_missing
+    assert "vehicle.ownership" not in etrn_missing
     assert not str(prepared["projected"].get("vehicle.ownership") or "").strip()
     assert not str(prepared["driver"].get("ownership") or "").strip()
     assert prepared["projected"].get("vehicle.body_type") != "грузовой"
@@ -425,8 +427,8 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     assert review.json()["matches"]["carrier"]["label"] == "только в этом рейсе"
     missing_keys = {item["key"] for item in review.json()["missing"]["pe1"]["fields"]}
     assert "contract.number" in missing_keys
-    assert "client.signatory_fio" in missing_keys
-    assert "cargo.weight_net_kg" in missing_keys
+    assert "client.signatory_fio" not in missing_keys
+    assert "cargo.weight_net_kg" not in missing_keys
 
     xlsm = client.post("/intake/xlsm", json=body)
     assert xlsm.status_code == 200
@@ -438,12 +440,11 @@ def test_intake_api_pages_review_xlsm_and_xml(client):
     xml = client.post("/intake/xml?document=pe1", json=body)
     assert xml.status_code == 400
     assert "Заказчик → Номер договора ТЭО" in xml.json()["detail"]
-    assert "Груз → Масса нетто, кг" in xml.json()["detail"]
+    assert "Груз → Масса нетто, кг" not in xml.json()["detail"]
     assert "contract.number" not in xml.json()["detail"]
     etrn = client.post("/intake/xml?document=etrn", json=body)
     assert etrn.status_code == 400
     detail = etrn.json()["detail"]
-    assert "Водитель и ТС → Тип владения ТС" in detail
     assert "vehicle.ownership" not in detail
     assert "карточка рейса (/intake)" in detail
     assert client.post("/intake/parse/order").status_code == 400

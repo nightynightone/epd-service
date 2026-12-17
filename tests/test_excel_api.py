@@ -149,8 +149,6 @@ def test_excel_to_xml_generation(client, tmp_path):
     assert xml.status_code == 400
     detail = xml.json()["detail"]
     assert "Не заполнены обязательные поля" in detail
-    assert "вес нетто" in detail
-    assert "подписанта" in detail
     assert "не проходит шаблон XSD" in detail
     assert "0000000000" not in detail
     assert "0000000001" in detail
@@ -197,9 +195,7 @@ def test_contract_upload_generates_pe1_ezz_and_etrn(client):
     pe1_detail = pe1.json()["detail"]
     assert "Не заполнены обязательные поля" in pe1_detail
     assert "карточка рейса (/intake)" not in pe1_detail
-    assert "вес нетто" in pe1_detail
     assert "договор" in pe1_detail
-    assert "подписанта" in pe1_detail
 
     ezz = client.post(f"/shipments/{shipment_id}/documents/ezz")
     assert ezz.status_code == 400

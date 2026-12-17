@@ -429,13 +429,19 @@ def _checks(
     defaulted: set[str] | None = None,
     ruled: set[str] | None = None,
 ) -> dict:
+    from ..company_rules import fill_check_values
+
     result = {}
     for code, title, _keys in _DOCUMENTS:
+        view = fill_check_values(projected)
         rows = []
-        for key in document_check_keys(code, projected):
-            value = projected.get(key)
+        for key in document_check_keys(code, view):
+            value = view.get(key)
             filled = bool(clean(value))
-            source = _field_source(key, value, payload, parties, driver, edited_keys, defaulted, ruled)
+            if filled and not clean(projected.get(key)):
+                source = "правило компании"
+            else:
+                source = _field_source(key, value, payload, parties, driver, edited_keys, defaulted, ruled)
             place = describe_key(key, {key: _CHECK_LABELS.get(key, "")})
             rows.append({
                 "key": key,

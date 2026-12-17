@@ -19,6 +19,7 @@ PROFILE_FIELDS = (
     "inn",
     "kpp",
     "ogrn",
+    "ati_code",
     "address",
     "index",
     "phone",

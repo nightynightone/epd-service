@@ -43,16 +43,21 @@ _BARE_PHONE_RE = re.compile(
 )
 _DATE_RE = re.compile(r"(\d{1,2})[.](\d{1,2})[.](\d{2,4})")
 _TIME_RANGE_RE = re.compile(
-    r"(\d{1,2})(?:[:.](\d{2}))?\s*[-–—]\s*(\d{1,2})(?:[:.](\d{2}))?"
+    r"(\d{1,2})(?:[:.,](\d{2}))?\s*[-–—]\s*(\d{1,2})(?:[:.,](\d{2}))?"
 )
 _FROM_TO_RE = re.compile(
-    r"(?:^|[\s,(])(?:с|c)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(?:до|[-–—])\s*(\d{1,2})(?:[:.](\d{2}))?",
+    r"(?:^|[\s,(])(?:с|c)\s*(\d{1,2})(?:[:.,](\d{2}))?\s*(?:до|[-–—])\s*(\d{1,2})(?:[:.,](\d{2}))?",
+    re.IGNORECASE,
+)
+_UNTIL_RE = re.compile(
+    r"(\d{1,2})(?:[:.,](\d{2}))?\s+до\s+(\d{1,2})(?:[:.,-](\d{2}))?",
     re.IGNORECASE,
 )
 _LUNCH_RE = re.compile(
-    r"обед\s*(\d{1,2})(?:[:.](\d{2}))?\s*[-–—]\s*(\d{1,2})(?:[:.](\d{2}))?",
+    r"обед\s*(\d{1,2})(?:[:.,](\d{2}))?\s*[-–—]\s*(\d{1,2})(?:[:.,](\d{2}))?",
     re.IGNORECASE,
 )
+_SINGLE_CLOCK_RE = re.compile(r"(\d{1,2})[:.,](\d{2})")
 _WEIGHT_RE = re.compile(r"(\d[\d\s]*(?:[.,]\d+)?)\s*кг", re.IGNORECASE)
 _VOLUME_RE = re.compile(
     r"(\d[\d\s]*(?:[.,]\d+)?)\s*(?:м\s*\.?\s*куб|м3|м³|куб)",
@@ -452,11 +457,23 @@ def parse_iso_date(value) -> date | None:
 
 
 def format_clock(hours: str, minutes: str | None) -> str:
-    return f"{int(hours):02d}:{int(minutes or 0):02d}"
+    """``HH:MM`` inside 00:00–23:59. Anything else is an empty string."""
+    try:
+        hour = int(hours)
+        minute = int(minutes or 0)
+    except (TypeError, ValueError):
+        return ""
+    if hour < 0 or hour > 23 or minute < 0 or minute > 59:
+        return ""
+    return f"{hour:02d}:{minute:02d}"
 
 
 def parse_schedule(text: str) -> dict:
-    """``18.11.26 с 11-17 обед 13-14`` and ``до 20.11.26 Режим 8-17``."""
+    """``18.11.26 с 11-17 обед 13-14`` and ``до 20.11.26 Режим 8-17``.
+
+    ``8 до 14-30`` is 08:00–14:30. ``14-30`` alone is 14:30, not an hour 30.
+    A clock outside 00:00–23:59 is left empty.
+    """
     raw = clean_text(text)
     result = {
         "date": "",
@@ -464,6 +481,7 @@ def parse_schedule(text: str) -> dict:
         "time_to": "",
         "deadline": bool(re.match(r"до\b", fold(raw))),
         "lunch": "",
+        "note": "",
     }
     if not raw:
         return result
@@ -472,18 +490,47 @@ def parse_schedule(text: str) -> dict:
         result["date"] = parsed.isoformat()
     lunch = _LUNCH_RE.search(raw)
     if lunch:
-        result["lunch"] = (
-            f"{format_clock(lunch.group(1), lunch.group(2))}-"
-            f"{format_clock(lunch.group(3), lunch.group(4))}"
-        )
+        start = format_clock(lunch.group(1), lunch.group(2))
+        end = format_clock(lunch.group(3), lunch.group(4))
+        if start and end:
+            result["lunch"] = f"{start}-{end}"
     without_lunch = _LUNCH_RE.sub(" ", raw)
     without_date = _DATE_RE.sub(" ", without_lunch, count=1)
-    # ``с 9:00 до 18:00`` and ``с 11-17``; a bare ``8-17`` still uses the dash form.
-    window = _FROM_TO_RE.search(without_date) or _TIME_RANGE_RE.search(without_date)
+    window = _UNTIL_RE.search(without_date) or _FROM_TO_RE.search(without_date)
     if window:
-        result["time_from"] = format_clock(window.group(1), window.group(2))
-        result["time_to"] = format_clock(window.group(3), window.group(4))
+        start = format_clock(window.group(1), window.group(2))
+        end = format_clock(window.group(3), window.group(4))
+        if start and end:
+            result["time_from"] = start
+            result["time_to"] = end
+            result["note"] = without_date[window.end():].strip(" ,.;")
+            return result
+    dash = _TIME_RANGE_RE.search(without_date)
+    if dash:
+        start, end = _dash_clocks(*dash.groups())
+        result["time_from"] = start
+        result["time_to"] = end
+        if start:
+            result["note"] = without_date[dash.end():].strip(" ,.;")
+        return result
+    one = _SINGLE_CLOCK_RE.search(without_date)
+    if one:
+        result["time_from"] = format_clock(one.group(1), one.group(2))
     return result
+
+
+def _dash_clocks(hours_from, minutes_from, hours_to, minutes_to) -> tuple[str, str]:
+    """A dash is a window, except ``14-30`` (one clock) and ``11-00`` (11:00)."""
+    if minutes_from is None and minutes_to is None:
+        try:
+            end_hour = int(hours_to)
+        except (TypeError, ValueError):
+            return "", ""
+        if end_hour > 23:
+            return format_clock(hours_from, hours_to), ""
+        if end_hour == 0:
+            return format_clock(hours_from, 0), ""
+    return format_clock(hours_from, minutes_from), format_clock(hours_to, minutes_to)
 
 
 def weight_and_volume(text: str) -> tuple[float | None, float | None]:

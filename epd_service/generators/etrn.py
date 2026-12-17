@@ -3,6 +3,7 @@
 from datetime import datetime
 from xml.etree.ElementTree import Element, SubElement
 
+from ..company_rules import apply_company_rules, split_fio
 from ..models.shipment import Party, ShipmentCard
 from .fns_xml import (
     PROGRAM,
@@ -10,6 +11,7 @@ from .fns_xml import (
     Gaps,
     add_fio,
     add_party_block,
+    fio_of,
     file_id,
     mass_method,
     phone,
@@ -38,6 +40,7 @@ def generate_etrn(
     consignee_box_id: str = "",
     forwarder_box_id: str = "",
 ) -> str:
+    apply_company_rules(card)
     gaps = Gaps()
     require_text(gaps, card.number, "номер транспортной накладной")
     require_date(gaps, card.date, "дата транспортной накладной")
@@ -55,20 +58,29 @@ def generate_etrn(
     if redirect not in {"Грузоотправитель", "Грузополучатель"}:
         gaps.add("кто может переадресовать груз (грузоотправитель или грузополучатель)")
     planned = zone_datetime(None, card.loading_date, card.loading_time_from)
-    require_text(gaps, planned, "заявленные дата и время подачи под погрузку")
-    arrived = zone_datetime(card.loading_arrived_at)
-    departed = zone_datetime(card.loading_departed_at)
-    require_text(gaps, arrived, "фактические дата и время прибытия на погрузку")
-    require_text(gaps, departed, "фактические дата и время убытия с погрузки")
+    arrived = zone_datetime(card.loading_arrived_at) or planned
+    departed = zone_datetime(card.loading_departed_at) or planned
+    require_text(
+        gaps, planned,
+        "заявленные дата и время подачи под погрузку (ячейка «Погрузка: время с» или B18 листа «1. Поручение»)",
+    )
+    require_text(
+        gaps, arrived,
+        "фактические дата и время прибытия на погрузку (ячейка «Фактическое прибытие на погрузку»)",
+    )
+    require_text(
+        gaps, departed,
+        "фактические дата и время убытия с погрузки (ячейка «Фактическое убытие с погрузки»)",
+    )
     same_loader = (card.loader_same_as_go or "").strip()
     same_owner = (card.owner_same_as_go or "").strip()
     same_loader = require_choice(
         gaps, same_loader, {"1", "2"},
-        "совпадает ли грузоотправитель с лицом, которое грузит (1 или 2)", {"2"},
+        "совпадает ли грузоотправитель с лицом, которое грузит (1 или 2)",
     )
     same_owner = require_choice(
         gaps, same_owner, {"1", "2", "3"},
-        "совпадает ли грузоотправитель с владельцем пункта погрузки (1, 2 или 3)", {"2", "3"},
+        "совпадает ли грузоотправитель с владельцем пункта погрузки (1, 2 или 3)",
     )
     require_text(gaps, card.driver_last_name, "фамилия водителя")
     require_text(gaps, card.driver_first_name, "имя водителя")
@@ -102,8 +114,14 @@ def generate_etrn(
     require_text(gaps, card.fact_title, "наименование по факту хозяйственной жизни")
     country = require_country_code(gaps, card.address_country_code, "код страны адреса (3 цифры)")
     forwarder_flag = require_bool_choice(
-        gaps, card.go_is_forwarder, "грузоотправитель является экспедитором", block_true=True
+        gaps, card.go_is_forwarder, "грузоотправитель является экспедитором"
     )
+    if forwarder_flag == "1":
+        require_party(gaps, card.customer, "заказчика", kpp=False, phone_limit=255)
+        require_text(gaps, card.contract_number, "номер договора для блока СвЗак")
+        require_date(gaps, card.contract_date, "дата договора для блока СвЗак")
+    if same_loader == "2" and not _loader_worker(card)[0]:
+        gaps.add("работник погрузки: ФИО и должность (контакт грузоотправителя или его подписант)")
     status = require_choice(
         gaps, card.signer_status, {"1", "2", "3", "4", "5", "6"},
         "статус подписанта (1–6)", {"2", "5"},
@@ -133,6 +151,9 @@ def generate_etrn(
         "ownership": ownership,
         "lease": lease,
         "status": status,
+        "planned": planned,
+        "arrived": arrived,
+        "departed": departed,
     })
 
 
@@ -170,11 +191,14 @@ def _build(
         "НомЗак": (card.contract_number or card.number).strip(),
         "ДатаЗак": order_date,
     })
+    go_party = card.forwarder if chosen["forwarder"] == "1" else card.shipper
     shipper = SubElement(body, "СвГО", {"ГОЭксп": chosen["forwarder"]})
     add_party_block(
-        shipper, "РекИдентГО", card.shipper, contact_tag="Контакт", phone_limit=255, with_address=True,
+        shipper, "РекИдентГО", go_party, contact_tag="Контакт", phone_limit=255, with_address=True,
         country_code=chosen["country"],
     )
+    if chosen["forwarder"] == "1":
+        _customer_order(body, card, chosen)
     consignee = SubElement(body, "СвГП")
     add_party_block(
         consignee, "РекИдентГП", card.consignee, contact_tag="Контакт", phone_limit=255, with_address=True,
@@ -230,11 +254,11 @@ def _build(
         person = bool(card.carrier and card.carrier.is_individual)
         SubElement(side, "ИННФЛ" if person else "ИННЮЛ").text = inn
     loading = SubElement(body, "СвПогруз", {
-        "ЗаявПогр": zone_datetime(None, card.loading_date, card.loading_time_from),
+        "ЗаявПогр": chosen["planned"],
         "НалКоорТочВрЗаяв": "0",
-        "ФДатВрПриб": zone_datetime(card.loading_arrived_at),
+        "ФДатВрПриб": chosen["arrived"],
         "НалКоорТочВрФПогр": "0",
-        "ФДатВрУбыт": zone_datetime(card.loading_departed_at),
+        "ФДатВрУбыт": chosen["departed"],
         "НалКоорТочВрФУбыт": "0",
         "МасБрутОтгр": quantity(card.cargo_items[0].weight_gross, 3, 17),
         "МетОпрМасс": mass_method(card.cargo_items[0].mass_method),
@@ -243,10 +267,17 @@ def _build(
     _user_point(loading, "ФАдресПогр", card.loading_address, chosen["country"])
     loader = SubElement(loading, "СвЛицПогрГр", {"СовпГОП": chosen["loader"]})
     if chosen["loader"] == "1":
-        _shipper_inn(loader, card.shipper)
+        _shipper_inn(loader, go_party)
+    elif chosen["loader"] == "2":
+        _loading_person(loader, card, chosen)
     owner = SubElement(loading, "ВладИнфр", {"СовпГОВ": chosen["owner"]})
     if chosen["owner"] == "1":
-        _shipper_inn(owner, card.shipper)
+        _shipper_inn(owner, go_party)
+    elif chosen["owner"] == "2":
+        add_party_block(
+            owner, "РекВладИнф", card.shipper, contact_tag="Контакт", phone_limit=255,
+            with_address=True, country_code=chosen["country"],
+        )
     signature_attrs = {"СтатПодп": chosen["status"]}
     if (signer.signer_position or "").strip():
         signature_attrs["Должн"] = signer.signer_position.strip()
@@ -258,6 +289,65 @@ def _build(
 def _user_point(parent, tag: str, address: str, country: str) -> None:
     point = SubElement(parent, tag)
     SubElement(point, "АдресИнф", {"КодСтр": country, "АдрТекст": address.strip()})
+
+
+def _customer_order(body, card: ShipmentCard, chosen: dict) -> None:
+    order = SubElement(body, "СвЗак")
+    add_party_block(
+        order, "РекИдентЗак", card.customer, contact_tag="Контакт", phone_limit=255,
+        with_address=True, country_code=chosen["country"],
+    )
+    basis = SubElement(order, "ДогУслПер", {
+        "НаимДок": (card.contract_name or "Договор транспортной экспедиции").strip(),
+        "НомерДок": card.contract_number.strip(),
+        "ДатаДок": shown_date(card.contract_date),
+    })
+    for party in (card.customer, card.forwarder):
+        _inn_side(basis, party)
+
+
+def _loading_person(parent, card: ShipmentCard, chosen: dict) -> None:
+    add_party_block(
+        parent, "РекЛицПогрГр", card.shipper, contact_tag="Контакт", phone_limit=255,
+        with_address=True, country_code=chosen["country"],
+    )
+    shown = shown_date(card.date)
+    basis = SubElement(parent, "ОснПогрГр", {
+        "НаимДок": f"Поручение экспедитору № {card.number.strip()} от {shown}",
+        "НомерДок": card.number.strip(),
+        "ДатаДок": shown,
+    })
+    for party in (card.customer, card.forwarder):
+        _inn_side(basis, party)
+    found, position = _loader_worker(card)
+    worker = SubElement(parent, "РабЛицПогрГр", {"Должность": position})
+    SubElement(worker, "ОДолжОб").text = "должностные обязанности"
+    last_name, first_name, middle_name = found
+    attrs = {"Фамилия": last_name, "Имя": first_name}
+    if middle_name:
+        attrs["Отчество"] = middle_name
+    SubElement(worker, "ФИО", attrs)
+
+
+def _loader_worker(card: ShipmentCard) -> tuple[tuple[str, str, str] | None, str]:
+    shipper = card.shipper
+    if shipper is None:
+        return None, ""
+    position = (shipper.signer_position or "").strip()
+    found = split_fio(shipper.contact_person or "") or split_fio(shipper.signer or "") or fio_of(shipper)
+    if not found or not position:
+        return None, position
+    return found, position
+
+
+def _inn_side(parent, party: Party | None) -> None:
+    if party is None:
+        return
+    inn = "".join(ch for ch in (party.inn or "") if ch.isdigit())
+    if not inn:
+        return
+    side = SubElement(parent, "ИдРекСост")
+    SubElement(side, "ИННФЛ" if party.is_individual else "ИННЮЛ").text = inn
 
 
 def _shipper_inn(parent, party: Party) -> None:

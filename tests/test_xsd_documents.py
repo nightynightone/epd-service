@@ -173,8 +173,7 @@ def test_pe1_without_required_fields_is_400(monkeypatch):
     assert response.status_code == 400
     detail = response.json()["detail"]
     assert "Не заполнены обязательные поля" in detail
-    assert "вес нетто" in detail
     assert "договор" in detail
-    assert "подписанта" in detail
     assert "ИНН заказчика" in detail
+    assert "вес нетто" not in detail
     shipments.clear()

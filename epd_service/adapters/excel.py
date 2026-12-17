@@ -514,6 +514,10 @@ def excel_to_card(
     names = [sheet.title for sheet in sheets]
     universal, marker, notes = find_universal_sheet(sheets)
     if universal is not None:
+        from .printed_sheet import apply_printed_literals
+
+        notes = list(notes or [])
+        notes.extend(apply_printed_literals(excel_path, universal))
         return card_from_universal(
             universal,
             marker or "EPD-SHEET v1",

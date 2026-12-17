@@ -56,9 +56,18 @@ def validate_xml(document: str, xml: str, encoding: str = "utf-8") -> dict:
 
 
 def xsd_headers(document: str, xml: str, encoding: str = "utf-8") -> dict:
-    """Headers for a download. Raises OfficialSchemaRejected when the file exists and the XML fails it."""
+    """Headers for a download. Raises OfficialSchemaRejected when the file exists and the XML fails it.
+
+    ПЭ without a client signatory is a draft: an empty ``ФИО`` is the only
+    error Контур still accepts. Any other schema error is rejected.
+    """
     result = validate_xml(document, xml, encoding)
     if result["available"] and not result["ok"]:
+        if document == "pe1" and _only_empty_signer(result["errors"]):
+            return {
+                "X-Xsd-Validation": "draft: пустой подписант",
+                "X-Xsd-File": result["filename"],
+            }
         listed = "; ".join(result["errors"][:6]) or "схема отклонила документ"
         raise OfficialSchemaRejected(
             f"Официальная XSD {result['filename']} отклонила XML: {listed}"
@@ -67,6 +76,18 @@ def xsd_headers(document: str, xml: str, encoding: str = "utf-8") -> dict:
         "X-Xsd-Validation": "passed" if result["available"] else "unavailable",
         "X-Xsd-File": result["filename"],
     }
+
+
+def _only_empty_signer(errors: list[str]) -> bool:
+    if not errors:
+        return False
+    for error in errors:
+        text = error.casefold()
+        if "фио" not in text:
+            return False
+        if "фамил" not in text and "имя" not in text:
+            return False
+    return True
 
 
 class OfficialSchemaRejected(Exception):

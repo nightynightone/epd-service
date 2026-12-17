@@ -3,6 +3,7 @@
 from datetime import datetime
 from xml.etree.ElementTree import Element, SubElement
 
+from ..company_rules import apply_company_rules
 from ..models.shipment import ShipmentCard
 from .fns_xml import (
     PROGRAM,
@@ -30,15 +31,19 @@ from .fns_xml import (
 
 
 def generate_ezz(card: ShipmentCard, carrier_box_id: str = "", forwarder_box_id: str = "") -> str:
+    apply_company_rules(card)
     gaps = Gaps()
     require_text(gaps, card.number, "номер заказа")
     require_date(gaps, card.date, "дата заказа")
     require_text(gaps, card.forwarder.name if card.forwarder else "", "наименование экспедитора")
     require_party(gaps, card.shipper, "грузоотправителя", kpp=True, phone_limit=255)
     require_party(gaps, card.carrier, "перевозчика", kpp=True, phone_limit=255)
-    submitted = zone_datetime(card.pickup_datetime)
-    require_text(gaps, submitted, "дата и время подачи транспортного средства")
-    require_text(gaps, card.pickup_address, "адрес пункта подачи")
+    submitted = zone_datetime(card.pickup_datetime, card.loading_date, card.loading_time_from)
+    require_text(
+        gaps, submitted,
+        "дата и время подачи транспортного средства (ячейка «Погрузка: время с» или B18 листа «1. Поручение»)",
+    )
+    require_text(gaps, card.pickup_address or card.loading_address, "адрес пункта подачи")
     require_text(gaps, card.loading_address, "адрес погрузки")
     require_text(gaps, card.unloading_address, "адрес выгрузки")
     require_text(gaps, norms(card), "указания по нормам перевозки")
@@ -137,10 +142,12 @@ def _build(card: ShipmentCard, carrier_box_id: str, forwarder_box_id: str, signe
         country_code=chosen["country"],
     )
     submission = SubElement(body, "ПунктПод", {
-        "ДатВрПод": zone_datetime(card.pickup_datetime),
+        "ДатВрПод": zone_datetime(card.pickup_datetime, card.loading_date, card.loading_time_from),
         "НалКоорТочВрПод": "0",
     })
-    _user_address(submission, "АдрПунктПод", card.pickup_address, chosen["country"])
+    _user_address(
+        submission, "АдрПунктПод", card.pickup_address or card.loading_address, chosen["country"]
+    )
     _operation_point(body, "Погрузка", card.loading_address, card.shipper, chosen["country"])
     _operation_point(body, "Выгрузка", card.unloading_address, None, chosen["country"])
     for item in card.cargo_items:

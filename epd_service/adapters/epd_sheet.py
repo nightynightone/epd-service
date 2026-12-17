@@ -43,10 +43,10 @@ PE_REQUIRED_KEYS = (
 
 # Required by the published ПЭ tables (ДогТрЭксп, ВесНетто, ФИО подписанта).
 # Kept apart from PE_REQUIRED_KEYS so an older sheet still opens.
+# Подписант клиента не блокирует ПЭ: без ФИО это черновик с пустым <ФИО/>.
 PE_FORMAT_KEYS = (
     "contract.number",
     "contract.date",
-    "client.signatory_fio",
     "cargo.weight_net_kg",
 )
 
@@ -207,6 +207,7 @@ _PARTY_FIELDS = {
     "signatory_fio": "Подписант",
     "signatory_position": "Должность подписанта",
     "signatory_basis": "Основание подписанта",
+    "ati_code": "Код АТИ",
 }
 _PARTY_TITLES = {
     "client": "Заказчик",
@@ -272,7 +273,7 @@ _OTHER_LABELS = {
     "cargo.state_system": "Учет в государственной системе",
     "cargo.has_packaging": "Наличие упаковки",
     "cargo.has_hs_code": "Код ТН ВЭД",
-    "cargo.transport_sign": "Признак перевозки",
+    "cargo.transport_sign": "Признак контейнера",
     "address.country_code": "Код страны адреса",
     "address.country_name": "Страна адреса",
     "doc.cargo_docs": "Документы на груз",
@@ -515,8 +516,8 @@ def card_from_universal(
     _fill_defaults(norm, values, saved=saved, vehicle_rules=vehicle_rules)
     numbers = _read_numbers(values, labels, problems)
     dates = _read_dates(norm, labels, problems)
-    times = _read_times(norm, labels, problems)
-    pickup = _read_pickup(norm, labels, problems)
+    times = _read_times(norm, labels, warnings)
+    pickup = _read_pickup(norm, labels, warnings)
     _check_time_order(dates, times, warnings)
 
     missing = [key for key in PE_REQUIRED_KEYS if not _is_filled(norm.get(key))]
@@ -554,8 +555,8 @@ def card_from_mapping(
     _fill_defaults(norm, raw, saved=saved, vehicle_rules=vehicle_rules)
     numbers = _read_numbers(raw, labels, problems)
     dates = _read_dates(norm, labels, problems)
-    times = _read_times(norm, labels, problems)
-    pickup = _read_pickup(norm, labels, problems)
+    times = _read_times(norm, labels, warnings)
+    pickup = _read_pickup(norm, labels, warnings)
     if problems:
         raise ExcelTemplateError(_compose_error([], labels, problems, warnings))
     return _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings)
@@ -572,6 +573,9 @@ def ensure_document_ready(card: ShipmentCard, document: str) -> None:
     version = (card.schema_version or "").casefold()
     if not version.startswith("epd-sheet"):
         return
+    from ..company_rules import apply_company_rules
+
+    apply_company_rules(card)
     required = document_check_keys(document, card.source_keys)
     if not required and document not in DOCUMENT_REQUIRED_KEYS:
         return
@@ -906,7 +910,7 @@ def _parse_time(value):
         minutes = int(round(fraction * 24 * 60)) % (24 * 60)
         hours, mins = divmod(minutes, 60)
         return f"{hours:02d}:{mins:02d}"
-    text = _text_value(value)
+    text = _text_value(value).replace(" ", "")
     match = re.fullmatch(r"(\d{1,2})[:.,](\d{2})(?::\d{2})?", text)
     if not match:
         return None
@@ -917,22 +921,40 @@ def _parse_time(value):
     return f"{hours:02d}:{minutes:02d}"
 
 
-def _read_times(norm, labels, problems) -> dict:
+def _read_times(norm, labels, warnings) -> dict:
+    """A clock that does not parse stays empty. It never rejects the workbook."""
+    from ..intake.common import parse_schedule
+
     parsed = {}
     for key in TIME_KEYS:
         if key not in norm or not _is_filled(norm.get(key)):
             continue
+        text = _text_value(norm.get(key))
         value = _parse_time(norm.get(key))
-        if value is None:
-            problems.append(
-                f"{_labeled(key, labels)}: ожидается время ЧЧ:ММ, получено «{_text_value(norm.get(key))}»"
-            )
+        if value:
+            parsed[key] = value
             continue
-        parsed[key] = value
+        schedule = parse_schedule(text)
+        if schedule.get("time_from"):
+            parsed[key] = schedule["time_from"]
+            twin = key.replace("time_from", "time_to")
+            if key.endswith("time_from") and schedule.get("time_to") and not _is_filled(norm.get(twin)):
+                parsed[twin] = schedule["time_to"]
+            leftover = (schedule.get("note") or "").strip()
+            if leftover:
+                warnings.append(
+                    f"{_labeled(key, labels)}: разобрали {schedule['time_from']}"
+                    f"{('–' + schedule['time_to']) if schedule.get('time_to') else ''}, "
+                    f"остаток «{leftover}» не перенесён."
+                )
+            continue
+        warnings.append(
+            f"{_labeled(key, labels)}: не разобрали время «{text}», поле оставлено пустым."
+        )
     return parsed
 
 
-def _read_pickup(norm, labels, problems):
+def _read_pickup(norm, labels, warnings):
     raw = norm.get("pickup.datetime")
     if not _is_filled(raw):
         return None
@@ -954,8 +976,8 @@ def _read_pickup(norm, labels, problems):
     parsed = _parse_date(raw)
     if parsed:
         return parsed.strftime("%d.%m.%Y")
-    problems.append(
-        f"{_labeled('pickup.datetime', labels)}: не удалось разобрать дату и время «{text}»"
+    warnings.append(
+        f"{_labeled('pickup.datetime', labels)}: не разобрали дату и время «{text}», поле оставлено пустым."
     )
     return None
 
@@ -1030,6 +1052,7 @@ def _party(prefix: str, norm) -> Party:
     party.signer = text("signatory_fio") or None
     party.signer_position = text("signatory_position") or None
     party.signer_basis = text("signatory_basis") or None
+    party.ati_code = text("ati_code") or None
     party.postal_index = text("index") or None
     party.region_code = text("region_code") or None
     party.party_type = type_text or None
@@ -1098,6 +1121,20 @@ def _passport(norm, issued_date):
     if issued_date:
         chunks.append(issued_date.strftime("%d.%m.%Y"))
     return ", ".join(chunks) or None
+
+
+def _contract_number(value, labels, warnings):
+    from ..company_rules import junk_contract_number
+
+    text = _text_value(value)
+    if not text:
+        return None
+    if junk_contract_number(text):
+        warnings.append(
+            f"{_labeled('contract.number', labels)}: «{text}» — это подпись «№/от» без номера, поле оставлено пустым."
+        )
+        return None
+    return text
 
 
 def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -> ShipmentCard:
@@ -1182,7 +1219,7 @@ def _build_card(norm, numbers, dates, times, pickup, marker, labels, warnings) -
             divisible=_text_value(norm.get("cargo.divisible")) or None,
         )],
         contract_name=_text_value(norm.get("contract.name")) or None,
-        contract_number=_text_value(norm.get("contract.number")) or None,
+        contract_number=_contract_number(norm.get("contract.number"), labels, warnings),
         contract_date=dates.get("contract.date"),
         route=_text_value(norm.get("doc.route")) or None,
         vehicle_count=_whole(numbers.get("doc.vehicle_count")),
