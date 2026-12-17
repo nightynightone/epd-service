@@ -335,3 +335,67 @@ def _fill(path, values, *, printed=False):
     workbook.save(path)
     workbook.close()
     return path
+
+
+def _drop_cached(path, sheet_xml, cell):
+    """Remove the cached result of a formula, as a writer without a cache does."""
+    import re
+    import zipfile
+
+    source = zipfile.ZipFile(path)
+    items = [(item, source.read(item.filename)) for item in source.infolist()]
+    source.close()
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as target:
+        for item, data in items:
+            if item.filename == sheet_xml:
+                text = data.decode("utf-8")
+                text = re.sub(
+                    r'(<c r="%s"[^>]*>(?:<f[^>]*>[^<]*</f>|<f[^>]*/>))<v>[^<]*</v>' % cell,
+                    r"\1",
+                    text,
+                )
+                data = text.encode("utf-8")
+            target.writestr(item, data)
+
+
+def test_printed_order_number_fills_doc_number_without_a_cached_formula(tmp_path):
+    path = _fill(tmp_path / "number.xlsm", HAND)
+    workbook = load_workbook(path, keep_vba=True)
+    workbook["1. Поручение"]["E1"] = "ОБРАЗЕЦ-77"
+    workbook.save(path)
+    workbook.close()
+    _drop_cached(path, "xl/worksheets/sheet1.xml", "C14")
+    card = excel_to_card(str(path))
+    assert card.number == "ОБРАЗЕЦ-77"
+    text = " ".join(card.warnings)
+    assert "E1 не разобрали" not in text
+
+
+def test_printed_overrides_are_listed_in_one_line(tmp_path):
+    path = _fill(tmp_path / "printed-line.xlsm", HAND, printed=True)
+    workbook = load_workbook(path, keep_vba=True)
+    workbook["1. Поручение"]["E1"] = "ОБРАЗЕЦ-1"
+    workbook.save(path)
+    workbook.close()
+    card = excel_to_card(str(path))
+    lines = [
+        w for w in card.warnings
+        if w.startswith("взято с печатного листа") and ":" not in w.split("!", 1)[1]
+    ]
+    assert len(lines) == 1
+    assert "«1. Поручение»!E1, C4" in lines[0]
+    assert ", B18," in lines[0]
+
+
+def test_unload_dash_clock_is_read_and_bad_clock_names_the_cell(tmp_path):
+    values = dict(HAND)
+    values["unload.time_to"] = "14-30"
+    card = excel_to_card(str(_fill(tmp_path / "dash.xlsm", values)))
+    assert card.unloading_time_to == "14:30"
+
+    values["unload.time_to"] = "30:00"
+    card = excel_to_card(str(_fill(tmp_path / "bad.xlsm", values)))
+    assert card.unloading_time_to is None
+    text = " ".join(card.warnings)
+    assert "Выгрузка → Время по («ДАННЫЕ»!C36)" in text
+    assert "не разобрали время «30:00»" in text

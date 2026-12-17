@@ -516,7 +516,7 @@ def card_from_universal(
     _fill_defaults(norm, values, saved=saved, vehicle_rules=vehicle_rules)
     numbers = _read_numbers(values, labels, problems)
     dates = _read_dates(norm, labels, problems)
-    times = _read_times(norm, labels, warnings)
+    times = _read_times(norm, labels, warnings, _key_cells(sheet))
     pickup = _read_pickup(norm, labels, warnings)
     _check_time_order(dates, times, warnings)
 
@@ -921,11 +921,31 @@ def _parse_time(value):
     return f"{hours:02d}:{minutes:02d}"
 
 
-def _read_times(norm, labels, warnings) -> dict:
+def _key_cells(sheet: SheetView) -> dict[str, str]:
+    """Where each key's value sits, so a warning can name the cell to fix."""
+    from openpyxl.utils import get_column_letter
+
+    cells: dict[str, str] = {}
+    for index, row in enumerate(sheet.rows, start=1):
+        if not row:
+            continue
+        key = str(row[0] or "").strip().casefold().replace("ё", "е")
+        if key and key not in cells:
+            column = 3 if len(row) >= 3 else len(row) + 1
+            cells[key] = f"«{sheet.title}»!{get_column_letter(column)}{index}"
+    return cells
+
+
+def _read_times(norm, labels, warnings, cells: dict[str, str] | None = None) -> dict:
     """A clock that does not parse stays empty. It never rejects the workbook."""
     from ..intake.common import parse_schedule
 
     parsed = {}
+    cells = cells or {}
+
+    def where(key: str) -> str:
+        cell = cells.get(key)
+        return f"{_labeled(key, labels)} ({cell})" if cell else _labeled(key, labels)
     for key in TIME_KEYS:
         if key not in norm or not _is_filled(norm.get(key)):
             continue
@@ -949,7 +969,7 @@ def _read_times(norm, labels, warnings) -> dict:
                 )
             continue
         warnings.append(
-            f"{_labeled(key, labels)}: не разобрали время «{text}», поле оставлено пустым."
+            f"{where(key)}: не разобрали время «{text}», поле оставлено пустым."
         )
     return parsed
 
