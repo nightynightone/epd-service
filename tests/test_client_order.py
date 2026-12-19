@@ -452,3 +452,36 @@ def test_legacy_excel_header_reads_explicit_tax_and_edo_fields(tmp_path):
     assert order["parties"]["forwarder"]["kpp"] == "969601001"
     assert order["parties"]["consignee"]["edo_id"] == "2BM-0000000032-969603001-TEST"
     assert not order["parties"]["consignee"].get("kpp")
+
+
+def test_linear_light_theme_and_client_ui_hooks(client):
+    css = client.get("/theme.css")
+    assert css.status_code == 200
+    assert "text/css" in css.headers.get("content-type", "")
+    assert "--bg-canvas: #F7F8F9" in css.text
+    assert "--accent: #2563EB" in css.text
+
+    page = client.get("/client")
+    assert page.status_code == 200
+    html = page.text
+    assert 'href="/theme.css"' in html
+    assert "fonts.googleapis.com" not in html
+    assert "cdn.tailwindcss.com" not in html
+    assert "Авторизован" not in html
+    for nav_href in ('href="/intake"', 'href="/excel"', 'href="/client"'):
+        assert nav_href in html
+    for hook in (
+        'id="source-text"',
+        'id="source-file"',
+        'id="recognize"',
+        'id="clear-form"',
+        'id="fill-sample"',
+        'id="copy-shipper"',
+        'id="excel"',
+        'id="xml"',
+        'id="download-status"',
+        'id="doc-ready"',
+        'src="/feedback.js"',
+        'src="/version.js"',
+    ):
+        assert hook in html, hook

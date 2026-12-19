@@ -75,8 +75,30 @@
   #defaults-fields label { font-size: 0.82rem; }
   button.remember { margin-top: 0.25rem; background: #fff; color: #2F5496; border: 1px solid #2F5496; padding: 0.2rem 0.55rem; font-size: 0.78rem; }
 </style>
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
+<div class="app-bar">
+  <div class="app-bar-inner">
+    <div class="app-bar-left">
+      <a class="app-brand" href="/intake">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect width="24" height="24" rx="6" fill="#2563EB"/>
+          <path d="M7 8.5H17M7 12H14M7 15.5H11" stroke="white" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span class="app-brand-text">EPD Service</span>
+      </a>
+      <nav class="app-nav" aria-label="Основная навигация">
+        <a class="nav-tab active" href="/intake" aria-current="page">Сборка УФЗ</a>
+        <a class="nav-tab" href="/excel">Документы из Excel</a>
+        <a class="nav-tab" href="/client">Заявка для клиента</a>
+      </nav>
+    </div>
+    <div class="app-bar-right">
+      <button type="button" class="app-bar-feedback" data-feedback>Сообщить о проблеме</button>
+    </div>
+  </div>
+</div>
 <header>
   <div>
     <h1>Сборка УФЗ из заявки</h1>
