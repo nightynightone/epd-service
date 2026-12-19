@@ -136,13 +136,13 @@ def parse_order_text(text: str) -> dict:
     _apply_schedule(
         shipment,
         "load",
-        _labeled_value(raw, ("дата/время погрузки", "дата погрузки")),
+        _labeled_value(raw, ("дата/время погрузки", "дата погрузки", "время погрузки")),
         result["warnings"],
     )
     _apply_schedule(
         shipment,
         "unload",
-        _labeled_value(raw, ("дата/время разгрузки", "дата разгрузки", "дата/время выгрузки")),
+        _labeled_value(raw, ("дата/время разгрузки", "дата разгрузки", "дата/время выгрузки", "дата выгрузки", "время выгрузки", "время разгрузки")),
         result["warnings"],
     )
     shipment["cargo.name"] = _labeled_value(raw, ("груз", "наименование груза"))
@@ -198,7 +198,7 @@ def parse_order_text(text: str) -> dict:
             result["client_rate"] = float(amount.group(0).replace(",", "."))
     number = _labeled_value(raw, ("номер поручения", "номер заявки", "рейс"))
     if number and number not in {" ", "-"}:
-        result["order_number"] = number.strip()
+        result["order_number"] = result["client_order_number"] = number.strip()
     _finish_parties(result)
     result["shipment"] = {key: value for key, value in shipment.items() if value not in ("", None)}
     return guard_payload(result)
@@ -246,7 +246,7 @@ def _parse_order_sheet(sheet) -> dict:
                     result["shipment"]["doc.city"] = city
             number = _number_from_title_row(sheet, row)
             if number:
-                result["order_number"] = number
+                result["order_number"] = result["client_order_number"] = number
             if left_fold.startswith("заказчик"):
                 result["parties"]["client"].update(
                     {key: value for key, value in party_from_blob(_as_text(left_value)).items() if value}
@@ -261,8 +261,8 @@ def _parse_order_sheet(sheet) -> dict:
                 [f"{left}: {_as_text(left_value)}", f"{right}: {_as_text(right_value)}"]
                 + [_cell_text(sheet, row, col) for col in range(1, 6)]
             ))
-            if row == 4:
-                _apply_contract_row4(sheet, result["shipment"])
+            if row == 4 or (row <= 8 and "договор" in left_fold):
+                _apply_contract_row4(sheet, result["shipment"], row)
             if "кол-во" in left_fold and "тс" in left_fold:
                 count = whole_number(left_value)
                 if count:
@@ -401,7 +401,7 @@ def _parse_order_sheet(sheet) -> dict:
     if not result["order_number"]:
         corner = _cell_text(sheet, 1, 5).strip()
         if re.fullmatch(r"\d{3,12}", corner):
-            result["order_number"] = corner
+            result["order_number"] = result["client_order_number"] = corner
     _finish_parties(result)
     result["shipment"] = {key: value for key, value in result["shipment"].items() if value not in ("", None)}
     return result
@@ -431,7 +431,7 @@ def _order_from_card(card) -> dict:
         result["order_date"] = card.date.isoformat()
     number = (card.number or "").strip()
     if number and number != "Без номера":
-        result["order_number"] = number
+        result["order_number"] = result["client_order_number"] = number
     if card.freight_rate not in (None, ""):
         result["client_rate"] = float(card.freight_rate)
     if card.insurance_premium_rub not in (None, ""):
@@ -557,6 +557,7 @@ def _empty_order(warnings: list | None = None) -> dict:
         "warnings": list(warnings or []),
         "order_date": "",
         "order_number": "",
+        "client_order_number": "",
         "client_rate": None,
         "insurance_premium_rub": None,
         "shipment": {},
@@ -704,30 +705,52 @@ def _apply_contact(party: dict, contact: str, phone: str = "") -> None:
         party["phone"] = phone or inline_phone
 
 
-def _apply_contract_row4(sheet, shipment: dict) -> None:
-    """Read «1. Поручение»!B4/C4/D4 when the contract sits across separate cells."""
+def _apply_contract_row4(sheet, shipment: dict, row: int = 4) -> None:
+    """Read «Договор ТЭО №/от» when the number and the date sit in the next cells.
+
+    The label may stand in any column of the row (B4 in the client template).
+    The number is the first cell to the right with a digit that is not a date,
+    the date is the first cell that is a date. A value without digits
+    (``/от``, ``№``) is not a number.
+    """
     from ..company_rules import junk_contract_number
 
-    b4 = _cell_text(sheet, 4, 2)
-    if not b4 or "договор" not in b4.lower():
+    max_col = min(getattr(sheet, "max_column", 8) or 8, 12)
+    label_col = 0
+    for col in range(1, max_col + 1):
+        text = _cell_text(sheet, row, col)
+        if text and "договор" in text.lower():
+            label_col = col
+            break
+    if not label_col:
         return
-    c4 = sheet.cell(4, 3).value
-    d4 = sheet.cell(4, 4).value
+    label = _cell_text(sheet, row, label_col)
     if not shipment.get("contract.name"):
-        cleaned = re.sub(r"\s*№\s*/\s*от\s*$", "", b4, flags=re.IGNORECASE).strip(" ,;:")
+        cleaned = re.sub(r"\s*№?\s*/?\s*от\s*$", "", label, flags=re.IGNORECASE).strip(" ,;:№")
         if cleaned:
             shipment["contract.name"] = cleaned
-    if c4 is not None and not shipment.get("contract.number"):
-        if isinstance(c4, float) and c4.is_integer():
-            num = str(int(c4))
-        else:
-            num = str(c4).strip()
-        if num and not junk_contract_number(num):
-            shipment["contract.number"] = num
-    if d4 is not None and not shipment.get("contract.date"):
-        parsed = parse_iso_date(d4)
-        if parsed:
-            shipment["contract.date"] = parsed.isoformat()
+    number = ""
+    contract_date = None
+    for col in range(label_col + 1, max_col + 1):
+        value = sheet.cell(row, col).value
+        if value in (None, ""):
+            continue
+        if contract_date is None and (hasattr(value, "year") or (isinstance(value, str) and _CELL_DATE_RE.fullmatch(value))):
+            contract_date = parse_iso_date(value)
+            if contract_date:
+                continue
+        if not number:
+            if isinstance(value, float) and value.is_integer():
+                text = str(int(value))
+            else:
+                text = str(value).strip()
+            text = re.sub(r"^\s*(?:№|N[оo]?\.?)\s*", "", text, flags=re.IGNORECASE).strip(" :;")
+            if text and re.search(r"\d", text) and not junk_contract_number(text):
+                number = text
+    if number and not shipment.get("contract.number"):
+        shipment["contract.number"] = number
+    if contract_date and not shipment.get("contract.date"):
+        shipment["contract.date"] = contract_date.isoformat()
 
 
 def _apply_contract(shipment: dict, raw: str) -> None:
@@ -742,7 +765,7 @@ def _apply_contract(shipment: dict, raw: str) -> None:
     if blob:
         blob = re.sub(r"^\s*(?:№|N[оo]?\.?)\s*", "", blob, flags=re.IGNORECASE)
         match = re.search(r"(.+?)\s+от\s+(\d{4}-\d{2}-\d{2}|\d{1,2}[.]\d{1,2}[.]\d{2,4})(?!\d)", blob, re.IGNORECASE)
-        if match:
+        if match and re.search(r"\d", match.group(1)):
             shipment["contract.number"] = match.group(1).strip()
             parsed = parse_iso_date(match.group(2))
             if parsed:
@@ -751,6 +774,8 @@ def _apply_contract(shipment: dict, raw: str) -> None:
             number = blob.strip(" :;")
             folded = re.sub(r"\s+", "", number).casefold()
             if folded in {"/от", "№/от"} or folded.endswith("№/от"):
+                number = ""
+            if number and not re.search(r"\d", number):
                 number = ""
             if number:
                 shipment["contract.number"] = number
@@ -761,6 +786,11 @@ def _apply_contract(shipment: dict, raw: str) -> None:
             shipment["contract.date"] = parsed.isoformat()
 
 
+_DATE_ONLY_RE = re.compile(r"\d{1,2}[.]\d{1,2}[.]\d{2,4}")
+_BAD_CLOCK_RE = re.compile(r"(?<![\d.])\d{1,2}[:.,]\d{2}(?![\d.])")
+_CELL_DATE_RE = re.compile(r"\s*\d{1,4}[.\-]\d{1,2}[.\-]\d{1,4}(?:[ T].*)?")
+
+
 def _apply_schedule(shipment: dict, prefix: str, raw: str, warnings: list[str]) -> None:
     parsed = parse_schedule(raw)
     if parsed["date"]:
@@ -769,6 +799,12 @@ def _apply_schedule(shipment: dict, prefix: str, raw: str, warnings: list[str]) 
         shipment[f"{prefix}.time_from"] = parsed["time_from"]
     if parsed["time_to"]:
         shipment[f"{prefix}.time_to"] = parsed["time_to"]
+    if not parsed["time_from"] and _BAD_CLOCK_RE.search(_DATE_ONLY_RE.sub(" ", raw or "")):
+        place = "погрузки" if prefix == "load" else "выгрузки"
+        warnings.append(
+            f"Время {place} «{clean_text(raw)}» не распознано: часы должны быть 0–23, минуты 0–59. "
+            "Проверьте время в заявке."
+        )
     if parsed["lunch"]:
         place = "погрузке" if prefix == "load" else "выгрузке"
         warnings.append(
