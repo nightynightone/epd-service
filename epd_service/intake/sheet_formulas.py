@@ -91,12 +91,23 @@ def print_updates(
         ("B34", 'IF(G34&G35="","",G34&IF(G35="",""," гос.№: "&G35))'),
         ("B40", 'IF(ДАННЫЕ!$C$76="","",ДАННЫЕ!$C$76)'),
         ("D40", 'IF(ДАННЫЕ!$C$99="",IF(ДАННЫЕ!$C$98="","",ДАННЫЕ!$C$98),ДАННЫЕ!$C$99)'),
+        ("B21", 'IF(ДАННЫЕ!$C$42="","",SUBSTITUTE(ДАННЫЕ!$C$42,".",",")&" кг"'
+         '&IF(ДАННЫЕ!$C$44="",""," / "&SUBSTITUTE(ДАННЫЕ!$C$44,".",",")&" м.куб."))'),
         ("A45", 'IF(ДАННЫЕ!$C$65="","","Прошу выставить счёт и УПД"'
-         '&IF(A5="",""," от "&TEXT(A5,"DD.MM.YYYY"))&". Плательщик: "&ДАННЫЕ!$C$65&".")'),
+         '&IF(A5="",""," от "&TEXT(DAY(A5),"00")&"."&TEXT(MONTH(A5),"00")&"."&YEAR(A5))'
+         '&". Плательщик: "&ДАННЫЕ!$C$65&".")'),
     ):
         cell = order.get(coord)
         if cell is not None:
             cell["formula"] = formula
+            cell["value"] = None
+    for coord in ("B46", "J46"):
+        cell = order.get(coord)
+        if cell and cell.get("formula") and 'TEXT(\'1. Поручение\'!A5,"ДД.ММ.ГГГГ")' in cell["formula"]:
+            cell["formula"] = cell["formula"].replace(
+                'TEXT(\'1. Поручение\'!A5,"ДД.ММ.ГГГГ")',
+                'IF(A5="","",TEXT(DAY(A5),"00")&"."&TEXT(MONTH(A5),"00")&"."&YEAR(A5))',
+            )
             cell["value"] = None
     dated = order.get("A5")
     if dated and dated.get("formula") and "TODAY()" in dated["formula"]:
