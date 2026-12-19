@@ -39,7 +39,7 @@
   <div id="access" class="card">
     <p id="access-note">Проверяю режим…</p>
     <form id="login-form" class="actions">
-      <input id="login-password" type="password" autocomplete="current-password" placeholder="Пароль рабочего режима" style="max-width:16rem">
+      <input id="login-password" type="password" autocomplete="current-password" placeholder="Ключ доступа" style="max-width:16rem">
       <button type="submit">Войти</button>
     </form>
     <p class="actions"><button id="logout" type="button" class="secondary" hidden>Выйти</button></p>
@@ -50,7 +50,7 @@
     <label class="check-line"><input id="vehicle-rules" type="checkbox"> Подставлять пустые характеристики ТС</label>
     <p class="hint">Выключено, пока компания сама это не включит. Тогда пустые поля получают: владение — собственность (код 1), кузов — «грузовой», грузоподъёмность — масса груза в тоннах, вместимость — объём груза.</p>
     <div id="defaults-fields"></div>
-    <p class="actions"><button id="save-defaults" type="button" class="secondary">Сохранить значения по умолчанию</button></p>
+    <p class="actions"><button id="merge-defaults" type="button">Добавить по умолчанию</button><button id="save-defaults" type="button" class="secondary">Сохранить значения по умолчанию</button></p>
     <p id="defaults-status"></p>
   </details>
   <fieldset>
@@ -90,7 +90,7 @@
       <div><label for="carrier-rate">Ставка перевозчику, руб</label><input id="carrier-rate" inputmode="decimal" placeholder="15 000 или 15000,50"></div>
       <div><label for="docs">Сопроводительные документы</label><input id="docs" value="ТН, ТТН"></div>
       <div><label for="doc-number">Номер поручения</label><input id="doc-number" placeholder="1001"></div>
-      <div><label for="vat">НДС, %</label><input id="vat" inputmode="decimal"></div>
+      <div><label for="vat">НДС, %</label><input id="vat" inputmode="decimal" placeholder="Напр. 20 или пусто" title="НДС, %, входящий в ставку перевозчику (для договора-заявки с перевозчиком на ОСН). Не ставка клиенту. Для ИП на УСН оставьте пустым — будет «без НДС». Если пусто, пишется «в т.ч. НДС» без процента."><p class="hint field-hint">НДС, %, входящий в ставку перевозчику (для договора-заявки с перевозчиком на ОСН). Не ставка клиенту. Для ИП на УСН оставьте пустым — будет «без НДС». Если пусто, пишется «в т.ч. НДС» без процента.</p></div>
     </div>
     <p class="actions"><button id="build" type="button">Собрать карточку</button></p>
     <div id="status"></div>
@@ -122,6 +122,17 @@
       <div id="download-status"></div>
     </div>
   </section>
+  <div id="defaults-confirm-box" role="dialog" aria-modal="true" aria-labelledby="defaults-confirm-title">
+    <div class="card">
+      <h2 id="defaults-confirm-title">Подтвердите сохранение</h2>
+      <p id="defaults-confirm-lead" class="hint"></p>
+      <ul id="defaults-confirm-list" class="confirm-diff-list"></ul>
+      <p class="actions">
+        <button type="button" id="defaults-confirm-ok">Согласен</button>
+        <button type="button" id="defaults-confirm-cancel" class="secondary">Отмена</button>
+      </p>
+    </div>
+  </div>
 </main>
 <script>
 const ROLES = [
@@ -336,16 +347,18 @@ async function refreshAccess() {
   const form = document.getElementById("login-form");
   const logout = document.getElementById("logout");
   if (state.mode === "work") {
-    note.textContent = "Рабочий режим. Справочник и скачанный рейс записываются на сервере.";
+    note.className = "ok";
+    note.textContent = "✓ Вход выполнен. Рабочий режим: справочник и скачанный рейс записываются на сервере.";
     form.hidden = true;
     logout.hidden = false;
     await loadDirectory("/intake/directory");
     await loadDefaults();
     return;
   }
+  note.className = "";
   note.textContent = data.configured
-    ? "Демонстрация. В списке только вымышленный водитель Образцов, госномер А000АА00. Настоящий справочник закрыт."
-    : "Демонстрация. Вход не настроен: на сервере нет EPD_AUTH_TOKEN. Настоящий справочник закрыт.";
+    ? "Демонстрация. Введите ключ доступа для рабочего режима. В списке только вымышленный водитель Образцов, госномер А000АА00."
+    : "Демонстрация. Вход по ключу не настроен: на сервере нет EPD_AUTH_TOKEN. Настоящий справочник закрыт.";
   form.hidden = false;
   logout.hidden = true;
   await loadDirectory("/intake/demo");
@@ -354,6 +367,8 @@ async function refreshAccess() {
 
 function clearDefaultsPanel() {
   state.defaultKeys = {};
+  state.savedDefaults = {};
+  state.defaultMeta = {};
   const box = document.getElementById("defaults-fields");
   if (box) box.innerHTML = "";
   const rules = document.getElementById("vehicle-rules");
@@ -372,7 +387,13 @@ async function loadDefaults() {
   }
   const data = await response.json();
   state.defaultKeys = {};
-  (data.fields || []).forEach(function (field) { state.defaultKeys[field.key] = true; });
+  state.savedDefaults = Object.assign({}, data.saved || {});
+  if (data.vehicle_rules) state.savedDefaults["vehicle.rules"] = "1";
+  state.defaultMeta = { "vehicle.rules": { label: "Подставлять пустые характеристики ТС", options: [["1", "Включено"]] } };
+  (data.fields || []).forEach(function (field) {
+    state.defaultKeys[field.key] = true;
+    state.defaultMeta[field.key] = field;
+  });
   const rules = document.getElementById("vehicle-rules");
   if (rules) rules.checked = !!data.vehicle_rules;
   const box = document.getElementById("defaults-fields");
@@ -423,27 +444,132 @@ function defaultsFromPanel() {
   return values;
 }
 
-async function saveDefaults(values) {
+function formatDefaultValue(key, raw) {
+  const text = String(raw == null ? "" : raw).trim();
+  if (!text) return "пусто";
+  const meta = (state.defaultMeta && state.defaultMeta[key]) || {};
+  const pair = (meta.options || []).find(function (item) { return item[0] === text; });
+  return pair ? pair[1] : text;
+}
+
+function defaultLabel(key) {
+  const meta = (state.defaultMeta && state.defaultMeta[key]) || {};
+  return meta.label || key;
+}
+
+function askDefaultsConfirm(title, lead, lines) {
+  return new Promise(function (resolve) {
+    const box = document.getElementById("defaults-confirm-box");
+    const titleNode = document.getElementById("defaults-confirm-title");
+    const leadNode = document.getElementById("defaults-confirm-lead");
+    const listNode = document.getElementById("defaults-confirm-list");
+    const okBtn = document.getElementById("defaults-confirm-ok");
+    const cancelBtn = document.getElementById("defaults-confirm-cancel");
+    if (!box || !okBtn || !cancelBtn) {
+      resolve(window.confirm(title + "\n\n" + lines.join("\n")));
+      return;
+    }
+    titleNode.textContent = title;
+    leadNode.textContent = lead;
+    listNode.innerHTML = "";
+    lines.forEach(function (line) {
+      const li = document.createElement("li");
+      li.textContent = line;
+      listNode.appendChild(li);
+    });
+    function finish(accepted) {
+      box.classList.remove("open");
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      box.removeEventListener("click", onBackdrop);
+      document.removeEventListener("keydown", onKey);
+      resolve(accepted);
+    }
+    function onOk() { finish(true); }
+    function onCancel() { finish(false); }
+    function onBackdrop(event) { if (event.target === box) finish(false); }
+    function onKey(event) { if (event.key === "Escape") finish(false); }
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    box.addEventListener("click", onBackdrop);
+    document.addEventListener("keydown", onKey);
+    box.classList.add("open");
+    okBtn.focus();
+  });
+}
+
+function diffDefaults(values, mode) {
+  const saved = state.savedDefaults || {};
+  const lines = [];
+  Object.keys(values).forEach(function (key) {
+    const before = String(saved[key] || "").trim();
+    const after = String(values[key] == null ? "" : values[key]).trim();
+    if (mode === "merge" && !after) return;
+    if (before === after) return;
+    const afterLabel = after ? ("«" + formatDefaultValue(key, after) + "»") : "«будет удалено»";
+    lines.push(defaultLabel(key) + ": «" + formatDefaultValue(key, before) + "» → " + afterLabel);
+  });
+  return lines;
+}
+
+async function saveDefaults(values, options) {
+  const opts = options || {};
+  const mode = opts.mode || "replace";
+  const overwrite = opts.overwrite !== false;
   const status = document.getElementById("defaults-status");
+  if (state.mode !== "work") {
+    status.textContent = "Чтобы сохранить значения, войдите по ключу доступа.";
+    return;
+  }
+  const lines = diffDefaults(values, mode);
+  if (!lines.length) {
+    status.textContent = "Изменений нет.";
+    return;
+  }
+  const accepted = await askDefaultsConfirm(
+    opts.title || "Подтвердите сохранение значений по умолчанию",
+    mode === "merge"
+      ? "Будут добавлены или обновлены только указанные поля; остальные сохранённые значения останутся без изменений."
+      : "Пустые поля в списке ниже сотрут ранее сохранённые значения.",
+    lines
+  );
+  if (!accepted) {
+    status.textContent = "Сохранение отменено.";
+    return;
+  }
   const response = await fetch("/intake/defaults", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ values: values })
+    body: JSON.stringify({ values: values, mode: mode, overwrite: overwrite })
   });
   if (!response.ok) {
-    status.textContent = state.mode === "work"
-      ? "Не удалось сохранить значения по умолчанию."
-      : "Чтобы сохранить значения, войдите в рабочий режим.";
+    status.textContent = "Не удалось сохранить значения по умолчанию.";
     return;
   }
-  status.textContent = "Сохранено. Пустые поля рейса получат эти значения.";
+  status.textContent = mode === "merge"
+    ? "Добавлено в значения по умолчанию."
+    : "Сохранено. Пустые поля рейса получат эти значения.";
   await loadDefaults();
+}
+
+function nonEmptyDefaultsFromPanel() {
+  const all = defaultsFromPanel();
+  const out = {};
+  Object.keys(all).forEach(function (key) {
+    if (String(all[key] || "").trim()) out[key] = all[key];
+  });
+  return out;
 }
 
 function saveOneDefault(key, value) {
   const values = {};
-  values[key] = value;
-  return saveDefaults(values);
+  const text = String(value == null ? "" : value).trim();
+  values[key] = text;
+  return saveDefaults(values, {
+    mode: text ? "merge" : "replace",
+    overwrite: true,
+    title: "Запомнить значение по умолчанию?"
+  });
 }
 
 async function loadDirectory(url) {
@@ -1422,27 +1548,40 @@ document.getElementById("xml-etrn").addEventListener("click", () => downloadXml(
 
 document.getElementById("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
+  const note = document.getElementById("access-note");
   const body = new FormData();
   body.append("password", document.getElementById("login-password").value);
   const response = await fetch("/login", { method: "POST", body });
   if (!response.ok) {
-    show("err", await readError(response));
+    const errText = await readError(response);
+    note.className = "err";
+    note.textContent = errText;
     return;
   }
   document.getElementById("login-password").value = "";
-  show("ok", "Вход выполнен.");
   await refreshAccess();
 });
 
 document.getElementById("logout").addEventListener("click", async () => {
   if (window.epdClearDraft) window.epdClearDraft();
   await fetch("/logout", { method: "POST" });
-  show("", "Вы вышли. Снова демонстрация.");
   await refreshAccess();
 });
 
+document.getElementById("merge-defaults").addEventListener("click", () => {
+  saveDefaults(nonEmptyDefaultsFromPanel(), {
+    mode: "merge",
+    overwrite: true,
+    title: "Добавить заполненные поля по умолчанию?"
+  });
+});
+
 document.getElementById("save-defaults").addEventListener("click", () => {
-  saveDefaults(defaultsFromPanel());
+  saveDefaults(defaultsFromPanel(), {
+    mode: "replace",
+    overwrite: true,
+    title: "Сохранить все значения по умолчанию?"
+  });
 });
 
 setDocumentDate(todayIso());

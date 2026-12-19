@@ -534,3 +534,31 @@ def test_linear_light_theme_on_intake_and_excel_pages(client):
         'src="/version.js"',
     ):
         assert hook in eh, hook
+
+
+def test_ux_auth_key_vat_hint_defaults_confirm_and_excel_signers(client, monkeypatch):
+    monkeypatch.setenv("EPD_AUTH_TOKEN", "test-key-123")
+    bad = client.post("/login", data={"password": "wrong"})
+    assert bad.status_code == 401
+    assert "ключ" in bad.json()["detail"].lower()
+
+    intake_html = client.get("/intake").text
+    assert 'placeholder="Ключ доступа"' in intake_html
+    assert "Пароль рабочего режима" not in intake_html
+    assert "✓ Вход выполнен" in intake_html
+    assert "входящий в ставку перевозчику" in intake_html
+    assert 'id="merge-defaults"' in intake_html
+    assert "Добавить по умолчанию" in intake_html
+    assert 'id="defaults-confirm-box"' in intake_html
+    assert "Согласен" in intake_html
+
+    excel_html = client.get("/excel").text
+    assert "ключ" in excel_html.lower()
+    for hook in (
+        'id="signers-panel"',
+        'id="override-signer-fio"',
+        'id="override-signer-position"',
+        'id="override-client-signer-fio"',
+        'id="apply-signers"',
+    ):
+        assert hook in excel_html, hook

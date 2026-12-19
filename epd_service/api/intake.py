@@ -61,6 +61,8 @@ class DirectoryBody(BaseModel):
 
 class DefaultsBody(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
+    mode: str = "replace"
+    overwrite: bool = True
 
 
 def _intake_page():
@@ -117,8 +119,11 @@ def read_defaults_endpoint(request: Request):
 @router.put("/intake/defaults")
 def write_defaults_endpoint(body: DefaultsBody, request: Request):
     require_work(request)
-    saved = save_company_defaults(body.values)
-    return {"status": "saved", "saved": saved}
+    mode = (body.mode or "replace").strip().lower()
+    if mode not in {"replace", "merge"}:
+        raise HTTPException(status_code=400, detail="Режим должен быть replace или merge.")
+    saved = save_company_defaults(body.values, mode=mode, overwrite=body.overwrite)
+    return {"status": "saved", "saved": saved, "mode": mode}
 
 
 class DirectoryUpdateBody(BaseModel):

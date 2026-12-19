@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Form, HTTPException, Request, UploadFile, File
+from fastapi import Body, FastAPI, Form, HTTPException, Request, UploadFile, File
+from pydantic import BaseModel
 from fastapi.responses import Response, FileResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.encoders import jsonable_encoder
@@ -353,6 +354,42 @@ def _document_attempt(card, kind: str) -> dict:
     }
 
 
+class SignerOverrides(BaseModel):
+    signer_fio: str = ""
+    signer_position: str = ""
+    client_signer_fio: str = ""
+
+
+def _with_signer_overrides(card: ShipmentCard, overrides: SignerOverrides | None) -> ShipmentCard:
+    if overrides is None:
+        return card
+    fio = (overrides.signer_fio or "").strip()
+    pos = (overrides.signer_position or "").strip()
+    client_fio = (overrides.client_signer_fio or "").strip()
+    if not (fio or pos or client_fio):
+        return card
+    copy = card.model_copy(deep=True)
+    def _set_party_signer(party, name: str = "", position: str = "") -> None:
+        if party is None:
+            return
+        if name:
+            party.signer = name
+            inn_digits = re.sub(r"\D", "", party.inn or "")
+            if len(inn_digits) != 12:
+                party.last_name = None
+                party.first_name = None
+                party.middle_name = None
+        if position:
+            party.signer_position = position
+
+    if fio or pos:
+        _set_party_signer(copy.forwarder, fio, pos)
+        _set_party_signer(copy.shipper, fio, pos)
+    if client_fio:
+        _set_party_signer(copy.customer, client_fio)
+    return copy
+
+
 def _card_or_404(shipment_id: str):
     if shipment_id not in shipments:
         raise HTTPException(status_code=404, detail="Shipment not found")
@@ -360,10 +397,14 @@ def _card_or_404(shipment_id: str):
 
 
 @app.post("/shipments/{shipment_id}/documents/readiness")
-def document_readiness(shipment_id: str, request: Request):
+def document_readiness(
+    shipment_id: str,
+    request: Request,
+    overrides: SignerOverrides | None = Body(default=None),
+):
     """Whether each XML can be downloaded, with the missing-field list."""
     require_work(request)
-    card = _card_or_404(shipment_id)
+    card = _with_signer_overrides(_card_or_404(shipment_id), overrides)
     return {
         kind: {"ready": attempt["ready"], "detail": attempt["detail"]}
         for kind, attempt in (
@@ -373,10 +414,14 @@ def document_readiness(shipment_id: str, request: Request):
 
 
 @app.post("/shipments/{shipment_id}/documents/archive")
-def document_archive(shipment_id: str, request: Request):
+def document_archive(
+    shipment_id: str,
+    request: Request,
+    overrides: SignerOverrides | None = Body(default=None),
+):
     """Zip of the XML files that pass. A note lists the ones that do not."""
     require_work(request)
-    card = _card_or_404(shipment_id)
+    card = _with_signer_overrides(_card_or_404(shipment_id), overrides)
     titles = {
         "pe1": "ПЭ — поручение экспедитору",
         "ezz": "ЭЗЗ — электронный заказ (заявка) на перевозку",
@@ -412,9 +457,10 @@ def generate_pe1_document(
     request: Request,
     expeditor_box_id: str = "",
     client_box_id: str = "",
+    overrides: SignerOverrides | None = Body(default=None),
 ):
     require_work(request)
-    card = _card_or_404(shipment_id)
+    card = _with_signer_overrides(_card_or_404(shipment_id), overrides)
     xml, encoding = _checked_document(
         card, "pe1", expeditor_box_id=expeditor_box_id, client_box_id=client_box_id
     )
@@ -422,9 +468,14 @@ def generate_pe1_document(
 
 
 @app.post("/shipments/{shipment_id}/documents/ezz")
-def generate_ezz_document(shipment_id: str, request: Request, carrier_box_id: str = ""):
+def generate_ezz_document(
+    shipment_id: str,
+    request: Request,
+    carrier_box_id: str = "",
+    overrides: SignerOverrides | None = Body(default=None),
+):
     require_work(request)
-    card = _card_or_404(shipment_id)
+    card = _with_signer_overrides(_card_or_404(shipment_id), overrides)
     xml, encoding = _checked_document(card, "ezz", carrier_box_id=carrier_box_id)
     return _xml_response(xml, _fns_filename(xml, f"EZZ_{shipment_id}.xml"), encoding, "ezz")
 
@@ -435,9 +486,10 @@ def generate_etrn_document(
     request: Request,
     carrier_box_id: str = "",
     consignee_box_id: str = "",
+    overrides: SignerOverrides | None = Body(default=None),
 ):
     require_work(request)
-    card = _card_or_404(shipment_id)
+    card = _with_signer_overrides(_card_or_404(shipment_id), overrides)
     xml, encoding = _checked_document(
         card, "etrn", carrier_box_id=carrier_box_id, consignee_box_id=consignee_box_id
     )
