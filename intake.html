@@ -769,7 +769,7 @@ function payloadFromForm() {
   });
   const cardOnScreen = Boolean(document.querySelector("[data-ship]"));
   return {
-    doc_number: (cardOnScreen ? (shipment["doc.number"] || "") : document.getElementById("doc-number").value).trim(),
+    doc_number: (cardOnScreen ? (shipment["doc.number"] || document.getElementById("doc-number").value || "") : document.getElementById("doc-number").value).trim(),
     doc_date: cardOnScreen ? (shipment["doc.date"] || "") : document.getElementById("doc-date").value,
     client_rate: numberOrNull(cardOnScreen ? shipment["rate.amount"] : document.getElementById("client-rate").value),
     vat_percent: numberOrNull(document.getElementById("vat").value),
@@ -879,6 +879,25 @@ function fieldKey(attr, field, role) {
   return (role || "party") + "." + field;
 }
 
+// The top «Номер поручения» and the card's «Номер» are one value: typing in
+// either updates the other, so the number in the UFZ is the one on screen.
+function syncDocNumber() {
+  const top = document.getElementById("doc-number");
+  const card = document.querySelector('[data-ship="doc.number"]');
+  if (!top || !card) return;
+  if (!card.dataset.synced) {
+    card.dataset.synced = "1";
+    card.addEventListener("input", () => { top.value = card.value; });
+  }
+  if (!top.dataset.synced) {
+    top.dataset.synced = "1";
+    top.addEventListener("input", () => {
+      const current = document.querySelector('[data-ship="doc.number"]');
+      if (current) current.value = top.value;
+    });
+  }
+}
+
 function fieldInput(attr, field, label, value, locked, role) {
   const wrap = document.createElement("div");
   const caption = document.createElement("label");
@@ -984,6 +1003,7 @@ function renderReview(review) {
   const values = review.values || {};
   if (values["doc.date"]) setDocumentDate(values["doc.date"]);
   if (values["doc.number"]) document.getElementById("doc-number").value = values["doc.number"];
+  syncDocNumber();
   if (values["rate.amount"] != null && values["rate.amount"] !== "") {
     document.getElementById("client-rate").value = values["rate.amount"];
   }
@@ -1049,8 +1069,15 @@ document.getElementById("build").addEventListener("click", async () => {
     if (orderFile || orderText.trim()) {
       state.order = await postForm("/intake/parse/order", { file: orderFile || "", text: orderText });
       if (state.order.order_date) setDocumentDate(state.order.order_date);
-      if (state.order.order_number) {
-        document.getElementById("doc-number").value = state.order.order_number;
+      const clientNumber = state.order.client_order_number || state.order.order_number || "";
+      const numberInput = document.getElementById("doc-number");
+      const ownNumber = numberInput.value.trim();
+      if (clientNumber && !ownNumber) {
+        numberInput.value = clientNumber;
+      } else if (clientNumber && ownNumber !== clientNumber) {
+        state.order.warnings = (state.order.warnings || []).concat(
+          [`В файле клиента №${clientNumber}, оставлен ваш №${ownNumber}.`]
+        );
       }
       if (state.order.client_rate != null && state.order.client_rate !== "") {
         document.getElementById("client-rate").value = state.order.client_rate;

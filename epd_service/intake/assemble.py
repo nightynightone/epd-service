@@ -18,7 +18,7 @@ from ..adapters.epd_sheet import (
     document_check_keys,
 )
 from ..xsd_check import official_status
-from .common import compact_edo, digits, edo_inn, fold, needs_ip_confirm, normalize_plate
+from .common import compact_edo, digits, edo_inn, fold, needs_ip_confirm, normalize_plate, parse_iso_date
 from ..defaults import VEHICLE_RULE_KEYS, apply_to_values, rules_enabled
 from .directory import (
     COUNTERPARTY_COLUMNS,
@@ -180,6 +180,16 @@ def prepare(
     if "contract.number" not in provided and not clean(values.get("contract.number")):
         if clean(client.get("contract_number")):
             values["contract.number"] = clean(client["contract_number"])
+    order_contract_date = parse_iso_date(values.get("contract.date") or "")
+    directory_contract_date = parse_iso_date(client.get("contract_date") or "")
+    if order_contract_date and directory_contract_date and order_contract_date != directory_contract_date:
+        note = (
+            f"Дата договора ТЭО в заявке {order_contract_date.strftime('%d.%m.%Y')} "
+            f"отличается от справочника {directory_contract_date.strftime('%d.%m.%Y')}. "
+            "В УФЗ записана дата из заявки, проверьте."
+        )
+        if note not in warnings:
+            warnings.append(note)
     if "contract.date" not in provided and not clean(values.get("contract.date")):
         if clean(client.get("contract_date")):
             values["contract.date"] = clean(client["contract_date"])
@@ -251,9 +261,35 @@ def render_xlsm(
         "parties": parties,
         "drivers": drivers,
         "carrier_rate": prepared.get("carrier_rate"),
+        "trip_literals": trip_contact_literals(prepared),
         "drop_texts": texts_outside_trip(prepared, parties, drivers),
     })
     return prepared, blob
+
+
+TRIP_CONTACT_KEYS = (
+    "shipper.contact_person",
+    "shipper.phone",
+    "consignee.contact_person",
+    "consignee.phone",
+)
+
+
+def trip_contact_literals(prepared: dict) -> dict:
+    """Contact and phone of the shipper and the consignee as this trip's own values.
+
+    «Контрагенты» holds one row per company. When the shipper is the client
+    (same short name), the lookup by name would show the client's contact.
+    The warehouse contact from the order goes to «ДАННЫЕ» as a literal instead.
+    """
+    literals = {}
+    parties = prepared.get("parties") or {}
+    for key in TRIP_CONTACT_KEYS:
+        role, _, field = key.partition(".")
+        value = clean((parties.get(role) or {}).get(field))
+        if value:
+            literals[key] = value
+    return literals
 
 
 def texts_outside_trip(prepared: dict, parties: list[dict], drivers: list[dict]) -> list[str]:

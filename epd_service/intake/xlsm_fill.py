@@ -172,11 +172,13 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
             continue
         values.setdefault(key, "")
 
+    trip_literals = {key: value for key, value in (spec.get("trip_literals") or {}).items() if value not in (None, "")}
+    values.update(trip_literals)
     for key, raw in list(values.items()):
         meta = layout["keys"].get(key)
         if meta is None:
             continue
-        if meta["formula"] and key not in LITERAL_FORMULA_KEYS:
+        if meta["formula"] and key not in LITERAL_FORMULA_KEYS and key not in trip_literals:
             continue
         data_xml = _replace_cell(
             data_xml,
@@ -184,7 +186,9 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
             _literal_element(meta["coord"], _style_of(data_xml, meta["coord"]), _coerce(key, raw)),
         )
 
-    data_xml = _refresh_formula_caches(data_xml, layout, values, spec.get("parties") or [], spec.get("drivers") or [])
+    data_xml = _refresh_formula_caches(
+        data_xml, layout, values, spec.get("parties") or [], spec.get("drivers") or [], set(trip_literals)
+    )
     files[paths["ДАННЫЕ"]] = data_xml.encode("utf-8")
 
     files[paths["Контрагенты"]] = _write_directory(
@@ -264,10 +268,12 @@ def _sheet_paths(workbook_xml: bytes, rels_xml: bytes) -> dict[str, str]:
     return paths
 
 
-def _refresh_formula_caches(xml: str, layout: dict, values: dict, parties: list, drivers: list) -> str:
+def _refresh_formula_caches(
+    xml: str, layout: dict, values: dict, parties: list, drivers: list, literal_keys: set | None = None
+) -> str:
     for key, meta in layout["keys"].items():
         formula = meta["formula"]
-        if not formula or key in LITERAL_FORMULA_KEYS:
+        if not formula or key in LITERAL_FORMULA_KEYS or key in (literal_keys or set()):
             continue
         cached = _evaluate(formula, values, parties, drivers)
         if cached is _UNSET:
