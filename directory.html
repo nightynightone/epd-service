@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Справочник контрагентов</title>
+<link rel="stylesheet" href="/theme.css">
+<style>
+  .dir-toolbar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .dir-search {
+    flex: 1 1 260px;
+    min-width: 0;
+  }
+  .dir-count {
+    font-size: 13px;
+    color: var(--text-muted, #6B7280);
+    white-space: nowrap;
+  }
+  .dir-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+  }
+  .dir-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+  }
+  .dir-table th,
+  .dir-table td {
+    text-align: left;
+    padding: 10px 10px;
+    border-bottom: 1px solid var(--border, #E5E7EB);
+    vertical-align: top;
+    word-break: break-word;
+  }
+  .dir-table th {
+    font-weight: 600;
+    color: var(--text-muted, #6B7280);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    background: var(--bg-subtle, #F9FAFB);
+  }
+  .dir-inn {
+    white-space: nowrap;
+  }
+  .dir-name {
+    font-weight: 600;
+    color: var(--text-primary, #111827);
+  }
+  .dir-meta {
+    font-size: 12px;
+    color: var(--text-muted, #6B7280);
+    margin-top: 2px;
+  }
+  .dir-pill {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    margin-right: 4px;
+  }
+  .dir-pill.existing {
+    background: #FEF3C7;
+    color: #92400E;
+  }
+  .dir-pill.new {
+    background: #ECFDF5;
+    color: #065F46;
+  }
+  .dir-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .dir-actions button {
+    padding: 5px 10px;
+    font-size: 12.5px;
+  }
+  .dir-btn-danger {
+    background: #FEF2F2 !important;
+    color: #B91C1C !important;
+    border: 1px solid #FECACA !important;
+  }
+  .dir-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .dir-form-grid .span-2 {
+    grid-column: span 2;
+  }
+  .dir-preview-box {
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid var(--border, #E5E7EB);
+    border-radius: 8px;
+    background: var(--bg-subtle, #F9FAFB);
+  }
+  .dir-preview-list {
+    margin: 10px 0 0;
+    padding: 0;
+    list-style: none;
+    max-height: 240px;
+    overflow-y: auto;
+    font-size: 13px;
+  }
+  .dir-preview-list li {
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border, #E5E7EB);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .dir-mode-row {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin: 12px 0;
+    font-size: 13.5px;
+  }
+  .dir-mode-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  @media (max-width: 760px) {
+    .dir-form-grid {
+      grid-template-columns: 1fr;
+    }
+    .dir-form-grid .span-2 {
+      grid-column: span 1;
+    }
+    .dir-table thead {
+      display: none;
+    }
+    .dir-table,
+    .dir-table tbody,
+    .dir-table tr,
+    .dir-table td {
+      display: block;
+      width: 100%;
+    }
+    .dir-table tr {
+      border: 1px solid var(--border, #E5E7EB);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      background: #fff;
+    }
+    .dir-table td {
+      border: 0;
+      padding: 4px 0;
+    }
+    .dir-table td::before {
+      content: attr(data-label);
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted, #6B7280);
+      text-transform: uppercase;
+      margin-bottom: 1px;
+    }
+    .dir-table td.no-label::before {
+      display: none;
+    }
+  }
+</style>
+</head>
+<body class="epd-linear page-excel">
+<div class="app-bar">
+  <div class="app-bar-inner">
+    <div class="app-bar-left">
+      <a class="app-brand" href="/directory">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect width="24" height="24" rx="6" fill="#2563EB"/>
+          <path d="M7 8.5H17M7 12H14M7 15.5H11" stroke="white" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span class="app-brand-text">EPD Service</span>
+      </a>
+      <nav class="app-nav" aria-label="Основная навигация">
+        <a class="nav-tab" href="/intake">Сборка УФЗ</a>
+        <a class="nav-tab" href="/excel">Документы из Excel</a>
+        <a class="nav-tab active" href="/directory" aria-current="page">Справочник</a>
+        <a class="nav-tab" href="/client">Заявка для клиента</a>
+      </nav>
+    </div>
+  </div>
+</div>
+
+<header>
+  <div>
+    <h1>Справочник контрагентов</h1>
+    <small>Просмотр, поиск, правка реквизитов и импорт списка контрагентов из Excel (.xlsx).</small>
+  </div>
+  <div><button id="btn-new-top" type="button" hidden>+ Добавить контрагента</button></div>
+</header>
+
+<main>
+  <section class="card" id="auth-card">
+    <h2>Вход по ключу доступа</h2>
+    <p id="auth-note" class="warn">Проверяю, выполнен ли вход…</p>
+    <form id="login-form" hidden>
+      <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center;">
+        <input id="login-key" type="password" autocomplete="current-password" placeholder="Ключ доступа" style="flex:1 1 220px;min-width:0;">
+        <button id="login-btn" type="submit">Войти</button>
+      </div>
+      <p id="login-status"></p>
+    </form>
+  </section>
+
+  <div id="workspace" hidden>
+    <section class="card" id="editor-card" hidden>
+      <h2 id="editor-title">Новый контрагент</h2>
+      <form id="party-form">
+        <div class="dir-form-grid">
+          <div class="span-2">
+            <label for="f-name">Полное наименование</label>
+            <input id="f-name" data-f="name" placeholder="ООО «ПРИМЕР»">
+          </div>
+          <div>
+            <label for="f-short">Короткое имя</label>
+            <input id="f-short" data-f="short_name" placeholder="ПРИМЕР">
+          </div>
+          <div>
+            <label for="f-role">Роль</label>
+            <input id="f-role" data-f="role" placeholder="Заказчик / Перевозчик / ГО">
+          </div>
+          <div>
+            <label for="f-type">Тип (ЮЛ / ИП / ФЛ)</label>
+            <select id="f-type" data-f="type">
+              <option value="">Авто</option>
+              <option value="ЮЛ">ЮЛ</option>
+              <option value="ИП">ИП</option>
+              <option value="ФЛ">ФЛ</option>
+            </select>
+          </div>
+          <div>
+            <label for="f-inn">ИНН</label>
+            <input id="f-inn" data-f="inn" inputmode="numeric" placeholder="9696000180">
+          </div>
+          <div>
+            <label for="f-kpp">КПП</label>
+            <input id="f-kpp" data-f="kpp" inputmode="numeric" placeholder="969601001">
+          </div>
+          <div>
+            <label for="f-ogrn">ОГРН / ОГРНИП</label>
+            <input id="f-ogrn" data-f="ogrn" inputmode="numeric" placeholder="1234567890123">
+          </div>
+          <div class="span-2">
+            <label for="f-address">Юридический адрес</label>
+            <input id="f-address" data-f="address" placeholder="190000, г. Примерск, ул. Учебная, д. 1">
+          </div>
+          <div>
+            <label for="f-phone">Телефон</label>
+            <input id="f-phone" data-f="phone" placeholder="+7-000-000-00-01">
+          </div>
+          <div>
+            <label for="f-ati">Код АТИ</label>
+            <input id="f-ati" data-f="ati_code" inputmode="numeric" placeholder="123456">
+          </div>
+          <div class="span-2">
+            <label for="f-edo">ЭДО ID (2BM-… / 2MH…)</label>
+            <input id="f-edo" data-f="edo_id" placeholder="2BM-9696000180-969601001-...">
+          </div>
+          <div>
+            <label for="f-sign-fio">Подписант (ФИО)</label>
+            <input id="f-sign-fio" data-f="signatory_fio" placeholder="Образцов Пётр Учебнович">
+          </div>
+          <div>
+            <label for="f-sign-pos">Должность подписанта</label>
+            <input id="f-sign-pos" data-f="signatory_position" placeholder="Генеральный директор">
+          </div>
+          <div>
+            <label for="f-contract-num">Договор ТЭО №</label>
+            <input id="f-contract-num" data-f="contract_number" placeholder="ТЭО-1">
+          </div>
+          <div>
+            <label for="f-contract-date">Дата договора ТЭО</label>
+            <input id="f-contract-date" data-f="contract_date" type="date">
+          </div>
+          <div class="span-2">
+            <label for="f-note">Примечание</label>
+            <input id="f-note" data-f="note" placeholder="Любая заметка">
+          </div>
+        </div>
+        <div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap;">
+          <button id="btn-save-party" type="submit">Сохранить</button>
+          <button id="btn-cancel-party" type="button" class="secondary">Отмена</button>
+        </div>
+        <p id="editor-status"></p>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Контрагенты</h2>
+      <div class="dir-toolbar">
+        <input id="search-input" class="dir-search" type="search" placeholder="Поиск по ИНН, названию, роли, подписанту, ЭДО ID, телефону, адресу, АТИ…">
+        <span id="dir-count" class="dir-count"></span>
+        <button id="btn-new" type="button">+ Добавить</button>
+      </div>
+      <p id="list-status"></p>
+      <div class="dir-table-wrap">
+        <table class="dir-table" id="parties-table">
+          <thead>
+            <tr>
+              <th>Наименование</th>
+              <th>ИНН / КПП</th>
+              <th>Роль / АТИ</th>
+              <th>Подписант</th>
+              <th>Контакты / ЭДО</th>
+              <th>Действия</th>
+            </tr>
+          </thead>
+          <tbody id="parties-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="import-card">
+      <h2>Импорт из Excel (.xlsx)</h2>
+      <p class="hint">Понимает лист «Контрагенты» из УФЗ или обычную таблицу Excel с русскими заголовками (ИНН, КПП, Наименование, Адрес, Телефон, ЭДО ID, Подписант, Должность, Код АТИ). Сначала посмотрите предпросмотр — до нажатия «Импортировать» ничего не записывается.</p>
+      <input id="import-file" type="file" accept=".xlsx,.xlsm">
+      <label class="file-pick" for="import-file">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span class="dropzone-title">Выберите файл Excel (.xlsx) со списком контрагентов</span>
+        <span class="dropzone-sub">Лист «Контрагенты» из УФЗ или обычная таблица с русскими заголовками</span>
+        <span id="import-file-name" class="dropzone-file-name">Файл не выбран</span>
+      </label>
+      <div class="row" style="margin-top:10px;">
+        <button id="btn-preview" type="button" class="secondary">Предпросмотр</button>
+      </div>
+      <p id="import-status"></p>
+      <div id="import-preview" class="dir-preview-box" hidden>
+        <div id="preview-summary"></div>
+        <div class="dir-mode-row">
+          <label><input type="radio" name="import-mode" value="skip" checked> Пропустить существующие (по ИНН)</label>
+          <label><input type="radio" name="import-mode" value="overwrite"> Обновить существующие</label>
+        </div>
+        <button id="btn-apply-import" type="button">Импортировать</button>
+        <ul id="preview-list" class="dir-preview-list"></ul>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+const authCard = document.getElementById("auth-card");
+const authNote = document.getElementById("auth-note");
+const loginForm = document.getElementById("login-form");
+const loginKey = document.getElementById("login-key");
+const loginStatus = document.getElementById("login-status");
+const workspace = document.getElementById("workspace");
+const btnNewTop = document.getElementById("btn-new-top");
+const btnNew = document.getElementById("btn-new");
+const editorCard = document.getElementById("editor-card");
+const editorTitle = document.getElementById("editor-title");
+const editorStatus = document.getElementById("editor-status");
+const partyForm = document.getElementById("party-form");
+const searchInput = document.getElementById("search-input");
+const dirCount = document.getElementById("dir-count");
+const listStatus = document.getElementById("list-status");
+const partiesBody = document.getElementById("parties-body");
+const importFile = document.getElementById("import-file");
+const btnPreview = document.getElementById("btn-preview");
+const importStatus = document.getElementById("import-status");
+const importPreview = document.getElementById("import-preview");
+const previewSummary = document.getElementById("preview-summary");
+const previewList = document.getElementById("preview-list");
+const btnApplyImport = document.getElementById("btn-apply-import");
+
+let editingIndex = null;
+let lastItems = [];
+
+function esc(str) {
+  return String(str == null ? "" : str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+async function readErr(res) {
+  try {
+    const j = await res.json();
+    return j.detail || JSON.stringify(j);
+  } catch (_) {
+    return "HTTP " + res.status;
+  }
+}
+
+async function checkSession() {
+  try {
+    const res = await fetch("/intake/session", { cache: "no-store" });
+    const data = await res.json();
+    if (data.mode === "work") {
+      authCard.hidden = true;
+      workspace.hidden = false;
+      btnNewTop.hidden = false;
+      await loadParties();
+      return;
+    }
+    authCard.hidden = false;
+    workspace.hidden = true;
+    btnNewTop.hidden = true;
+    authNote.className = "warn";
+    authNote.textContent = "Чтобы просматривать, редактировать и импортировать справочник контрагентов, войдите по ключу доступа.";
+    loginForm.hidden = false;
+  } catch (e) {
+    authNote.className = "err";
+    authNote.textContent = "Не удалось проверить сессию: " + e.message;
+  }
+}
+
+loginForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  loginStatus.textContent = "";
+  const token = (loginKey.value || "").trim();
+  if (!token) {
+    loginStatus.className = "err";
+    loginStatus.textContent = "Введите ключ доступа.";
+    return;
+  }
+  const fd = new FormData();
+  fd.append("password", token);
+  const res = await fetch("/login", { method: "POST", body: fd });
+  if (!res.ok) {
+    loginStatus.className = "err";
+    loginStatus.textContent = await readErr(res);
+    return;
+  }
+  loginKey.value = "";
+  await checkSession();
+});
+
+async function loadParties() {
+  const q = (searchInput.value || "").trim();
+  listStatus.textContent = "";
+  const res = await fetch("/api/directory/parties?q=" + encodeURIComponent(q), { cache: "no-store" });
+  if (res.status === 401) {
+    await checkSession();
+    return;
+  }
+  if (!res.ok) {
+    listStatus.className = "err";
+    listStatus.textContent = await readErr(res);
+    return;
+  }
+  const data = await res.json();
+  lastItems = data.items || [];
+  dirCount.textContent = q ? ("Найдено: " + data.matched + " из " + data.total) : ("Всего: " + data.total);
+  renderParties(lastItems);
+}
+
+function renderParties(items) {
+  partiesBody.innerHTML = "";
+  if (!items.length) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = '<td colspan="6" class="no-label" style="color:#6B7280;padding:18px 8px;">Контрагенты не найдены. Добавьте запись вручную или загрузите Excel (.xlsx).</td>';
+    partiesBody.appendChild(tr);
+    return;
+  }
+  items.forEach((p) => {
+    const tr = document.createElement("tr");
+    const roleBits = [p.type, p.role].filter(Boolean).map((x) => '<span class="dir-pill">' + esc(x) + "</span>").join("");
+    const ati = p.ati_code ? '<div class="dir-meta">АТИ: ' + esc(p.ati_code) + "</div>" : "";
+    const addr = p.address ? '<div class="dir-meta">' + esc(p.address) + "</div>" : "";
+    const signer = [p.signatory_fio, p.signatory_position].filter(Boolean).map(esc).join("<br>");
+    const contacts = [
+      p.phone ? esc(p.phone) : "",
+      p.edo_id ? '<span class="font-mono-code" style="font-size:11.5px;">' + esc(p.edo_id) + "</span>" : "",
+    ].filter(Boolean).join("<br>");
+    tr.innerHTML =
+      '<td data-label="Наименование"><div class="dir-name">' + esc(p.name || p.short_name || "Без названия") + "</div>" + addr + "</td>" +
+      '<td data-label="ИНН / КПП" class="tabular-nums dir-inn">' + esc(p.inn || "—") + (p.kpp ? '<div class="dir-meta">КПП ' + esc(p.kpp) + "</div>" : "") + "</td>" +
+      '<td data-label="Роль / АТИ">' + (roleBits || "—") + ati + "</td>" +
+      '<td data-label="Подписант">' + (signer || "—") + "</td>" +
+      '<td data-label="Контакты / ЭДО">' + (contacts || "—") + "</td>" +
+      '<td class="no-label"><div class="dir-actions">' +
+        '<button type="button" class="secondary" data-edit="' + p._index + '">Изменить</button>' +
+        '<button type="button" class="dir-btn-danger" data-del="' + p._index + '">Удалить</button>' +
+      "</div></td>";
+    partiesBody.appendChild(tr);
+  });
+}
+
+function openEditor(party) {
+  editingIndex = party ? party._index : null;
+  editorTitle.textContent = party ? ("Редактирование: " + (party.name || party.short_name || "контрагент")) : "Новый контрагент";
+  editorStatus.textContent = "";
+  partyForm.querySelectorAll("[data-f]").forEach((el) => {
+    const key = el.dataset.f;
+    el.value = (party && party[key]) ? party[key] : "";
+  });
+  editorCard.hidden = false;
+  editorCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+btnNew.addEventListener("click", () => openEditor(null));
+btnNewTop.addEventListener("click", () => openEditor(null));
+document.getElementById("btn-cancel-party").addEventListener("click", () => {
+  editorCard.hidden = true;
+  editingIndex = null;
+});
+
+partiesBody.addEventListener("click", async (ev) => {
+  const editBtn = ev.target.closest("[data-edit]");
+  if (editBtn) {
+    const idx = Number(editBtn.dataset.edit);
+    const found = lastItems.find((x) => x._index === idx);
+    if (found) openEditor(found);
+    return;
+  }
+  const delBtn = ev.target.closest("[data-del]");
+  if (delBtn) {
+    const idx = Number(delBtn.dataset.del);
+    const found = lastItems.find((x) => x._index === idx);
+    const label = found ? (found.name || found.short_name || found.inn || "#" + idx) : ("#" + idx);
+    if (!window.confirm("Удалить контрагента «" + label + "» из справочника?")) return;
+    const res = await fetch("/api/directory/parties/" + idx, { method: "DELETE" });
+    if (!res.ok) {
+      listStatus.className = "err";
+      listStatus.textContent = await readErr(res);
+      return;
+    }
+    listStatus.className = "ok";
+    listStatus.textContent = "Запись удалена.";
+    await loadParties();
+  }
+});
+
+partyForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  editorStatus.textContent = "";
+  const fields = {};
+  partyForm.querySelectorAll("[data-f]").forEach((el) => {
+    fields[el.dataset.f] = el.value.trim();
+  });
+  const isEdit = editingIndex !== null;
+  const url = isEdit ? ("/api/directory/parties/" + editingIndex) : "/api/directory/parties";
+  const res = await fetch(url, {
+    method: isEdit ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fields }),
+  });
+  if (!res.ok) {
+    editorStatus.className = "err";
+    editorStatus.textContent = await readErr(res);
+    return;
+  }
+  editorCard.hidden = true;
+  editingIndex = null;
+  listStatus.className = "ok";
+  listStatus.textContent = isEdit ? "Запись обновлена." : "Контрагент добавлен.";
+  await loadParties();
+});
+
+let searchTimer = null;
+searchInput.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadParties, 180);
+});
+
+importFile.addEventListener("change", () => {
+  const fn = document.getElementById("import-file-name");
+  if (fn) fn.textContent = (importFile.files && importFile.files[0]) ? importFile.files[0].name : "Файл не выбран";
+});
+
+btnPreview.addEventListener("click", async () => {
+  importStatus.textContent = "";
+  importPreview.hidden = true;
+  const file = importFile.files && importFile.files[0];
+  if (!file) {
+    importStatus.className = "err";
+    importStatus.textContent = "Выберите файл Excel (.xlsx).";
+    return;
+  }
+  const body = new FormData();
+  body.append("file", file);
+  const res = await fetch("/api/directory/import/preview", { method: "POST", body });
+  if (!res.ok) {
+    importStatus.className = "err";
+    importStatus.textContent = await readErr(res);
+    return;
+  }
+  const data = await res.json();
+  previewSummary.innerHTML =
+    "<strong>Лист «" + esc(data.sheet) + "»:</strong> строк " + data.total_rows +
+    " — новых: <strong>" + data.new_count + "</strong>, совпадений по ИНН: <strong>" + data.existing_count + "</strong>." +
+    '<div class="dir-meta">Распознанные поля: ' + esc((data.recognized_columns || []).join(", ")) + "</div>";
+  previewList.innerHTML = "";
+  (data.rows || []).slice(0, 50).forEach((row) => {
+    const li = document.createElement("li");
+    const badge = row.status === "existing"
+      ? '<span class="dir-pill existing">Совпадение</span>'
+      : '<span class="dir-pill new">Новый</span>';
+    li.innerHTML = "<span>" + badge + "<strong>" + esc(row.name || "—") + "</strong>" +
+      (row.inn ? " · ИНН " + esc(row.inn) : "") + "</span>" +
+      '<span class="dir-meta">' + esc([row.phone, row.ati_code ? "АТИ " + row.ati_code : ""].filter(Boolean).join(" · ")) + "</span>";
+    previewList.appendChild(li);
+  });
+  importPreview.hidden = false;
+});
+
+btnApplyImport.addEventListener("click", async () => {
+  const file = importFile.files && importFile.files[0];
+  if (!file) return;
+  const modeEl = document.querySelector('input[name="import-mode"]:checked');
+  const mode = modeEl ? modeEl.value : "skip";
+  const body = new FormData();
+  body.append("file", file);
+  body.append("mode", mode);
+  btnApplyImport.disabled = true;
+  try {
+    const res = await fetch("/api/directory/import/apply", { method: "POST", body });
+    if (!res.ok) {
+      importStatus.className = "err";
+      importStatus.textContent = await readErr(res);
+      return;
+    }
+    const data = await res.json();
+    importStatus.className = "ok";
+    importStatus.textContent =
+      "Импорт завершён (" + (mode === "overwrite" ? "обновление" : "пропуск существующих") +
+      "): добавлено " + data.added + ", обновлено " + data.updated + ", пропущено " + data.skipped + ".";
+    importPreview.hidden = true;
+    await loadParties();
+  } finally {
+    btnApplyImport.disabled = false;
+  }
+});
+
+checkSession();
+</script>
+<script src="/version.js"></script>
+</body>
+</html>
