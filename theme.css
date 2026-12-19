@@ -1061,3 +1061,724 @@ body.epd-linear footer.epd-version {
   color: var(--text-muted);
   font-size: 12px;
 }
+
+/* ==========================================================================
+   PHASE 2: LINEAR LIGHT STYLES FOR /intake AND /excel
+   ========================================================================== */
+body.epd-linear.page-intake > header,
+body.epd-linear.page-intake > main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px 16px 0;
+}
+
+body.epd-linear.page-intake > main {
+  padding-top: 14px;
+  padding-bottom: 32px;
+}
+
+body.epd-linear.page-excel > header,
+body.epd-linear.page-excel > main {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 20px 16px 0;
+}
+
+body.epd-linear.page-excel > main {
+  padding-top: 14px;
+  padding-bottom: 32px;
+}
+
+body.epd-linear.page-intake > header,
+body.epd-linear.page-excel > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+body.epd-linear.page-intake > header h1,
+body.epd-linear.page-excel > header h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+body.epd-linear.page-intake > header small,
+body.epd-linear.page-excel > header small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+body.epd-linear.page-intake h2,
+body.epd-linear.page-excel h2 {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+body.epd-linear.page-intake h3,
+body.epd-linear.page-excel h3 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+body.epd-linear.page-intake small,
+body.epd-linear.page-intake .hint,
+body.epd-linear.page-excel small,
+body.epd-linear.page-excel .hint {
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+body.epd-linear.page-intake ol,
+body.epd-linear.page-intake ul,
+body.epd-linear.page-excel ol,
+body.epd-linear.page-excel ul {
+  margin: 6px 0 8px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+body.epd-linear.page-intake li,
+body.epd-linear.page-excel li {
+  margin: 4px 0;
+}
+
+/* Cards & Fieldsets */
+body.epd-linear.page-intake .card,
+body.epd-linear.page-intake fieldset,
+body.epd-linear.page-excel .card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  padding: 16px;
+  margin: 0 0 14px;
+}
+
+body.epd-linear.page-intake fieldset {
+  padding-top: 14px;
+}
+
+body.epd-linear.page-intake legend {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  padding: 0 6px;
+  margin-left: -4px;
+}
+
+/* Form controls */
+body.epd-linear.page-intake label,
+body.epd-linear.page-excel label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 10px 0 5px;
+}
+
+body.epd-linear.page-intake label.check-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+body.epd-linear.page-intake label.check-line input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+body.epd-linear.page-intake input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+body.epd-linear.page-intake select,
+body.epd-linear.page-intake textarea,
+body.epd-linear.page-excel input[type="text"],
+body.epd-linear.page-excel select,
+body.epd-linear.page-excel textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-size: 13.5px;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+body.epd-linear.page-intake input[type="file"] {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  background-color: var(--bg-canvas);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  cursor: pointer;
+}
+
+body.epd-linear.page-intake input[type="file"]:hover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+body.epd-linear.page-intake input:hover,
+body.epd-linear.page-intake select:hover,
+body.epd-linear.page-intake textarea:hover,
+body.epd-linear.page-excel input[type="text"]:hover {
+  border-color: var(--border-strong);
+}
+
+body.epd-linear.page-intake input:focus,
+body.epd-linear.page-intake select:focus,
+body.epd-linear.page-intake textarea:focus,
+body.epd-linear.page-excel input[type="text"]:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+body.epd-linear.page-intake textarea {
+  min-height: 76px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+/* Buttons */
+body.epd-linear.page-intake button,
+body.epd-linear.page-excel button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.15;
+  border-radius: var(--radius-sm);
+  padding: 8px 13px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  background-color: var(--accent);
+  color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.22);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+body.epd-linear.page-intake button:hover:not(:disabled),
+body.epd-linear.page-excel button:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+body.epd-linear.page-intake button.secondary,
+body.epd-linear.page-excel button.secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-xs);
+}
+
+body.epd-linear.page-intake button.secondary:hover:not(:disabled),
+body.epd-linear.page-excel button.secondary:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+body.epd-linear.page-intake button:disabled,
+body.epd-linear.page-excel button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+body.epd-linear.page-intake .app-bar-feedback,
+body.epd-linear.page-excel .app-bar-feedback {
+  background: transparent;
+  color: var(--text-muted);
+  border-color: transparent;
+  box-shadow: none;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+body.epd-linear.page-intake .app-bar-feedback:hover,
+body.epd-linear.page-excel .app-bar-feedback:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+/* Rows & Actions */
+body.epd-linear.page-intake .row,
+body.epd-linear.page-excel .row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+body.epd-linear.page-intake .row > * {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+body.epd-linear.page-excel .row {
+  margin-top: 10px;
+}
+
+body.epd-linear.page-intake .actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 10px 0 0;
+}
+
+/* /intake specific layout */
+body.epd-linear.page-intake #access {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 16px;
+}
+
+body.epd-linear.page-intake #access-note {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+body.epd-linear.page-intake #access .actions {
+  margin: 0;
+}
+
+body.epd-linear.page-intake #defaults-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  padding: 12px 16px;
+  margin: 0 0 14px;
+}
+
+body.epd-linear.page-intake #defaults-panel > summary {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+body.epd-linear.page-intake #defaults-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+
+body.epd-linear.page-intake #defaults-fields .span {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+body.epd-linear.page-intake #defaults-fields label {
+  font-size: 12px;
+  margin: 4px 0 3px;
+}
+
+body.epd-linear.page-intake .trip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+  align-items: end;
+}
+
+body.epd-linear.page-intake .trip-grid > div {
+  min-width: 0;
+}
+
+body.epd-linear.page-intake .badge {
+  margin-left: 6px;
+}
+
+body.epd-linear.page-intake .badge.found {
+  background-color: var(--success-bg);
+  color: var(--success-text);
+  border-color: var(--success-border);
+}
+
+body.epd-linear.page-intake .badge.new {
+  background-color: var(--warning-bg);
+  color: var(--warning-text);
+  border-color: var(--warning-border);
+}
+
+body.epd-linear.page-intake .badge.empty {
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  border-color: var(--border-default);
+}
+
+body.epd-linear.page-intake .review-layout {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+body.epd-linear.page-intake .review-layout > #form {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+body.epd-linear.page-intake #check-panel {
+  flex: 0 0 320px;
+  position: sticky;
+  top: 72px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  padding: 14px 16px;
+}
+
+body.epd-linear.page-intake #check-panel h2 {
+  font-size: 14px;
+  margin: 0 0 4px;
+}
+
+body.epd-linear.page-intake #check-panel p {
+  margin: 2px 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+body.epd-linear.page-intake #check-panel button.check {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--text-primary);
+  border: 0;
+  border-bottom: 1px solid var(--border-default);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 7px 2px;
+  font-size: 12.5px;
+}
+
+body.epd-linear.page-intake #check-panel button.check:hover {
+  background-color: var(--bg-canvas);
+}
+
+body.epd-linear.page-intake #check-panel button.check.missing,
+body.epd-linear.page-intake #check-panel button.check.confirm {
+  color: var(--danger-text);
+}
+
+body.epd-linear.page-intake #check-panel button.check.schema {
+  color: var(--warning-text);
+}
+
+body.epd-linear.page-intake #check-panel button.check.ok {
+  color: var(--success-text);
+}
+
+body.epd-linear.page-intake #check-panel button.check-decision {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background-color: var(--warning-bg);
+  color: var(--warning-text);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  margin: 0 0 6px;
+  padding: 7px 9px;
+  font-size: 12.5px;
+}
+
+body.epd-linear.page-intake #check-panel button.choice {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+}
+
+body.epd-linear.page-intake .field-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+body.epd-linear.page-intake .field-actions button,
+body.epd-linear.page-intake button.linkish {
+  background: transparent;
+  color: var(--accent);
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  font-size: 12px;
+}
+
+body.epd-linear.page-intake .field-actions button:hover,
+body.epd-linear.page-intake button.linkish:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+
+body.epd-linear.page-intake button.remember {
+  margin-top: 4px;
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-default);
+  box-shadow: none;
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+
+body.epd-linear.page-intake button.remember:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+body.epd-linear.page-intake .field-note {
+  font-size: 12px;
+  margin: 3px 0 0;
+}
+
+body.epd-linear.page-intake .field-note.missing,
+body.epd-linear.page-intake .field-note.confirm {
+  color: var(--danger-text);
+}
+
+body.epd-linear.page-intake .entity {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  margin: 6px 0;
+}
+
+body.epd-linear.page-intake .directory-update {
+  flex: 1 1 100%;
+  margin-top: 12px;
+  padding: 12px 14px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+body.epd-linear.page-intake button.directory-save:disabled {
+  background-color: var(--bg-subtle);
+  color: var(--text-muted);
+  border-color: var(--border-default);
+  box-shadow: none;
+  opacity: 1;
+}
+
+body.epd-linear.page-intake #excerpt-box {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.35);
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  z-index: 50;
+  padding: 24px 16px;
+}
+
+body.epd-linear.page-intake #excerpt-box.open {
+  display: flex;
+}
+
+body.epd-linear.page-intake #excerpt-box .card {
+  max-width: 520px;
+  width: 100%;
+}
+
+body.epd-linear.page-intake #download-status,
+body.epd-linear.page-intake #doc-readiness {
+  flex: 1 1 100%;
+}
+
+/* /excel specific layout */
+body.epd-linear.page-excel input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+body.epd-linear.page-excel .file-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 24px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+body.epd-linear.page-excel .file-pick:hover,
+body.epd-linear.page-excel .file-pick.dragover {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+}
+
+body.epd-linear.page-excel .file-pick.disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+body.epd-linear.page-excel #docs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+body.epd-linear.page-excel .doc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: 14px;
+}
+
+body.epd-linear.page-excel .doc h3 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+body.epd-linear.page-excel .doc p {
+  margin: 0;
+}
+
+body.epd-linear.page-excel .doc button {
+  margin-top: auto;
+  width: 100%;
+}
+
+body.epd-linear.page-excel details {
+  margin: 14px 0 24px;
+}
+
+body.epd-linear.page-excel summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+body.epd-linear.page-excel code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background-color: var(--bg-subtle);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+@media (max-width: 900px) {
+  body.epd-linear.page-intake .review-layout {
+    flex-direction: column;
+  }
+  body.epd-linear.page-intake #check-panel {
+    flex-basis: auto;
+    width: 100%;
+    position: static;
+  }
+  body.epd-linear.page-excel #docs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  body.epd-linear.page-intake > header,
+  body.epd-linear.page-intake > main,
+  body.epd-linear.page-excel > header,
+  body.epd-linear.page-excel > main {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  body.epd-linear.page-intake .trip-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body.epd-linear.page-intake #access {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* Ensure native [hidden] always hides even on flex buttons/sections */
+body.epd-linear [hidden] {
+  display: none !important;
+}
+
+body.epd-linear.page-intake #login-form {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+
+body.epd-linear.page-intake #login-password {
+  width: 220px;
+  max-width: 100%;
+}
+
+@media (max-width: 720px) {
+  body.epd-linear.page-intake .app-bar-feedback,
+  body.epd-linear.page-excel .app-bar-feedback {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  body.epd-linear.page-intake #login-password {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}

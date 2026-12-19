@@ -485,3 +485,52 @@ def test_linear_light_theme_and_client_ui_hooks(client):
         'src="/version.js"',
     ):
         assert hook in html, hook
+
+
+def test_linear_light_theme_on_intake_and_excel_pages(client):
+    intake = client.get("/intake")
+    assert intake.status_code == 200
+    ih = intake.text
+    assert 'href="/theme.css"' in ih
+    assert 'class="epd-linear page-intake"' in ih
+    assert "fonts.googleapis.com" not in ih
+    for hook in (
+        'id="access"',
+        'id="login-form"',
+        'id="defaults-panel"',
+        'id="order-file"',
+        'id="order-text"',
+        'id="carrier-file"',
+        'id="driver-file"',
+        'id="build"',
+        'id="review"',
+        'id="check-panel"',
+        'id="xlsm"',
+        'id="xml-pe1"',
+        'id="xml-ezz"',
+        'id="xml-etrn"',
+        'src="/feedback.js"',
+        'src="/version.js"',
+    ):
+        assert hook in ih, hook
+
+    excel = client.get("/excel")
+    assert excel.status_code == 200
+    eh = excel.text
+    assert 'href="/theme.css"' in eh
+    assert 'class="epd-linear page-excel"' in eh
+    assert "fonts.googleapis.com" not in eh
+    for hook in (
+        'id="access"',
+        'id="access-note"',
+        'id="form"',
+        'id="file"',
+        'id="file-label"',
+        'id="file-name"',
+        'id="btn"',
+        'id="results"',
+        'id="docs"',
+        'id="download-all"',
+        'src="/version.js"',
+    ):
+        assert hook in eh, hook

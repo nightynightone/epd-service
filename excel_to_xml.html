@@ -2,44 +2,11 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Документы из Excel-заявки</title>
-<style>
-  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c1c1c; }
-  header, main { max-width: 920px; margin: 0 auto; padding: 16px; }
-  header { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
-  header > div:last-child { white-space: nowrap; }
-  @media (max-width: 720px) {
-    header { flex-direction: column; align-items: flex-start; }
-    header > div:last-child { white-space: normal; }
-  }
-  h1 { font-size: 1.35rem; margin: 0 0 4px; }
-  h2 { font-size: 1.05rem; margin: 0 0 8px; }
-  a { color: #2F5496; }
-  .card { background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 16px; margin: 12px 0; }
-  label { display: block; font-size: 13px; margin: 10px 0 4px; color: #333; }
-  input[type="text"] { width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid #c5cdd8; border-radius: 6px; }
-  input[type="file"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .file-pick { display: inline-block; background: #fff; color: #2F5496; border: 1px solid #2F5496; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
-  .file-pick.disabled { opacity: 0.45; pointer-events: none; }
-  button { background: #2F5496; color: #fff; border: 0; border-radius: 6px; padding: 8px 14px; cursor: pointer; }
-  button.secondary { background: #fff; color: #2F5496; border: 1px solid #2F5496; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
-  .doc { border-top: 1px solid #e6ebf2; padding: 12px 0; }
-  .doc h3 { font-size: 1rem; margin: 0 0 6px; }
-  .ok { background: #e6f4ea; color: #137333; padding: 8px 10px; border-radius: 6px; }
-  .err { background: #fdecea; color: #9b1c1c; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; }
-  .warn { background: #fff8e8; color: #8a5a00; padding: 8px 10px; border-radius: 6px; }
-  small, .hint { color: #5c6570; }
-  ol, ul { margin: 8px 0 0; padding-left: 1.2rem; }
-  li { margin: 4px 0; }
-  details { margin: 12px 0 24px; }
-  summary { cursor: pointer; color: #5c6570; }
-  code { font-size: 13px; }
-</style>
 <link rel="stylesheet" href="/theme.css">
 </head>
-<body>
+<body class="epd-linear page-excel">
 <div class="app-bar">
   <div class="app-bar-inner">
     <div class="app-bar-left">
@@ -63,7 +30,7 @@
     <h1>Документы из Excel-заявки</h1>
     <small>Файл заявки в Excel → три документа для Контур.Диадока: поручение экспедитору, заказ на перевозку и транспортная накладная.</small>
   </div>
-  <div><a href="/intake">Сборка УФЗ</a> · <a href="/client">Заявка для клиента</a></div>
+  <div><a class="btn btn-ghost btn-sm" href="/client/sample">Скачать образец</a></div>
 </header>
 <main>
   <section class="card">
@@ -96,10 +63,16 @@
     <h2>2. Файл заявки</h2>
     <form id="form">
       <input id="file" type="file" name="file" accept=".xls,.xlsx,.xlsm" required disabled>
-      <div class="row">
-        <label id="file-label" class="file-pick disabled" for="file">Выбрать файл</label>
-        <span id="file-name" class="hint">Файл не выбран</span>
-      </div>
+      <label id="file-label" class="file-pick disabled" for="file">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span class="dropzone-title">Перетащите файл Excel сюда или нажмите, чтобы выбрать</span>
+        <span class="dropzone-sub">Поддерживаются .xls, .xlsx и .xlsm</span>
+        <span id="file-name" class="dropzone-file-name">Файл не выбран</span>
+      </label>
       <div class="row">
         <button id="btn" type="submit" disabled>Прочитать заявку</button>
       </div>
@@ -351,6 +324,23 @@ async function loadReadiness() {
 fileInput.addEventListener("change", () => {
   const picked = fileInput.files && fileInput.files[0];
   fileName.textContent = picked ? picked.name : "Файл не выбран";
+});
+
+fileLabel.addEventListener("dragover", (event) => {
+  if (!signedIn) return;
+  event.preventDefault();
+  fileLabel.classList.add("dragover");
+});
+fileLabel.addEventListener("dragleave", () => fileLabel.classList.remove("dragover"));
+fileLabel.addEventListener("drop", (event) => {
+  if (!signedIn) return;
+  event.preventDefault();
+  fileLabel.classList.remove("dragover");
+  if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+    fileInput.files = event.dataTransfer.files;
+    const picked = fileInput.files[0];
+    fileName.textContent = picked ? picked.name : "Файл не выбран";
+  }
 });
 
 form.addEventListener("submit", async (event) => {

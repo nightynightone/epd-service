@@ -4,80 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Сборка УФЗ из заявки</title>
-<style>
-  :root { color-scheme: light; }
-  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c1c1c; }
-  header, main { max-width: 1180px; margin: 0 auto; padding: 1rem; }
-  header { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
-  h1 { font-size: 1.35rem; margin: 0.2rem 0; }
-  a { color: #2F5496; }
-  .card, fieldset { background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 0.9rem 1rem 1rem; margin: 0 0 0.9rem; }
-  legend { font-weight: 650; padding: 0 0.3rem; }
-  label { display: block; font-size: 0.86rem; margin: 0.55rem 0 0.2rem; }
-  input, select, textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 0.45rem 0.5rem; border: 1px solid #c5c9d2; border-radius: 6px; font: inherit; background: #fff; color: #1c1c1c; }
-  textarea { min-height: 4.5rem; }
-  .row { display: flex; gap: 0.8rem; flex-wrap: wrap; }
-  .row > * { flex: 1 1 180px; min-width: 0; }
-  .trip-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem 1rem; align-items: end; }
-  .trip-grid > div { min-width: 0; }
-  .trip-grid input { height: 2.5rem; }
-  input[type="date"] { min-width: 0; width: 100%; max-width: 100%; background: #fff; color: #1c1c1c; }
-  @media (max-width: 640px) {
-    .trip-grid { grid-template-columns: minmax(0, 1fr); }
-  }
-  button { background: #2F5496; color: #fff; border: 0; border-radius: 6px; padding: 0.65rem 1rem; font: inherit; cursor: pointer; }
-  button.secondary { background: #fff; color: #2F5496; border: 1px solid #2F5496; }
-  button:disabled { opacity: 0.55; cursor: not-allowed; }
-  .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
-  .badge { display: inline-block; border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.78rem; margin-left: 0.4rem; }
-  .found { background: #e6f4ea; color: #137333; }
-  .new { background: #fff4e5; color: #8a4b08; }
-  .empty { background: #eee; color: #555; }
-  .warn, .miss, .ok, .err { white-space: pre-wrap; border-radius: 8px; padding: 0.7rem 0.8rem; margin: 0.5rem 0; }
-  #download-status { flex: 1 1 100%; }
-  #download-status:empty { display: none; margin: 0; padding: 0; }
-  .warn { background: #fff8e8; color: #6d4c00; }
-  .review-layout { display: flex; gap: 0.9rem; align-items: flex-start; }
-  .review-layout > #form { flex: 1 1 auto; min-width: 0; }
-  #check-panel { flex: 0 0 300px; position: sticky; top: 0.6rem; background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 0.8rem 0.9rem; }
-  #check-panel h2 { font-size: 1rem; margin: 0 0 0.2rem; }
-  #check-panel p { margin: 0.2rem 0 0.6rem; color: #5c6570; font-size: 0.82rem; }
-  #check-panel button.check { display: block; width: 100%; text-align: left; background: transparent; color: inherit; border: 0; border-bottom: 1px solid #eef1f5; border-radius: 0; padding: 0.45rem 0.1rem; }
-  #check-panel button.check.missing, #check-panel button.check.confirm { color: #9b1c1c; }
-  #check-panel button.check.schema { color: #8a4b08; }
-  #check-panel button.check.ok { color: #137333; }
-  #check-panel button.check-decision { display: block; width: 100%; text-align: left; background: #fff8e8; color: #6b4a00; border: 1px solid #f0d48a; border-radius: 6px; margin: 0 0 0.35rem; padding: 0.45rem 0.55rem; }
-  #check-panel button.choice { display: block; width: 100%; text-align: left; background: #fff; color: #1c1c1c; border: 1px solid #d9dee7; border-radius: 6px; margin: 0 0 0.45rem; padding: 0.35rem 0.5rem; }
-  .field-actions { display: flex; gap: 0.6rem; margin-top: 0.15rem; }
-  .field-actions button, button.linkish { background: transparent; color: #2F5496; border: 0; padding: 0; font-size: 0.78rem; }
-  #excerpt-box { position: fixed; inset: 0; background: rgba(20,24,33,.45); display: none; align-items: flex-start; justify-content: center; z-index: 25; padding: 1.2rem 1rem; }
-  #excerpt-box.open { display: flex; }
-  #excerpt-box .card { max-width: 520px; width: 100%; }
-  .directory-update { flex: 1 1 100%; margin-top: 0.8rem; padding: 0.75rem 0.85rem; background: #f7f9fc; border: 1px solid #d9dee7; border-radius: 8px; }
-  .directory-update .hint, .directory-update .result { font-size: 0.86rem; margin: 0.4rem 0 0; }
-  .directory-update .hint { color: #3d4654; }
-  button.directory-save { background: #2F5496; }
-  button.directory-save:disabled { background: #e6ebf2; color: #5c6570; opacity: 1; }
-  .field-note { font-size: 0.78rem; margin: 0.15rem 0 0; }
-  .field-note.missing, .field-note.confirm { color: #9b1c1c; }
-  @media (max-width: 800px) {
-    .review-layout { flex-direction: column; }
-    #check-panel { flex-basis: auto; width: 100%; position: static; }
-  }
-  .miss { background: #fdecea; color: #9b1c1c; }
-  .ok { background: #e6f4ea; color: #137333; }
-  .err { background: #fdecea; color: #9b1c1c; }
-  details { margin-top: 0.4rem; }
-  .entity { border: 1px solid #e1e4ea; border-radius: 8px; padding: 0.45rem 0.6rem; margin: 0.35rem 0; }
-  small { color: #5c6570; }
-  #defaults-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.35rem 0.8rem; margin-top: 0.4rem; }
-  #defaults-fields .span { grid-column: 1 / -1; margin: 0.4rem 0 0; font-size: 0.92rem; }
-  #defaults-fields label { font-size: 0.82rem; }
-  button.remember { margin-top: 0.25rem; background: #fff; color: #2F5496; border: 1px solid #2F5496; padding: 0.2rem 0.55rem; font-size: 0.78rem; }
-</style>
 <link rel="stylesheet" href="/theme.css">
 </head>
-<body>
+<body class="epd-linear page-intake">
 <div class="app-bar">
   <div class="app-bar-inner">
     <div class="app-bar-left">
@@ -104,7 +33,7 @@
     <h1>Сборка УФЗ из заявки</h1>
     <small>Заявка клиента, карточка перевозчика и водитель → заполненный UFZ_2027 и XML.</small>
   </div>
-  <div><a href="/client">Заявка для клиента</a> · <a href="/excel">Документы из Excel</a> · <a href="/docs">API</a></div>
+  <div><a class="btn btn-ghost btn-sm" href="/docs">API</a></div>
 </header>
 <main>
   <div id="access" class="card">
