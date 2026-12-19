@@ -42,6 +42,9 @@ TEMPLATE_TEXT = """#ПЕРЕВОЗЧИК
 К/с:
 #ТС
 Марка:
+Модель:
+VIN:
+Цвет:
 Госномер:
 Прицеп:
 Тип ТС:
@@ -144,6 +147,17 @@ _VEHICLE_LABELS = {
     "марка": "make",
     "марка тс": "make",
     "марка и модель": "make",
+    "модель": "model",
+    "модель тс": "model",
+    "vin": "vin",
+    "вин": "vin",
+    "vin-код": "vin",
+    "vin код": "vin",
+    "номер кузова": "vin",
+    "цвет": "color",
+    "цвет тс": "color",
+    "цвет авто": "color",
+    "цвет кузова": "color",
     "автомобиль": "make",
     "машина": "make",
     "тягач": "make",
@@ -436,6 +450,12 @@ def _set_vehicle_field(driver: dict, field: str, value: str, warnings: list[str]
                     driver["ownership"] = code
                     return
             driver["ownership"] = value
+        return
+    if field == "vin":
+        cleaned = re.sub(r"[\s\-]+", "", value).upper()
+        if not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", cleaned):
+            warnings.append(f"VIN «{value}» обычно состоит из 17 латинских букв и цифр (без I, O, Q) — проверьте.")
+        driver["vin"] = cleaned
         return
     if field == "owner_name":
         driver["owner_name"] = soften_caps(value)

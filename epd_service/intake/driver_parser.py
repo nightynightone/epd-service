@@ -77,6 +77,18 @@ _OWNER_RE = re.compile(
     r"(?:собственник(?:\s+тс)?|владелец(?:\s+тс)?)\s*[:\-–]?\s*(.+)",
     re.IGNORECASE,
 )
+_VIN_RE = re.compile(
+    r"\b(?:vin(?:\s*[-–]?\s*код)?|вин)\b\s*[:№\-–]?\s*([A-HJ-NPR-Z0-9]{11,17})\b",
+    re.IGNORECASE,
+)
+_COLOR_RE = re.compile(
+    r"\bцвет(?:\s+(?:тс|авто|кузова|машины))?\b\s*[:\-–]?\s*([А-ЯЁа-яёA-Za-z\-]+(?:\s+[А-ЯЁа-яёA-Za-z\-]+)?)",
+    re.IGNORECASE,
+)
+_MODEL_RE = re.compile(
+    r"\bмодель(?:\s+(?:тс|авто|машины))?\b\s*[:\-–]?\s*([^\n,;]+)",
+    re.IGNORECASE,
+)
 _STS_RE = re.compile(
     r"(?:стс|свидетельство\s+о\s+регистрации)\s*[:№\-–]?\s*([0-9A-Za-zА-Яа-яЁё][0-9A-Za-zА-Яа-яЁё \-]{3,24})",
     re.IGNORECASE,
@@ -180,6 +192,15 @@ def parse_driver_text(text: str) -> dict:
     sts = _STS_RE.search(flat)
     if sts:
         driver["sts"] = re.sub(r"\s+", " ", sts.group(1)).strip(" ,;")
+    vin = _VIN_RE.search(flat)
+    if vin:
+        driver["vin"] = re.sub(r"[\s\-]+", "", vin.group(1)).upper()
+    color = _COLOR_RE.search(flat)
+    if color:
+        driver["color"] = _cut_tail(color.group(1)).strip(" ,;.")
+    model = _MODEL_RE.search(flat)
+    if model:
+        driver["model"] = _cut_tail(model.group(1)).strip(" ,;.")
     registration = _REG_RE.search(flat)
     if registration:
         driver["registration"] = _cut_tail(registration.group(1)).rstrip(".")
