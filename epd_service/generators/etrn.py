@@ -226,16 +226,22 @@ def _build(
         })
         SubElement(option, "Марк").text = item.marking.strip()
         SubElement(option, "ПлМасГруз", {"МасБрутЗнач": quantity(item.weight_gross, 3, 17)})
-    instructions = SubElement(body, "УказГО", {
-        "УкНормПрвз": norms(card),
-    })
+    instruction_attrs = {"УкНормПрвз": norms(card)}
+    delivery = zone_datetime(None, card.unloading_date, card.unloading_time_from)
+    if delivery:
+        instruction_attrs["ДатВрДостГр"] = delivery
+        instruction_attrs["НалКоорТочВрДост"] = "0"
+    instructions = SubElement(body, "УказГО", instruction_attrs)
     redirect = SubElement(instructions, "СвПА", {
         "ЛицоПА": card.redirect_party.strip(),
         "СпосПерУкПА": REDIRECT_NOTICE,
     })
     contact = SubElement(redirect, "КонтПА")
-    redirect_party = card.shipper if card.redirect_party.strip() == "Грузоотправитель" else card.consignee
-    SubElement(contact, "Тлф").text = phone(redirect_party.phone, 255)
+    redirect_party = go_party if card.redirect_party.strip() == "Грузоотправитель" else card.consignee
+    redirect_phone = phone(redirect_party.phone, 255) if redirect_party is not None else ""
+    if not redirect_phone and card.redirect_party.strip() == "Грузоотправитель" and card.shipper is not None:
+        redirect_phone = phone(card.shipper.phone, 255)
+    SubElement(contact, "Тлф").text = redirect_phone
     add_party_block(
         body, "СвПер", card.carrier, contact_tag="Контакт", phone_limit=255, with_address=True,
         country_code=chosen["country"],

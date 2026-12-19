@@ -114,11 +114,18 @@ def _parse_float(text: str, default: Optional[float] = None) -> Optional[float]:
 def _parse_party(name: str, inn: str = "", is_ip: bool = False) -> Party:
     party = Party(name=name or "Не указано", inn=inn or None, is_individual=is_ip)
     if is_ip and name:
-        parts = name.replace("ИП", "").replace("индивидуальный предприниматель", "").strip().split()
+        cleaned = re.sub(
+            r"^\s*(?:индивидуальн\w*\s+предпринимател\w*|ип)\b",
+            "",
+            name,
+            flags=re.IGNORECASE,
+        )
+        cleaned = cleaned.strip(" \t\r\n«»\"'„“")
+        parts = [part.strip("«»\"'„“") for part in cleaned.split() if part.strip("«»\"'„“")]
         if len(parts) >= 2:
             party.last_name = parts[0]
             party.first_name = parts[1]
-            party.middle_name = parts[2] if len(parts) > 2 else ""
+            party.middle_name = " ".join(parts[2:]) if len(parts) > 2 else ""
     return party
 
 

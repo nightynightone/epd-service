@@ -769,3 +769,145 @@ def test_fact_arrival_falls_back_to_load_time_when_rows_are_missing(tmp_path):
     assert card.loading_arrived_at == card.loading_departed_at
     xml = generate_etrn(card)
     assert validate_xml("etrn", xml, "windows-1251")["ok"] is True
+
+
+def test_ip_fio_has_no_guillemets():
+    from epd_service.adapters.excel import _parse_party
+    from epd_service.intake.common import parse_enterprise_card
+
+    parsed_ip = parse_enterprise_card(
+        "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ ОБРАЗЦОВА АННА УЧЕБНОВНА; ИНН: 969600040912; ОГРНИП: 323960000000001"
+    )
+    assert parsed_ip is not None
+    assert parsed_ip["name"] == "ИП ОБРАЗЦОВА АННА УЧЕБНОВНА"
+    assert "«" not in parsed_ip["name"] and "»" not in parsed_ip["name"]
+
+    parsed_org = parse_enterprise_card(
+        "ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ ОБРАЗЕЦ; ИНН: 9696000254"
+    )
+    assert parsed_org is not None
+    assert parsed_org["name"] == "ООО «ОБРАЗЕЦ»"
+
+    party = _parse_party("ИП «ОБРАЗЦОВА АННА УЧЕБНОВНА»", "969600040912", is_ip=True)
+    assert (party.last_name, party.first_name, party.middle_name) == ("ОБРАЗЦОВА", "АННА", "УЧЕБНОВНА")
+
+
+def test_client_phone_inherited_from_shipper_when_inn_matches(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = dict(HAND)
+    values.pop("client.phone")
+    values["shipper.inn"] = values["client.inn"]
+    values["shipper.kpp"] = values["client.kpp"]
+    card = excel_to_card(str(_fill(tmp_path / "same-inn.xlsm", values)))
+    assert card.customer.phone == HAND["shipper.phone"]
+
+    pe1 = generate_pe1(card)
+    client_block = pe1.split("<СвКлнт>", 1)[1].split("</СвКлнт>", 1)[0]
+    assert HAND["shipper.phone"] in client_block
+    assert validate_xml("pe1", pe1, "utf-8")["ok"] is True
+
+    etrn = generate_etrn(card)
+    assert "<СвЗак>" in etrn
+    svzak = etrn.split("<СвЗак>", 1)[1].split("</СвЗак>", 1)[0]
+    assert HAND["shipper.phone"] in svzak
+    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
+
+
+def test_delivery_datetime_uses_window_start_in_ezz_and_etrn(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = dict(HAND)
+    values["unload.date_from"] = "24.11.2026"
+    values["unload.time_from"] = "09:00"
+    values["unload.time_to"] = "18:00"
+    card = excel_to_card(str(_fill(tmp_path / "delivery-dt.xlsm", values)))
+
+    ezz = generate_ezz(card)
+    assert 'Опер="Выгрузка"' in ezz
+    assert 'ДатВрОпер="24.11.2026T09:00:00+03:00"' in ezz
+    assert 'НалКоорТочВрОпер="0"' in ezz
+    assert validate_xml("ezz", ezz, "windows-1251")["ok"] is True
+
+    etrn = generate_etrn(card)
+    assert 'ДатВрДостГр="24.11.2026T09:00:00+03:00"' in etrn
+    assert 'НалКоорТочВрДост="0"' in etrn
+    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
+
+
+def test_etrn_redirect_contact_uses_go_party_phone(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    card = excel_to_card(str(_fill(tmp_path / "redirect-phone.xlsm", HAND)))
+    etrn = generate_etrn(card)
+    svpa = etrn.split("<СвПА ", 1)[1].split("</СвПА>", 1)[0]
+    assert 'ЛицоПА="Грузоотправитель"' in svpa
+    assert HAND["forwarder.phone"] in svpa
+    assert HAND["shipper.phone"] not in svpa
+    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
+
+
+def test_clean_party_address_strips_partner_card_junk(tmp_path, monkeypatch):
+    from epd_service.intake.common import clean_party_address
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    dirty = (
+        "регистрации 101000, г. Образцов, ул. Учебная, д. 3 "
+        "Фактический адрес 102000, г. Примерск, ул. Запасная, д. 9 "
+        "электронной почты sample@example.invalid Контактный телефон +7-000-000-00-05"
+    )
+    assert clean_party_address(dirty) == "101000, г. Образцов, ул. Учебная, д. 3"
+    with_inn = "101000, г. Образцов, ул. Учебная, д. 8, офис 1. ИНН 9696000254, КПП 969602001, ОГРН 1234567890123"
+    assert clean_party_address(with_inn) == "101000, г. Образцов, ул. Учебная, д. 8, офис 1."
+
+    values = dict(HAND)
+    values["carrier.address"] = dirty
+    card = excel_to_card(str(_fill(tmp_path / "dirty-addr.xlsm", values)))
+    assert card.carrier.address == "101000, г. Образцов, ул. Учебная, д. 3"
+    etrn = generate_etrn(card)
+    assert "Фактический адрес" not in etrn
+    assert "sample@example.invalid" not in etrn
+    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
+
+
+def test_intake_overlays_profile_when_forwarder_comes_from_order(monkeypatch):
+    from epd_service.intake.assemble import prepare
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    prepared = prepare(
+        {
+            "parties": {
+                "client": {"name": "ООО «Образец-заказчик»", "inn": "9696000254"},
+                "forwarder": {"name": "ООО «Образец-экспедитор»", "inn": "9696000180"},
+            },
+            "shipment": {},
+        },
+        {"counterparties": [], "drivers": []},
+        use_profile=True,
+        saved={},
+    )
+    assert prepared["projected"]["forwarder.signatory_fio"] == PROFILE["signatory_fio"]
+    assert prepared["projected"]["forwarder.signatory_position"] == PROFILE["signatory_position"]
+    for doc in ("ezz", "etrn"):
+        missing_keys = {item["key"] for item in prepared["missing"][doc]["fields"]}
+        assert "shipper.signatory_fio" not in missing_keys
+        assert "shipper.signatory_position" not in missing_keys
+
+
+def test_empty_contract_name_defaults_to_dogovor_teo(tmp_path, monkeypatch):
+    from epd_service.company_rules import DEFAULTS_NOTE
+    from epd_service.intake.assemble import prepare
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    values = dict(HAND)
+    values["contract.name"] = ""
+    card = excel_to_card(str(_fill(tmp_path / "default-contract.xlsm", values)))
+    assert card.contract_name == "Договор ТЭО"
+    notes = [w for w in card.warnings if w.startswith(DEFAULTS_NOTE)]
+    assert any("Договор ТЭО" in note for note in notes)
+
+    prepared = prepare(
+        {"parties": {"client": {"name": "ООО «Образец-заказчик»", "inn": "9696000254"}}, "shipment": {}},
+        {"counterparties": [], "drivers": []},
+        use_profile=True,
+        saved={},
+    )
+    pe1_missing = {item["key"] for item in prepared["missing"]["pe1"]["fields"]}
+    assert "contract.name" not in pe1_missing

@@ -234,10 +234,27 @@ _ADDRESS_LABEL_RE = re.compile(
     r"(фактический\s+адрес|почтовый\s+адрес|юридический\s+адрес|юр\.?\s*адрес|адрес)\s*[:.]?\s*",
     re.IGNORECASE,
 )
-_ADDRESS_STOP_RE = re.compile(
-    r"фактический\s+адрес|почтовый\s+адрес|e-?mail|эл\.?\s*почта|телефон|инн|кпп|огрн",
+_ADDRESS_PREFIX_RE = re.compile(
+    r"^(?:юридический\s+адрес|юр\.?\s*адрес|адрес\s+регистрации|адрес\s+места\s+жительства|регистрации)\s*[:.]?\s*",
     re.IGNORECASE,
 )
+_ADDRESS_STOP_RE = re.compile(
+    r"фактический\s+адрес|почтовый\s+адрес|адрес\s+электронной\s+почты|электронной\s+почты"
+    r"|e-?mail|эл\.?\s*почт\w*|контактный\s+телефон|\bтелефон\b|\bтел\.?\s*[:\d+]|\bинн\b|\bкпп\b|\bогрн(?:ип)?\b",
+    re.IGNORECASE,
+)
+
+
+def clean_party_address(address: str) -> str:
+    """Keep only the legal address, dropping partner-card prefixes and trailing requisites."""
+    flat = re.sub(r"\s+", " ", clean_text(address)).strip()
+    if not flat:
+        return ""
+    flat = _ADDRESS_PREFIX_RE.sub("", flat)
+    stop = _ADDRESS_STOP_RE.search(flat)
+    if stop:
+        flat = flat[: stop.start()]
+    return flat.strip(" ;,:")
 
 
 def parse_enterprise_card(text: str) -> dict | None:
@@ -270,7 +287,10 @@ def parse_enterprise_card(text: str) -> dict | None:
     else:
         proper = re.split(r"\s*(?:;|,|\bИНН\b|\bОГРН\b|\bАдрес\b)", tail, maxsplit=1, flags=re.IGNORECASE)[0]
         proper = proper.strip(" ;,")
-    name = f"{short_form} «{proper}»" if proper else short_form
+    if proper:
+        name = f"{short_form} {proper}" if short_form == "ИП" else f"{short_form} «{proper}»"
+    else:
+        name = short_form
     combined = _INN_KPP_RE.search(flat)
     inn = combined.group(1) if combined else ""
     kpp = combined.group(2) if combined else ""
@@ -312,7 +332,7 @@ def _legal_address(flat: str) -> str:
         rest = flat[match.end():]
         stop = _ADDRESS_STOP_RE.search(rest)
         address = rest[: stop.start()] if stop else rest
-        return address.strip(" ;,.")
+        return clean_party_address(address).rstrip(".")
     return ""
 
 

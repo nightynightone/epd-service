@@ -124,6 +124,8 @@ def prepare(
             matches[role] = _match_info("found", "найден в справочнике", how, locked)
             matches[role]["short_name"] = record["short_name"]
             originals[role] = dict(found)
+        if role == "forwarder" and use_profile and record:
+            _overlay_profile_record(record, force)
         resolved[role] = record
 
     driver_in = dict(payload.get("driver") or {})
@@ -384,6 +386,24 @@ def _prefer_imported_conflicts(record: dict, found: dict, incoming: dict) -> Non
         new = clean(incoming.get(field))
         if old and new and fold(old) != fold(new):
             record[field] = incoming[field]
+
+
+def _overlay_profile_record(record: dict, force: set[str]) -> None:
+    """Fill forwarder fields from the server company profile whenever the INN matches."""
+    from ..company import company_profile
+
+    profile = company_profile()
+    if not profile:
+        return
+    profile_inn = digits(profile.get("inn"))
+    if not profile_inn or profile_inn != digits(record.get("inn")):
+        return
+    for field in ("kpp", "ogrn", "ati_code", "signatory_fio", "signatory_position", "signatory_basis"):
+        if field in force:
+            continue
+        value = clean(profile.get(field))
+        if value:
+            record[field] = value
 
 
 def _overlay_trip_fields(record: dict, incoming: dict, role: str) -> None:
