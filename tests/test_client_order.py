@@ -451,7 +451,7 @@ def test_legacy_excel_header_reads_explicit_tax_and_edo_fields(tmp_path):
     assert order["parties"]["forwarder"]["edo_id"] == "2BM-9696000180-TEST"
     assert order["parties"]["forwarder"]["kpp"] == "969601001"
     assert order["parties"]["consignee"]["edo_id"] == "2BM-0000000032-969603001-TEST"
-    assert not order["parties"]["consignee"].get("kpp")
+    assert order["parties"]["consignee"]["kpp"] == "969603001"
 
 
 def test_linear_light_theme_and_client_ui_hooks(client):

@@ -5,6 +5,7 @@ The directory itself is not changed here. A trip edit stays on the trip.
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from datetime import date, datetime
 
@@ -18,7 +19,7 @@ from ..adapters.epd_sheet import (
     document_check_keys,
 )
 from ..xsd_check import official_status
-from .common import compact_edo, digits, edo_inn, fold, needs_ip_confirm, normalize_plate, parse_iso_date
+from .common import apply_edo_kpp, compact_edo, digits, edo_inn, fold, needs_ip_confirm, normalize_plate, parse_iso_date
 from ..defaults import VEHICLE_RULE_KEYS, apply_to_values, rules_enabled
 from .directory import (
     COUNTERPARTY_COLUMNS,
@@ -105,6 +106,7 @@ def prepare(
                 if note not in warnings:
                     warnings.append(note)
         _detach_mismatched_edo(role, incoming, warnings)
+        apply_edo_kpp(incoming, warnings, label=_ROLE_LABELS.get(role, role))
         if not incoming.get("name") and not incoming.get("inn"):
             matches[role] = _match_info("empty", "не указан", "", [])
             resolved[role] = {}
@@ -212,6 +214,19 @@ def prepare(
         else:
             defaulted.add(key)
     projected = filled
+    # Warn if ownership=1 is set while vehicle data mentions lease/rent (#46)
+    if str(projected.get("vehicle.ownership") or "").strip() == "1":
+        lease_blob = " ".join(
+            clean(driver_record.get(k))
+            for k in ("lease_name", "lease_number", "owner_name", "note")
+        ) + " " + clean(projected.get("vehicle.lease_name"))
+        if re.search(r"аренд|лизинг|субаренд", lease_blob, re.IGNORECASE):
+            note = (
+                "Для ТС указан тип владения «1» (собственность), но в данных ТС есть признаки аренды/лизинга. "
+                "Проверьте «Тип владения ТС» и основание владения."
+            )
+            if note not in warnings:
+                warnings.append(note)
     for field, target in _VEHICLE_FIELDS.items():
         if target in defaulted or target in ruled:
             driver_record[field] = projected[target]

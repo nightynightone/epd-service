@@ -120,7 +120,27 @@ def parse_driver_text(text: str) -> dict:
     if not raw:
         result["warnings"].append("Текст карточки водителя пуст.")
         return result
+    from .structured_text import is_structured_text, parse_structured_text
+
+    if is_structured_text(raw):
+        parsed = parse_structured_text(raw, default_section="driver")
+        result["warnings"].extend(parsed["warnings"])
+        result["driver"] = parsed["driver"]
+        if not result["driver"].get("last_name") and not result["driver"].get("plate"):
+            result["warnings"].append(
+                "В тексте не найдены ФИО водителя и госномер. Заполните поля вручную — данные не выдуманы."
+            )
+        return guard_payload(result)
     flat = re.sub(r"[ \t]+", " ", raw)
+    truck_plates = []
+    for m in re.finditer(r"(?<![0-9A-Za-zА-Яа-яЁё])([A-Za-zА-Яа-яЁё]\s*\d{3}\s*[A-Za-zА-Яа-яЁё]{2}\s*\d{2,3})(?![0-9A-Za-zА-Яа-яЁё])", flat):
+        norm, _ = normalize_plate(m.group(1))
+        if norm and norm not in truck_plates:
+            truck_plates.append(norm)
+    if len(truck_plates) >= 2:
+        result["warnings"].append(
+            f"В тексте найдено несколько машин ({', '.join(truck_plates)}), взята первая. Разделите данные по рейсам."
+        )
     driver = result["driver"]
     fio = _FIO_RE.search(flat)
     if fio:

@@ -13,6 +13,7 @@ from ..adapters.epd_sheet import load_sheets
 from .common import (
     SCAN_WARNING,
     UNREADABLE_WARNING,
+    apply_edo_kpp,
     clean_text,
     fold,
     guard_payload,
@@ -576,6 +577,9 @@ def _empty_order(warnings: list | None = None) -> dict:
 
 
 def _finish_parties(result: dict) -> None:
+    role_labels = {"client": "заказчика", "forwarder": "экспедитора", "shipper": "грузоотправителя", "consignee": "грузополучателя"}
+    for role, label in role_labels.items():
+        apply_edo_kpp(result["parties"].get(role) or {}, result["warnings"], label=label)
     for party in result["parties"].values():
         for key, value in list(party.items()):
             if isinstance(value, str):
