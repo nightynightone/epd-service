@@ -45,6 +45,22 @@
     </form>
     <p class="actions"><button id="logout" type="button" class="secondary" hidden>Выйти</button></p>
   </div>
+  <details id="profile-panel" hidden>
+    <summary>Подпись для писем</summary>
+    <p class="hint">Привязана к текущему ключу доступа. Подставляется в письмо бухгалтеру на листе «1. Поручение» (приветствие A44 и подпись A49–A52).</p>
+    <form id="profile-form">
+      <div class="grid">
+        <div><label for="prof-greeting">Имя для приветствия (бухгалтеру)</label><input id="prof-greeting" type="text" placeholder="Например: Анна"></div>
+        <div><label for="prof-sender-name">ФИО отправителя</label><input id="prof-sender-name" type="text" placeholder="Например: Иван Образцов"></div>
+        <div><label for="prof-sender-position">Должность отправителя</label><input id="prof-sender-position" type="text" placeholder="Например: Менеджер по логистике"></div>
+        <div><label for="prof-company">Компания</label><input id="prof-company" type="text" placeholder="Например: ООО «ПРИМЕР»"></div>
+        <div><label for="prof-phone">Телефон</label><input id="prof-phone" type="text" placeholder="+7 (000) 000-00-00"></div>
+        <div><label for="prof-email">E-mail</label><input id="prof-email" type="email" placeholder="name@example.test"></div>
+      </div>
+      <p class="actions"><button id="save-profile" type="submit">Сохранить подпись</button></p>
+      <p id="profile-status"></p>
+    </form>
+  </details>
   <details id="defaults-panel">
     <summary>Значения по умолчанию</summary>
     <p class="hint">Постоянные значения компании. В рабочем режиме подставляются в пустые поля рейса и остаются в поле, чтобы их можно было изменить. Хранятся на сервере вместе со справочником и не пропадают при выкладке. ИНН, КПП и наименования сюда не входят. В демонстрации сохранённые значения не подставляются.</p>
@@ -358,6 +374,7 @@ async function refreshAccess() {
     logout.hidden = false;
     await loadDirectory("/intake/directory");
     await loadDefaults();
+    await loadProfile(Boolean(data.profile_empty));
     return;
   }
   note.className = "";
@@ -368,7 +385,71 @@ async function refreshAccess() {
   logout.hidden = true;
   await loadDirectory("/intake/demo");
   clearDefaultsPanel();
+  clearProfilePanel();
 }
+
+const PROFILE_INPUTS = {
+  greeting_name: "prof-greeting",
+  sender_name: "prof-sender-name",
+  sender_position: "prof-sender-position",
+  company: "prof-company",
+  phone: "prof-phone",
+  email: "prof-email",
+};
+
+function clearProfilePanel() {
+  const panel = document.getElementById("profile-panel");
+  if (panel) { panel.hidden = true; panel.open = false; }
+  Object.values(PROFILE_INPUTS).forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  const st = document.getElementById("profile-status");
+  if (st) { st.className = ""; st.textContent = ""; }
+}
+
+async function loadProfile(openIfEmpty) {
+  const panel = document.getElementById("profile-panel");
+  if (!panel) return;
+  panel.hidden = false;
+  const response = await fetch("/intake/profile");
+  if (!response.ok) return;
+  const data = await response.json();
+  const prof = data.profile || {};
+  Object.entries(PROFILE_INPUTS).forEach(([field, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.value = prof[field] || "";
+  });
+  const st = document.getElementById("profile-status");
+  if (data.empty || openIfEmpty) {
+    panel.open = true;
+    if (st) { st.className = ""; st.textContent = "Профиль подписи пока пуст — заполните поля, чтобы они подставлялись в письмо бухгалтеру."; }
+  } else if (st) {
+    st.className = "";
+    st.textContent = "";
+  }
+}
+
+document.getElementById("profile-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const st = document.getElementById("profile-status");
+  const payload = {};
+  Object.entries(PROFILE_INPUTS).forEach(([field, id]) => {
+    const el = document.getElementById(id);
+    payload[field] = el ? el.value.trim() : "";
+  });
+  try {
+    const response = await fetch("/intake/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error(await readError(response));
+    if (st) { st.className = "ok"; st.textContent = "✓ Подпись сохранена."; }
+  } catch (error) {
+    if (st) { st.className = "err"; st.textContent = error.message || String(error); }
+  }
+});
 
 function clearDefaultsPanel() {
   state.defaultKeys = {};

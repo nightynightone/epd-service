@@ -271,6 +271,7 @@ def render_xlsm(
     *,
     use_profile: bool = True,
     saved: dict | None = None,
+    letter_profile: dict | None = None,
 ) -> tuple[dict, bytes]:
     prepared = prepare(payload, directory, use_profile=use_profile, saved=saved)
     parties, drivers = trip_records(prepared)
@@ -281,6 +282,7 @@ def render_xlsm(
         "carrier_rate": prepared.get("carrier_rate"),
         "trip_literals": trip_contact_literals(prepared),
         "drop_texts": texts_outside_trip(prepared, parties, drivers),
+        "letter_profile": letter_profile,
     })
     return prepared, blob
 
