@@ -137,6 +137,9 @@ class ShipmentCard(BaseModel):
     loading_departed_at: Optional[str] = None
     redirect_party: Optional[str] = None
     vehicle_make: Optional[str] = None
+    vehicle_model: Optional[str] = None
+    vehicle_vin: Optional[str] = None
+    vehicle_color: Optional[str] = None
     vehicle_body_type: Optional[str] = None
     vehicle_plate: Optional[str] = None
     trailer_plate: Optional[str] = None

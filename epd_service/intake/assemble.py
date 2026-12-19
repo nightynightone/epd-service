@@ -55,6 +55,9 @@ _DRIVER_FIELDS = (
 )
 _VEHICLE_FIELDS = {
     "make": "vehicle.make",
+    "model": "vehicle.model",
+    "vin": "vehicle.vin",
+    "color": "vehicle.color",
     "body_type": "vehicle.body_type",
     "plate": "vehicle.plate",
     "ownership": "vehicle.ownership",

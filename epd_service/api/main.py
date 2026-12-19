@@ -213,6 +213,143 @@ async def create_from_excel(request: Request, file: UploadFile = File(...)):
         os.unlink(tmp_path)
 
 
+
+
+def _safe_folder(filename: str, index: int, used: set[str]) -> str:
+    stem = os.path.splitext(os.path.basename(filename or f"file-{index}"))[0].strip() or f"file-{index}"
+    safe = re.sub(r'[\\/:*?"<>|]+', "_", stem).strip(" .") or f"file-{index}"
+    candidate = f"{index:02d}_{safe}"
+    while candidate in used:
+        candidate += "_"
+    used.add(candidate)
+    return candidate
+
+
+@app.post("/shipments/from-excel/batch")
+async def batch_from_excel(
+    request: Request,
+    files: list[UploadFile] = File(...),
+    documents: str = Form("pe1,ezz,etrn"),
+    signer_fio: str = Form(""),
+    signer_position: str = Form(""),
+    client_signer_fio: str = Form(""),
+):
+    """Process multiple UFZ Excel files into one zip with per-trip XML folders and a summary report (#49)."""
+    require_work(request)
+    if not files:
+        raise HTTPException(status_code=400, detail="Нужен хотя бы один файл Excel.")
+
+    from ..defaults import load_company_defaults, rules_enabled
+
+    allowed = ("pe1", "ezz", "etrn")
+    selected = [k.strip().lower() for k in (documents or "").split(",") if k.strip().lower() in allowed]
+    if not selected:
+        selected = list(allowed)
+
+    titles = {
+        "pe1": "ПЭ",
+        "ezz": "ЭЗЗ",
+        "etrn": "ЭТрН",
+    }
+    overrides = None
+    if any(x.strip() for x in (signer_fio, signer_position, client_signer_fio)):
+        overrides = SignerOverrides(
+            signer_fio=signer_fio.strip() or None,
+            signer_position=signer_position.strip() or None,
+            client_signer_fio=client_signer_fio.strip() or None,
+        )
+
+    saved = load_company_defaults()
+    use_rules = rules_enabled(saved)
+
+    buffer = io.BytesIO()
+    used_folders: set[str] = set()
+    report_blocks: list[str] = []
+    ok_count = 0
+    failed_count = 0
+    xml_count = 0
+
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for idx, upload in enumerate(files, start=1):
+            orig_name = upload.filename or f"file-{idx}.xlsx"
+            suffix = _excel_suffix(orig_name.lower())
+            data = await upload.read()
+            tmp_path = ""
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                    tmp.write(data)
+                    tmp_path = tmp.name
+                card = excel_to_card(tmp_path, saved=saved, vehicle_rules=use_rules)
+                card = _with_signer_overrides(card, overrides)
+            except Exception as exc:
+                failed_count += 1
+                report_blocks.append(
+                    f"[{idx}] {orig_name} — ОШИБКА\n"
+                    f"  Причина: {exc}"
+                )
+                continue
+            finally:
+                if tmp_path and os.path.exists(tmp_path):
+                    os.unlink(tmp_path)
+
+            folder = _safe_folder(orig_name, idx, used_folders)
+            built: list[str] = []
+            missing: list[str] = []
+            for kind in selected:
+                attempt = _document_attempt(card, kind)
+                if attempt["ready"]:
+                    rel = f"{folder}/{attempt['filename']}"
+                    archive.writestr(rel, attempt["xml"].encode(attempt["encoding"]))
+                    built.append(f"{titles[kind]} ({attempt['filename']})")
+                    xml_count += 1
+                else:
+                    missing.append(f"{titles[kind]}: {attempt['detail']}")
+
+            if built and not missing:
+                status = "OK"
+                ok_count += 1
+            elif built:
+                status = "ЧАСТИЧНО"
+                ok_count += 1
+            else:
+                status = "ОШИБКА"
+                failed_count += 1
+
+            lines = [f"[{idx}] {orig_name} (№ {card.number or 'б/н'}) — {status}"]
+            if built:
+                lines.append("  Собраны XML: " + ", ".join(built))
+            if card.warnings:
+                lines.append("  Предупреждения / подстановки:")
+                for w in card.warnings:
+                    lines.append(f"    - {w}")
+            if missing:
+                lines.append("  Не собраны:")
+                for m in missing:
+                    lines.append(f"    - {m}")
+            report_blocks.append("\n".join(lines))
+
+        header = (
+            f"Пакетная обработка УФЗ -> XML\n"
+            f"Всего файлов: {len(files)} | С XML: {ok_count} | С ошибками: {failed_count} | XML в архиве: {xml_count}\n"
+            + "=" * 60
+            + "\n\n"
+        )
+        archive.writestr("отчёт.txt", (header + "\n\n".join(report_blocks) + "\n").encode("utf-8"))
+
+    headers = {
+        "Content-Disposition": _content_disposition("paket-xml.zip"),
+        "X-Batch-Total": str(len(files)),
+        "X-Batch-Ok": str(ok_count),
+        "X-Batch-Failed": str(failed_count),
+        "X-Batch-Xml-Count": str(xml_count),
+    }
+    return Response(
+        content=buffer.getvalue(),
+        media_type="application/zip",
+        headers=headers,
+    )
+
+
 def _shipment_id(number: str) -> str:
     """One URL path segment. A slash in «б/н» otherwise 404s the XML route."""
     text = (number or "").strip()

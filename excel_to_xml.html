@@ -112,6 +112,34 @@
     </div>
   </section>
 
+
+  <section class="card" id="batch-card">
+    <h2>Пакетная обработка: несколько УФЗ → zip</h2>
+    <p class="hint">Загрузите сразу несколько файлов УФЗ (.xls, .xlsx, .xlsm). Вы получите один zip-архив: XML разложены по папкам, а в корне лежит <code>отчёт.txt</code> со списком собранных файлов, предупреждений и ошибок. Ошибка одного файла не останавливает остальные.</p>
+    <form id="batch-form">
+      <input id="batch-files" type="file" name="files" accept=".xls,.xlsx,.xlsm" multiple disabled>
+      <label id="batch-file-label" class="file-pick disabled" for="batch-files">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span class="dropzone-title">Выберите несколько файлов Excel или перетащите их сюда</span>
+        <span class="dropzone-sub">Поддерживаются .xls, .xlsx и .xlsm (новые и старые УФЗ)</span>
+        <span id="batch-file-name" class="dropzone-file-name">Файлы не выбраны</span>
+      </label>
+      <div class="row" style="flex-wrap:wrap;gap:12px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" class="batch-doc" value="pe1" checked> ПЭ</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" class="batch-doc" value="ezz" checked> ЭЗЗ</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" class="batch-doc" value="etrn" checked> ЭТрН</label>
+      </div>
+      <div class="row">
+        <button id="batch-btn" type="submit" disabled>Собрать архив XML (zip)</button>
+      </div>
+    </form>
+    <p id="batch-status"></p>
+  </section>
+
   <details>
     <summary>Для разработчика</summary>
     <div class="card">
@@ -242,6 +270,9 @@ function setUploadEnabled(on) {
   fileInput.disabled = !on;
   submitButton.disabled = !on;
   fileLabel.classList.toggle("disabled", !on);
+  if (typeof batchInput !== "undefined" && batchInput) batchInput.disabled = !on;
+  if (typeof batchBtn !== "undefined" && batchBtn) batchBtn.disabled = !on;
+  if (typeof batchLabel !== "undefined" && batchLabel) batchLabel.classList.toggle("disabled", !on);
 }
 
 function showLoginBanner(text) {
@@ -502,6 +533,86 @@ if (applySignersBtn) {
       setStatus(errorFromThrown(error, apiBase()), "err");
     } finally {
       applySignersBtn.disabled = false;
+    }
+  });
+}
+
+
+const batchForm = document.getElementById("batch-form");
+const batchInput = document.getElementById("batch-files");
+const batchLabel = document.getElementById("batch-file-label");
+const batchName = document.getElementById("batch-file-name");
+const batchBtn = document.getElementById("batch-btn");
+const batchStatus = document.getElementById("batch-status");
+
+function setBatchStatus(text, cls) {
+  if (!batchStatus) return;
+  batchStatus.textContent = text;
+  batchStatus.className = cls || "";
+}
+
+if (batchInput) {
+  batchInput.addEventListener("change", () => {
+    const list = Array.from(batchInput.files || []);
+    if (!list.length) {
+      batchName.textContent = "Файлы не выбраны";
+    } else if (list.length === 1) {
+      batchName.textContent = list[0].name;
+    } else {
+      batchName.textContent = "Выбрано файлов: " + list.length + " (" + list.slice(0, 3).map((f) => f.name).join(", ") + (list.length > 3 ? "…" : "") + ")";
+    }
+  });
+}
+
+if (batchForm) {
+  batchForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!signedIn) {
+      setBatchStatus("Сначала войдите по ключу доступа.", "err");
+      return;
+    }
+    const list = Array.from((batchInput && batchInput.files) || []);
+    if (!list.length) {
+      setBatchStatus("Выберите хотя бы один файл Excel.", "err");
+      return;
+    }
+    const docs = Array.from(document.querySelectorAll(".batch-doc:checked")).map((el) => el.value);
+    if (!docs.length) {
+      setBatchStatus("Отметьте хотя бы один тип документа (ПЭ, ЭЗЗ или ЭТрН).", "err");
+      return;
+    }
+    batchBtn.disabled = true;
+    setBatchStatus("Обрабатываю файлы (" + list.length + ")…", "");
+    try {
+      const body = new FormData();
+      list.forEach((f) => body.append("files", f));
+      body.append("documents", docs.join(","));
+      const sFio = (document.getElementById("override-signer-fio") && document.getElementById("override-signer-fio").value || "").trim();
+      const sPos = (document.getElementById("override-signer-position") && document.getElementById("override-signer-position").value || "").trim();
+      const cFio = (document.getElementById("override-client-signer-fio") && document.getElementById("override-client-signer-fio").value || "").trim();
+      if (sFio) body.append("signer_fio", sFio);
+      if (sPos) body.append("signer_position", sPos);
+      if (cFio) body.append("client_signer_fio", cFio);
+      const response = await fetch(apiBase() + "/shipments/from-excel/batch", { method: "POST", body });
+      if (response.status === 401 || response.status === 503) {
+        showLoginBanner("Сначала войдите. Без входа сервер не принимает заявки.");
+        throw new Error(await readError(response));
+      }
+      if (!response.ok) throw new Error(await readError(response));
+      const blob = await response.blob();
+      saveBlob(blob, filenameFrom(response, "paket-xml.zip"));
+      const total = response.headers.get("X-Batch-Total") || list.length;
+      const ok = response.headers.get("X-Batch-Ok") || "0";
+      const failed = response.headers.get("X-Batch-Failed") || "0";
+      const xmlCount = response.headers.get("X-Batch-Xml-Count") || "0";
+      setBatchStatus(
+        "Архив скачан. Файлов: " + total + ", с XML: " + ok + ", ошибок: " + failed + ", XML в архиве: " + xmlCount + ". Подробности — в отчёт.txt внутри zip.",
+        Number(failed) > 0 ? "warn" : "ok"
+      );
+    } catch (error) {
+      setBatchStatus(errorFromThrown(error, apiBase()), "err");
+    } finally {
+      setUploadEnabled(signedIn);
     }
   });
 }
