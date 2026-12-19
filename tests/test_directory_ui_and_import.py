@@ -197,3 +197,29 @@ def test_directory_ui_page_navigation_and_dockerfile():
 
     # Dockerfile copies directory.html
     assert "directory.html" in (ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+
+def test_directory_layout_regressions():
+    html = (ROOT / "directory.html").read_text(encoding="utf-8")
+    theme = (ROOT / "theme.css").read_text(encoding="utf-8")
+    # one add button, editor is a modal with sticky actions
+    assert "btn-new-top" not in html
+    assert html.count('id="btn-new"') == 1
+    assert 'class="dir-modal" id="editor-card"' in html
+    assert "dir-form-actions" in html
+    # directory styles outrank theme page-excel rules
+    assert "body.epd-linear.page-directory .dir-mode-row label" in html
+    # every text-like input on page-excel pages is styled (not only type=text)
+    assert 'body.epd-linear.page-excel input:not([type="checkbox"]):not([type="radio"]):not([type="file"])' in theme
+    # app bar tabs wrap instead of clipping on phones
+    assert "white-space: normal" in theme.split("App bar on phones")[1]
+
+
+def test_intake_profile_and_defaults_are_separate_cards():
+    html = (ROOT / "intake.html").read_text(encoding="utf-8")
+    theme = (ROOT / "theme.css").read_text(encoding="utf-8")
+    profile = html.index('<details id="profile-panel"')
+    defaults = html.index('<details id="defaults-panel"')
+    assert html.index("</details>", profile) < defaults  # siblings, not nested
+    assert "body.epd-linear.page-intake #profile-panel,\nbody.epd-linear.page-intake #defaults-panel {" in theme
+    assert "#profile-form .grid" in theme

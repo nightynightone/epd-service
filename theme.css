@@ -1208,7 +1208,7 @@ body.epd-linear.page-intake label.check-line input[type="checkbox"] {
 body.epd-linear.page-intake input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 body.epd-linear.page-intake select,
 body.epd-linear.page-intake textarea,
-body.epd-linear.page-excel input[type="text"],
+body.epd-linear.page-excel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 body.epd-linear.page-excel select,
 body.epd-linear.page-excel textarea {
   width: 100%;
@@ -1247,14 +1247,18 @@ body.epd-linear.page-intake input[type="file"]:hover {
 body.epd-linear.page-intake input:hover,
 body.epd-linear.page-intake select:hover,
 body.epd-linear.page-intake textarea:hover,
-body.epd-linear.page-excel input[type="text"]:hover {
+body.epd-linear.page-excel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover,
+body.epd-linear.page-excel select:hover,
+body.epd-linear.page-excel textarea:hover {
   border-color: var(--border-strong);
 }
 
 body.epd-linear.page-intake input:focus,
 body.epd-linear.page-intake select:focus,
 body.epd-linear.page-intake textarea:focus,
-body.epd-linear.page-excel input[type="text"]:focus {
+body.epd-linear.page-excel input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+body.epd-linear.page-excel select:focus,
+body.epd-linear.page-excel textarea:focus {
   border-color: var(--border-focus);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
@@ -1853,4 +1857,72 @@ body.epd-linear.page-excel #signers-panel .grid-3 {
 
 body.epd-linear.page-excel #signers-panel label {
   margin: 0 0 4px;
+}
+
+/* App bar on phones: all four tabs visible, no clipped labels */
+@media (max-width: 720px) {
+  .app-bar-inner { padding: 0 8px; }
+  .app-bar-left { flex: 1 1 auto; overflow: visible; gap: 6px; }
+  .app-nav { flex: 1 1 auto; min-width: 0; gap: 0; }
+  .nav-tab {
+    flex: 1 1 0; min-width: 0; justify-content: center; text-align: center;
+    white-space: normal; line-height: 1.15; padding: 0 3px; font-size: 11.5px;
+  }
+  .nav-tab.active::after { left: 4px; right: 4px; }
+}
+
+/* /intake: «Подпись для писем» and «Значения по умолчанию» are two separate collapsible cards */
+body.epd-linear.page-intake #profile-panel,
+body.epd-linear.page-intake #defaults-panel {
+  display: block;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  padding: 0 16px;
+  margin: 0 0 14px;
+}
+body.epd-linear.page-intake #profile-panel[hidden] { display: none !important; }
+body.epd-linear.page-intake #profile-panel > summary,
+body.epd-linear.page-intake #defaults-panel > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+body.epd-linear.page-intake #profile-panel > summary::-webkit-details-marker,
+body.epd-linear.page-intake #defaults-panel > summary::-webkit-details-marker { display: none; }
+body.epd-linear.page-intake #profile-panel > summary::after,
+body.epd-linear.page-intake #defaults-panel > summary::after {
+  content: "";
+  width: 7px; height: 7px; flex: 0 0 auto;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  transform: rotate(45deg);
+  transition: transform 0.15s ease;
+}
+body.epd-linear.page-intake #profile-panel[open] > summary::after,
+body.epd-linear.page-intake #defaults-panel[open] > summary::after { transform: rotate(-135deg); }
+body.epd-linear.page-intake #profile-panel[open],
+body.epd-linear.page-intake #defaults-panel[open] { padding-bottom: 14px; }
+body.epd-linear.page-intake #profile-panel[open] > summary,
+body.epd-linear.page-intake #defaults-panel[open] > summary {
+  border-bottom: 1px solid var(--border-default);
+  margin-bottom: 10px;
+}
+body.epd-linear.page-intake #profile-form .grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+@media (max-width: 640px) {
+  body.epd-linear.page-intake #profile-form .grid { grid-template-columns: minmax(0, 1fr); }
+  body.epd-linear.page-intake #defaults-panel .actions button,
+  body.epd-linear.page-intake #profile-panel .actions button { flex: 1 1 100%; }
 }

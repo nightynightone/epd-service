@@ -6,40 +6,40 @@
 <title>Справочник контрагентов</title>
 <link rel="stylesheet" href="/theme.css">
 <style>
-  .dir-toolbar {
+  body.epd-linear.page-directory .dir-toolbar {
     display: flex;
     gap: 10px;
     align-items: center;
     flex-wrap: wrap;
     margin-bottom: 14px;
   }
-  .dir-search {
+  body.epd-linear.page-directory .dir-search {
     flex: 1 1 260px;
     min-width: 0;
   }
-  .dir-count {
+  body.epd-linear.page-directory .dir-count {
     font-size: 13px;
     color: var(--text-muted, #6B7280);
     white-space: nowrap;
   }
-  .dir-table-wrap {
+  body.epd-linear.page-directory .dir-table-wrap {
     width: 100%;
     overflow-x: auto;
   }
-  .dir-table {
+  body.epd-linear.page-directory .dir-table {
     width: 100%;
     border-collapse: collapse;
     font-size: 13.5px;
   }
-  .dir-table th,
-  .dir-table td {
+  body.epd-linear.page-directory .dir-table th,
+  body.epd-linear.page-directory .dir-table td {
     text-align: left;
     padding: 10px 10px;
     border-bottom: 1px solid var(--border, #E5E7EB);
     vertical-align: top;
     word-break: break-word;
   }
-  .dir-table th {
+  body.epd-linear.page-directory .dir-table th {
     font-weight: 600;
     color: var(--text-muted, #6B7280);
     font-size: 12px;
@@ -47,19 +47,19 @@
     letter-spacing: 0.03em;
     background: var(--bg-subtle, #F9FAFB);
   }
-  .dir-inn {
+  body.epd-linear.page-directory .dir-inn {
     white-space: nowrap;
   }
-  .dir-name {
+  body.epd-linear.page-directory .dir-name {
     font-weight: 600;
     color: var(--text-primary, #111827);
   }
-  .dir-meta {
+  body.epd-linear.page-directory .dir-meta {
     font-size: 12px;
     color: var(--text-muted, #6B7280);
     margin-top: 2px;
   }
-  .dir-pill {
+  body.epd-linear.page-directory .dir-pill {
     display: inline-block;
     padding: 2px 7px;
     border-radius: 999px;
@@ -69,44 +69,44 @@
     color: #1D4ED8;
     margin-right: 4px;
   }
-  .dir-pill.existing {
+  body.epd-linear.page-directory .dir-pill.existing {
     background: #FEF3C7;
     color: #92400E;
   }
-  .dir-pill.new {
+  body.epd-linear.page-directory .dir-pill.new {
     background: #ECFDF5;
     color: #065F46;
   }
-  .dir-actions {
+  body.epd-linear.page-directory .dir-actions {
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
   }
-  .dir-actions button {
+  body.epd-linear.page-directory .dir-actions button {
     padding: 5px 10px;
     font-size: 12.5px;
   }
-  .dir-btn-danger {
+  body.epd-linear.page-directory .dir-btn-danger {
     background: #FEF2F2 !important;
     color: #B91C1C !important;
     border: 1px solid #FECACA !important;
   }
-  .dir-form-grid {
+  body.epd-linear.page-directory .dir-form-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
   }
-  .dir-form-grid .span-2 {
+  body.epd-linear.page-directory .dir-form-grid .span-2 {
     grid-column: span 2;
   }
-  .dir-preview-box {
+  body.epd-linear.page-directory .dir-preview-box {
     margin-top: 12px;
     padding: 12px;
     border: 1px solid var(--border, #E5E7EB);
     border-radius: 8px;
     background: var(--bg-subtle, #F9FAFB);
   }
-  .dir-preview-list {
+  body.epd-linear.page-directory .dir-preview-list {
     margin: 10px 0 0;
     padding: 0;
     list-style: none;
@@ -114,7 +114,7 @@
     overflow-y: auto;
     font-size: 13px;
   }
-  .dir-preview-list li {
+  body.epd-linear.page-directory .dir-preview-list li {
     padding: 6px 0;
     border-bottom: 1px solid var(--border, #E5E7EB);
     display: flex;
@@ -122,14 +122,14 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .dir-mode-row {
+  body.epd-linear.page-directory .dir-mode-row {
     display: flex;
     gap: 16px;
     flex-wrap: wrap;
     margin: 12px 0;
     font-size: 13.5px;
   }
-  .dir-mode-row label {
+  body.epd-linear.page-directory .dir-mode-row label {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -138,34 +138,34 @@
     cursor: pointer;
   }
   @media (max-width: 760px) {
-    .dir-form-grid {
+    body.epd-linear.page-directory .dir-form-grid {
       grid-template-columns: 1fr;
     }
-    .dir-form-grid .span-2 {
+    body.epd-linear.page-directory .dir-form-grid .span-2 {
       grid-column: span 1;
     }
-    .dir-table thead {
+    body.epd-linear.page-directory .dir-table thead {
       display: none;
     }
-    .dir-table,
-    .dir-table tbody,
-    .dir-table tr,
-    .dir-table td {
+    body.epd-linear.page-directory .dir-table,
+    body.epd-linear.page-directory .dir-table tbody,
+    body.epd-linear.page-directory .dir-table tr,
+    body.epd-linear.page-directory .dir-table td {
       display: block;
       width: 100%;
     }
-    .dir-table tr {
+    body.epd-linear.page-directory .dir-table tr {
       border: 1px solid var(--border, #E5E7EB);
       border-radius: 8px;
       padding: 10px 12px;
       margin-bottom: 10px;
       background: #fff;
     }
-    .dir-table td {
+    body.epd-linear.page-directory .dir-table td {
       border: 0;
       padding: 4px 0;
     }
-    .dir-table td::before {
+    body.epd-linear.page-directory .dir-table td::before {
       content: attr(data-label);
       display: block;
       font-size: 11px;
@@ -174,13 +174,61 @@
       text-transform: uppercase;
       margin-bottom: 1px;
     }
-    .dir-table td.no-label::before {
+    body.epd-linear.page-directory .dir-table td.no-label::before {
       display: none;
     }
   }
+
+  /* Toolbar: search on its own row on phones, count + single add button below */
+  body.epd-linear.page-directory .dir-toolbar input.dir-search { flex: 1 1 260px; width: auto; }
+  body.epd-linear.page-directory .dir-toolbar button { flex: 0 0 auto; }
+  /* Import mode radios: theme's block label must not apply here */
+  body.epd-linear.page-directory .dir-mode-row label { display: inline-flex; margin: 0; font-size: 13.5px; color: var(--text-primary); }
+  body.epd-linear.page-directory .dir-mode-row input[type="radio"] { width: auto; margin: 0; accent-color: var(--accent); }
+  body.epd-linear.page-directory .dir-form-grid label { margin-top: 0; }
+  body.epd-linear.page-directory .dir-import-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  /* Login */
+  body.epd-linear.page-directory .dir-login-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+  body.epd-linear.page-directory .dir-login-row input { flex: 1 1 220px; width: auto; }
+  body.epd-linear.page-directory .dir-login-row button { flex: 0 0 auto; }
+  /* Editor as a modal sheet */
+  body.epd-linear.page-directory .dir-modal {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(17, 24, 39, 0.38);
+    display: flex; align-items: flex-start; justify-content: center;
+    padding: 40px 16px; overflow-y: auto;
+  }
+  body.epd-linear.page-directory .dir-modal > .card {
+    width: 100%; max-width: 720px; margin: 0;
+    box-shadow: 0 12px 32px rgba(17, 24, 39, 0.18);
+  }
+  body.epd-linear.page-directory .dir-modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+  body.epd-linear.page-directory .dir-modal-head h2 { margin: 0; }
+  body.epd-linear.page-directory button.dir-modal-close { background: transparent; color: var(--text-muted); box-shadow: none; padding: 4px 8px; font-size: 18px; line-height: 1; }
+  body.epd-linear.page-directory .dir-form-actions {
+    display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap;
+    margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-default, #E5E7EB);
+  }
+  body.dir-modal-open { overflow: hidden; }
+  @media (max-width: 640px) {
+    body.epd-linear.page-directory .dir-toolbar input.dir-search { flex: 1 1 100%; }
+    body.epd-linear.page-directory .dir-toolbar .dir-count { flex: 1 1 auto; }
+    body.epd-linear.page-directory .dir-modal { padding: 0; align-items: stretch; }
+    body.epd-linear.page-directory .dir-modal > .card {
+      max-width: none; min-height: 100%; border-radius: 0; border: 0; padding: 16px 14px 0;
+    }
+    body.epd-linear.page-directory .dir-form-actions {
+      position: sticky; bottom: 0; background: var(--bg-surface, #fff);
+      margin: 16px -14px 0; padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+    }
+    body.epd-linear.page-directory .dir-form-actions button { flex: 1 1 0; }
+    body.epd-linear.page-directory .dir-login-row button,
+    body.epd-linear.page-directory .dir-import-actions button { flex: 1 1 100%; }
+    body.epd-linear.page-directory > header { padding-top: 16px; }
+  }
 </style>
 </head>
-<body class="epd-linear page-excel">
+<body class="epd-linear page-excel page-directory">
 <div class="app-bar">
   <div class="app-bar-inner">
     <div class="app-bar-left">
@@ -206,7 +254,6 @@
     <h1>Справочник контрагентов</h1>
     <small>Просмотр, поиск, правка реквизитов и импорт списка контрагентов из Excel (.xlsx).</small>
   </div>
-  <div><button id="btn-new-top" type="button" hidden>+ Добавить контрагента</button></div>
 </header>
 
 <main>
@@ -214,8 +261,8 @@
     <h2>Вход по ключу доступа</h2>
     <p id="auth-note" class="warn">Проверяю, выполнен ли вход…</p>
     <form id="login-form" hidden>
-      <div class="row" style="flex-wrap:wrap;gap:10px;align-items:center;">
-        <input id="login-key" type="password" autocomplete="current-password" placeholder="Ключ доступа" style="flex:1 1 220px;min-width:0;">
+      <div class="dir-login-row">
+        <input id="login-key" type="password" autocomplete="current-password" placeholder="Ключ доступа">
         <button id="login-btn" type="submit">Войти</button>
       </div>
       <p id="login-status"></p>
@@ -223,8 +270,12 @@
   </section>
 
   <div id="workspace" hidden>
-    <section class="card" id="editor-card" hidden>
-      <h2 id="editor-title">Новый контрагент</h2>
+    <div class="dir-modal" id="editor-card" role="dialog" aria-modal="true" aria-labelledby="editor-title" hidden>
+    <section class="card">
+      <div class="dir-modal-head">
+        <h2 id="editor-title">Новый контрагент</h2>
+        <button type="button" class="dir-modal-close" id="btn-close-party" aria-label="Закрыть">×</button>
+      </div>
       <form id="party-form">
         <div class="dir-form-grid">
           <div class="span-2">
@@ -294,23 +345,24 @@
           </div>
           <div class="span-2">
             <label for="f-note">Примечание</label>
-            <input id="f-note" data-f="note" placeholder="Любая заметка">
+            <textarea id="f-note" data-f="note" rows="2" placeholder="Любая заметка"></textarea>
           </div>
         </div>
-        <div class="row" style="margin-top:14px;gap:10px;flex-wrap:wrap;">
-          <button id="btn-save-party" type="submit">Сохранить</button>
-          <button id="btn-cancel-party" type="button" class="secondary">Отмена</button>
-        </div>
         <p id="editor-status"></p>
+        <div class="dir-form-actions">
+          <button id="btn-cancel-party" type="button" class="secondary">Отмена</button>
+          <button id="btn-save-party" type="submit">Сохранить</button>
+        </div>
       </form>
     </section>
+    </div>
 
     <section class="card">
       <h2>Контрагенты</h2>
       <div class="dir-toolbar">
         <input id="search-input" class="dir-search" type="search" placeholder="Поиск по ИНН, названию, роли, подписанту, ЭДО ID, телефону, адресу, АТИ…">
         <span id="dir-count" class="dir-count"></span>
-        <button id="btn-new" type="button">+ Добавить</button>
+        <button id="btn-new" type="button">+ Добавить контрагента</button>
       </div>
       <p id="list-status"></p>
       <div class="dir-table-wrap">
@@ -344,7 +396,7 @@
         <span class="dropzone-sub">Лист «Контрагенты» из УФЗ или обычная таблица с русскими заголовками</span>
         <span id="import-file-name" class="dropzone-file-name">Файл не выбран</span>
       </label>
-      <div class="row" style="margin-top:10px;">
+      <div class="dir-import-actions">
         <button id="btn-preview" type="button" class="secondary">Предпросмотр</button>
       </div>
       <p id="import-status"></p>
@@ -354,7 +406,9 @@
           <label><input type="radio" name="import-mode" value="skip" checked> Пропустить существующие (по ИНН)</label>
           <label><input type="radio" name="import-mode" value="overwrite"> Обновить существующие</label>
         </div>
-        <button id="btn-apply-import" type="button">Импортировать</button>
+        <div class="dir-import-actions">
+          <button id="btn-apply-import" type="button">Импортировать</button>
+        </div>
         <ul id="preview-list" class="dir-preview-list"></ul>
       </div>
     </section>
@@ -368,7 +422,6 @@ const loginForm = document.getElementById("login-form");
 const loginKey = document.getElementById("login-key");
 const loginStatus = document.getElementById("login-status");
 const workspace = document.getElementById("workspace");
-const btnNewTop = document.getElementById("btn-new-top");
 const btnNew = document.getElementById("btn-new");
 const editorCard = document.getElementById("editor-card");
 const editorTitle = document.getElementById("editor-title");
@@ -413,13 +466,11 @@ async function checkSession() {
     if (data.mode === "work") {
       authCard.hidden = true;
       workspace.hidden = false;
-      btnNewTop.hidden = false;
       await loadParties();
       return;
     }
     authCard.hidden = false;
     workspace.hidden = true;
-    btnNewTop.hidden = true;
     authNote.className = "warn";
     authNote.textContent = "Чтобы просматривать, редактировать и импортировать справочник контрагентов, войдите по ключу доступа.";
     loginForm.hidden = false;
@@ -510,13 +561,22 @@ function openEditor(party) {
     el.value = (party && party[key]) ? party[key] : "";
   });
   editorCard.hidden = false;
-  editorCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  document.body.classList.add("dir-modal-open");
+  editorCard.scrollTop = 0;
+  const first = document.getElementById("f-name");
+  if (first && window.matchMedia("(min-width: 641px)").matches) first.focus();
 }
 
-btnNew.addEventListener("click", () => openEditor(null));
-btnNewTop.addEventListener("click", () => openEditor(null));
-document.getElementById("btn-cancel-party").addEventListener("click", () => {
+function closeEditorUi() {
   editorCard.hidden = true;
+  document.body.classList.remove("dir-modal-open");
+}
+btnNew.addEventListener("click", () => openEditor(null));
+document.getElementById("btn-close-party").addEventListener("click", () => closeEditorUi());
+editorCard.addEventListener("click", (e) => { if (e.target === editorCard) closeEditorUi(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !editorCard.hidden) closeEditorUi(); });
+document.getElementById("btn-cancel-party").addEventListener("click", () => {
+  closeEditorUi();
   editingIndex = null;
 });
 
@@ -565,7 +625,7 @@ partyForm.addEventListener("submit", async (ev) => {
     editorStatus.textContent = await readErr(res);
     return;
   }
-  editorCard.hidden = true;
+  closeEditorUi();
   editingIndex = null;
   listStatus.className = "ok";
   listStatus.textContent = isEdit ? "Запись обновлена." : "Контрагент добавлен.";
