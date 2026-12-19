@@ -7,6 +7,7 @@ import re
 from .common import (
     SCAN_WARNING,
     UNREADABLE_WARNING,
+    apply_edo_kpp,
     classify_party,
     clean_text,
     compact_edo,
@@ -76,6 +77,21 @@ def parse_carrier_text(text: str, edo_id: str = "") -> dict:
     if not raw:
         result["warnings"].append("Текст карточки перевозчика пуст.")
         return result
+    from .structured_text import is_structured_text, parse_structured_text
+
+    if is_structured_text(raw):
+        parsed = parse_structured_text(raw, default_section="carrier", edo_id=edo_id)
+        result["warnings"].extend(parsed["warnings"])
+        entity = parsed["carrier"]
+        if entity.get("inn") or entity.get("name"):
+            result["entities"] = [entity]
+            result["edo_id"] = compact_edo(edo_id or entity.get("edo_id") or "")
+            _select_entity(result)
+        else:
+            result["warnings"].append("В тексте не найдены ИНН и наименование перевозчика.")
+        if parsed["driver"]:
+            result["driver"] = parsed["driver"]
+        return guard_payload(result)
     chunks = [chunk.strip() for chunk in _SECTION_RE.split(raw) if chunk.strip()]
     if not chunks:
         chunks = [raw]
@@ -125,6 +141,7 @@ def choose_entity(parsed: dict, inn: str = "", edo_id: str = "") -> dict:
     embedded = edo_inn(code)
     if code and (not embedded or embedded == chosen.get("inn")):
         chosen["edo_id"] = code
+        apply_edo_kpp(chosen)
     else:
         chosen["edo_id"] = ""
     return chosen
@@ -140,6 +157,7 @@ def _select_entity(result: dict) -> None:
         if len(matches) == 1:
             result["selected_inn"] = matches[0]["inn"]
             matches[0]["edo_id"] = code
+            apply_edo_kpp(matches[0], result["warnings"], label="перевозчика")
             others = [item["name"] for item in entities if item.get("inn") != embedded]
             if others:
                 result["warnings"].append(
@@ -159,6 +177,7 @@ def _select_entity(result: dict) -> None:
         result["selected_inn"] = entities[0].get("inn") or ""
         if code:
             entities[0]["edo_id"] = code
+        apply_edo_kpp(entities[0], result["warnings"], label="перевозчика")
         return
     names = ", ".join(item["name"] or item["inn"] for item in entities)
     result["warnings"].append(
@@ -223,8 +242,9 @@ def _parse_chunk(chunk: str) -> dict:
             entity["address"] = line
             current = "address"
             continue
-        if not entity["name"] and not any(entity.get(key) for key in ("inn", "kpp", "ogrn", "address")):
-            name_lines.append(line)
+        if not entity["name"] and not any(entity.get(key) for key in ("inn", "kpp", "ogrn", "address", "edo_id", "phone", "ati_code")):
+            if ":" not in line or re.match(r"^(?:ооо|ао|пао|ип|индивидуальный предприниматель)\b", line, re.IGNORECASE):
+                name_lines.append(line)
             continue
         if current:
             entity[current] = _append(entity.get(current, ""), line)
@@ -255,6 +275,7 @@ def _parse_chunk(chunk: str) -> dict:
         person = re.sub(r"^(?:ИП|Индивидуальный предприниматель)\s+", "", entity["name"], flags=re.IGNORECASE).strip()
         entity["signatory_fio"] = person
         entity["signatory_position"] = "Индивидуальный предприниматель"
+    apply_edo_kpp(entity)
     if entity["ogrn"] and "оргнип" in fold(chunk):
         entity["ogrn_label_typo"] = True
     return entity

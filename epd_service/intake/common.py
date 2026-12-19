@@ -18,6 +18,8 @@ _LEGAL_FORMS = {"ооо", "оао", "пао", "зао", "ао", "ип", "нкп"
 # INN is embedded only in the hyphenated Kontur form ``2BM-<INN>-...``.
 # Other operator codes (2MH, 2BK, 2AE, 2BE, …) are still valid participant ids.
 _EDO_INN_RE = re.compile(r"^2BM-(\d{10}|\d{12})(?:\D|$)", re.IGNORECASE)
+_EDO_KPP_RE = re.compile(r"^2BM-(\d{10})-(\d{9})(?:\D|$)", re.IGNORECASE)
+_BARE_EDO_RE = re.compile(r"(?<![A-Za-z0-9])(2(?:BM|BE|MH|BK|AE)[A-Za-z0-9-]{8,})(?![A-Za-z0-9])", re.IGNORECASE)
 _INN_KPP_RE = re.compile(
     r"ИНН\s*/\s*КПП\s*[:.]?\s*(\d{10}|\d{12})\s*/\s*(\d{9})\b",
     re.IGNORECASE,
@@ -102,6 +104,55 @@ def digits(value) -> str:
 def edo_inn(edo_id: str) -> str:
     match = _EDO_INN_RE.match(re.sub(r"\s+", "", edo_id or ""))
     return match.group(1) if match else ""
+
+
+def edo_kpp(edo_id: str) -> str:
+    """9-digit KPP from a legal-entity 2BM-<INN10>-<KPP9>-... id. Empty for IP."""
+    match = _EDO_KPP_RE.match(re.sub(r"\s+", "", edo_id or ""))
+    return match.group(2) if match else ""
+
+
+def valid_inn_checksum(inn: str) -> bool:
+    """Official Russian INN checksum for 10- and 12-digit numbers."""
+    num = digits(inn)
+    if len(num) == 10:
+        weights = (2, 4, 10, 3, 5, 9, 4, 6, 8)
+        check = sum(int(num[i]) * weights[i] for i in range(9)) % 11 % 10
+        return check == int(num[9])
+    if len(num) == 12:
+        w1 = (7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        w2 = (3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8)
+        c1 = sum(int(num[i]) * w1[i] for i in range(10)) % 11 % 10
+        c2 = sum(int(num[i]) * w2[i] for i in range(11)) % 11 % 10
+        return c1 == int(num[10]) and c2 == int(num[11])
+    return False
+
+
+def apply_edo_kpp(party: dict, warnings: list[str] | None = None, *, label: str = "") -> None:
+    """Fill empty KPP from 2BM-<INN10>-<KPP9>-...; warn if it disagrees with an explicit KPP."""
+    if not isinstance(party, dict):
+        return
+    code = compact_edo(party.get("edo_id") or "")
+    kpp_from_edo = edo_kpp(code)
+    if not kpp_from_edo:
+        return
+    inn = digits(party.get("inn") or "")
+    if len(inn) == 12 or party.get("type") == "ИП":
+        return
+    embedded = edo_inn(code)
+    if embedded and inn and embedded != inn:
+        return
+    current = digits(party.get("kpp") or "")
+    if not current:
+        party["kpp"] = kpp_from_edo
+    elif current != kpp_from_edo and warnings is not None:
+        who = f" ({label})" if label else ""
+        note = (
+            f"КПП{who} {current} расходится с КПП из идентификатора ЭДО ({kpp_from_edo}). "
+            "Оставлен КПП из карточки, проверьте."
+        )
+        if note not in warnings:
+            warnings.append(note)
 
 
 def compact_edo(value: str) -> str:
@@ -403,9 +454,15 @@ def party_from_blob(text: str) -> dict:
     edo = {"edo_id": edo_match.group(1)} if edo_match else {}
     if edo_match:
         raw = _EDO_ID_RE.sub("", raw).strip(" ,;")
+    else:
+        bare_edo = _BARE_EDO_RE.search(raw)
+        if bare_edo:
+            edo = {"edo_id": bare_edo.group(1)}
     card = parse_enterprise_card(raw)
     if card is not None:
-        return {**card, **edo}
+        merged = {**card, **edo}
+        apply_edo_kpp(merged)
+        return merged
     raw = raw.replace("\r", "\n")
     flat = re.sub(r"\s+", " ", raw).strip()
     combined = _INN_KPP_RE.search(flat)
@@ -461,7 +518,7 @@ def party_from_blob(text: str) -> dict:
         postal = re.search(r"\b(\d{6})\b", address)
         if postal:
             index = postal.group(1)
-    return {
+    party = {
         "name": name,
         "inn": inn_text,
         "kpp": kpp_text,
@@ -472,6 +529,8 @@ def party_from_blob(text: str) -> dict:
         "type": kind,
         **edo,
     }
+    apply_edo_kpp(party)
+    return party
 
 
 def split_contact(value: str) -> tuple[str, str]:

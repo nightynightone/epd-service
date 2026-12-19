@@ -63,8 +63,9 @@
 
   <fieldset>
     <legend>2. Перевозчик</legend>
-    <label>PDF карточки или текст</label>
-    <input id="carrier-file" type="file" accept=".pdf,.txt">
+    <label>PDF, Word (.docx) или текст</label>
+    <input id="carrier-file" type="file" accept=".pdf,.txt,.docx">
+    <p class="hint field-hint">Можно вставить строгий текст с разделами <code>#ПЕРЕВОЗЧИК</code> / <code>#ТС</code> / <code>#ВОДИТЕЛЬ</code> или «Метка: значение». <button id="copy-card-template" type="button" class="secondary">Скопировать шаблон текста</button> <span id="copy-card-template-status"></span></p>
     <textarea id="carrier-text" placeholder="Для оплаты БЕЗ НДС: ..."></textarea>
     <label>Идентификатор ЭДО (2BM-..., 2MH...)</label>
     <input id="edo" placeholder="2BM-... или 2MH..." autocomplete="off">
@@ -74,8 +75,8 @@
 
   <fieldset>
     <legend>3. Водитель и ТС</legend>
-    <label>PDF или текст</label>
-    <input id="driver-file" type="file" accept=".pdf,.txt">
+    <label>PDF, Word (.docx) или текст</label>
+    <input id="driver-file" type="file" accept=".pdf,.txt,.docx">
     <textarea id="driver-text" placeholder="Водитель: Фамилия Имя Отчество&#10;Госномер: ...&#10;или вставьте сообщение как есть, без подписей"></textarea>
     <div id="driver-summary"></div>
     <label>Или выберите из справочника</label>
@@ -1057,6 +1058,57 @@ function renderReview(review) {
   driverBox.appendChild(driverRow);
   form.appendChild(driverBox);
   renderCheckPanel();
+}
+
+const CARD_TEXT_TEMPLATE = [
+  "#ПЕРЕВОЗЧИК",
+  "Тип: ИП",
+  "Наименование: ",
+  "ИНН: ",
+  "КПП: ",
+  "ОГРН: ",
+  "Адрес: ",
+  "Телефон: ",
+  "Код АТИ: ",
+  "ЭДО id: 2BM-",
+  "Налог: УСН",
+  "Подписант: ",
+  "Должность: ",
+  "Банк: ",
+  "БИК: ",
+  "Р/с: ",
+  "К/с: ",
+  "#ТС",
+  "Марка: ",
+  "Госномер: ",
+  "Прицеп: ",
+  "Тип ТС: ",
+  "Грузоподъёмность, т: ",
+  "Объём, м3: ",
+  "СТС: ",
+  "#ВОДИТЕЛЬ",
+  "ФИО: ",
+  "Дата рождения: ",
+  "Телефон: ",
+  "Паспорт: серия ... номер ...",
+  "Кем выдан: ",
+  "Дата выдачи: ",
+  "Код подразделения: ",
+  "ВУ: серия ... номер ...",
+  "Дата ВУ: "
+].join("\n");
+const copyTemplateBtn = document.getElementById("copy-card-template");
+if (copyTemplateBtn) {
+  copyTemplateBtn.addEventListener("click", async () => {
+    const status = document.getElementById("copy-card-template-status");
+    try {
+      await navigator.clipboard.writeText(CARD_TEXT_TEMPLATE);
+      if (status) status.textContent = "Скопировано";
+    } catch (_) {
+      document.getElementById("carrier-text").value = CARD_TEXT_TEMPLATE;
+      if (status) status.textContent = "Вставлено в поле";
+    }
+  });
 }
 
 document.getElementById("build").addEventListener("click", async () => {

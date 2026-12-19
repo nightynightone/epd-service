@@ -37,11 +37,18 @@ from .intake.directory import clean, load_directory, save_directory
 # Identity is never a default. The whitelist is the guard.
 DEFAULT_KEYS = (
     "forwarder.signatory_position",
+    "shipper.signatory_position",
     "forwarder.signatory_basis",
+    "poa.number",
+    "poa.date",
     "signer.authority",
     "signer.status",
+    "vehicle.make",
     "vehicle.kind",
     "vehicle.ownership",
+    "vehicle.lease_name",
+    "vehicle.lease_number",
+    "vehicle.lease_date",
     "vehicle.body_type",
     "vehicle.capacity_t",
     "vehicle.volume_m3",
@@ -57,6 +64,9 @@ DEFAULT_KEYS = (
     "roles.loader_same_as_go",
     "roles.owner_same_as_go",
     "roles.redirect_party",
+    "loader.position",
+    "load.basis",
+    "load.point_owner",
     "cargo.origin_country",
     "cargo.origin_country_name",
     "cargo.transport_sign",
@@ -78,11 +88,18 @@ DEFAULT_KEYS = (
 # Headings on the settings screen. Missing-field messages keep field_place().
 _PANEL_SECTION = {
     "forwarder.signatory_position": "Экспедитор",
+    "shipper.signatory_position": "Экспедитор",
     "forwarder.signatory_basis": "Экспедитор",
+    "poa.number": "Доверенность",
+    "poa.date": "Доверенность",
     "signer.authority": "Подписант",
     "signer.status": "Подписант",
+    "vehicle.make": "Водитель и ТС",
     "vehicle.kind": "Водитель и ТС",
     "vehicle.ownership": "Водитель и ТС",
+    "vehicle.lease_name": "Водитель и ТС",
+    "vehicle.lease_number": "Водитель и ТС",
+    "vehicle.lease_date": "Водитель и ТС",
     "vehicle.body_type": "Водитель и ТС",
     "vehicle.capacity_t": "Водитель и ТС",
     "vehicle.volume_m3": "Водитель и ТС",
@@ -98,6 +115,9 @@ _PANEL_SECTION = {
     "roles.loader_same_as_go": "Роли в перевозке",
     "roles.owner_same_as_go": "Роли в перевозке",
     "roles.redirect_party": "Роли в перевозке",
+    "loader.position": "Погрузка",
+    "load.basis": "Погрузка",
+    "load.point_owner": "Погрузка",
     "cargo.origin_country": "Груз",
     "cargo.origin_country_name": "Груз",
     "cargo.transport_sign": "Груз",
@@ -146,7 +166,9 @@ _HINTS = {
     "vehicle.volume_m3": "Если пусто — объём груза, м³.",
     "vehicle.kind": "Код вида транспорта. Сам по себе не подставляется.",
     "forwarder.signatory_position": "Должность сотрудника, который подписывает и оформляет погрузку.",
+    "shipper.signatory_position": "Должность подписанта грузоотправителя (для ЭЗЗ). Если пусто — берётся из должности экспедитора.",
     "forwarder.signatory_basis": "Основание полномочий этого сотрудника.",
+    "load.basis": "Можно указать правило с подстановкой: «Поручение экспедитору № {doc.number} от {doc.date}».",
 }
 
 _KIND_WORDS = {code.casefold() for code in VEHICLE_KIND_LABELS}
@@ -156,7 +178,10 @@ OWNERSHIP_DEFAULT = "1"
 BODY_DEFAULT = "грузовой"
 
 _CARD_TEXT = {
+    "vehicle.make": "vehicle_make",
     "vehicle.ownership": "vehicle_ownership",
+    "vehicle.lease_name": "lease_doc_name",
+    "vehicle.lease_number": "lease_doc_number",
     "vehicle.body_type": "vehicle_body_type",
     "vehicle.kind": "vehicle_kind",
     "address.country_code": "address_country_code",
@@ -353,6 +378,13 @@ def apply_to_values(
     for key in DEFAULT_KEYS:
         if not _filled(out.get(key)) and stored.get(key):
             out[key] = stored[key]
+    # Reconcile shipper.signatory_position and forwarder.signatory_position (#46)
+    if not _filled(out.get("shipper.signatory_position")) and _filled(out.get("forwarder.signatory_position")):
+        out["shipper.signatory_position"] = out["forwarder.signatory_position"]
+    elif not _filled(out.get("forwarder.signatory_position")) and _filled(out.get("shipper.signatory_position")):
+        out["forwarder.signatory_position"] = out["shipper.signatory_position"]
+    if _filled(out.get("load.basis")):
+        out["load.basis"] = format_load_basis(str(out["load.basis"]), out)
     if not vehicle_rules:
         return out
     if not _filled(out.get("vehicle.ownership")):
@@ -368,6 +400,35 @@ def apply_to_values(
         if volume:
             out["vehicle.volume_m3"] = volume
     return out
+
+
+def format_load_basis(template: str, values: dict) -> str:
+    """Substitute PE doc.number and doc.date into a loading basis rule (#46)."""
+    from .intake.common import parse_iso_date
+
+    text = _text(template)
+    if not text:
+        return ""
+    num = _text((values or {}).get("doc.number"))
+    raw_date = _text((values or {}).get("doc.date"))
+    parsed_date = parse_iso_date(raw_date) if raw_date else None
+    ru_date = parsed_date.strftime("%d.%m.%Y") if parsed_date else raw_date
+    if "{doc.number}" in text or "{doc.date}" in text or "{number}" in text or "{date}" in text:
+        return (
+            text.replace("{doc.number}", num)
+            .replace("{number}", num)
+            .replace("{doc.date}", ru_date)
+            .replace("{date}", ru_date)
+            .strip()
+        )
+    if text.casefold() in {"поручение экспедитору", "поручение экспедитору № … от …"} and (num or ru_date):
+        parts = ["Поручение экспедитору"]
+        if num:
+            parts.append(f"№ {num}")
+        if ru_date:
+            parts.append(f"от {ru_date}")
+        return " ".join(parts)
+    return text
 
 
 def _as_bool(value):
@@ -416,6 +477,9 @@ def apply_to_card(card, saved: dict | None = None, *, vehicle_rules: bool = Fals
     if forwarder is not None:
         values["forwarder.signatory_position"] = forwarder.signer_position or ""
         values["forwarder.signatory_basis"] = forwarder.signer_basis or ""
+    shipper = getattr(card, "shipper", None)
+    if shipper is not None:
+        values["shipper.signatory_position"] = shipper.signer_position or ""
     filled = apply_to_values(values, saved, vehicle_rules=vehicle_rules)
     for key, attr in _CARD_TEXT.items():
         if not _filled(getattr(card, attr, None)) and _filled(filled.get(key)):
@@ -442,3 +506,6 @@ def apply_to_card(card, saved: dict | None = None, *, vehicle_rules: bool = Fals
             forwarder.signer_position = filled["forwarder.signatory_position"]
         if not _filled(forwarder.signer_basis) and _filled(filled.get("forwarder.signatory_basis")):
             forwarder.signer_basis = filled["forwarder.signatory_basis"]
+    if shipper is not None:
+        if not _filled(shipper.signer_position) and _filled(filled.get("shipper.signatory_position")):
+            shipper.signer_position = filled["shipper.signatory_position"]
