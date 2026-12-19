@@ -633,10 +633,12 @@ def generate_etrn_document(
     return _xml_response(xml, _fns_filename(xml, f"ETRN_{shipment_id}.xml"), encoding, "etrn")
 
 
+from .directory import router as directory_router
 from .intake import router as intake_router
 from .client import router as client_router
 from .feedback import router as feedback_router
 
 app.include_router(intake_router)
+app.include_router(directory_router)
 app.include_router(client_router)
 app.include_router(feedback_router)
