@@ -253,24 +253,37 @@ def load_company_defaults() -> dict:
     return saved
 
 
-def save_company_defaults(incoming: dict | None) -> dict:
-    """Store whitelisted values. An empty value forgets that key."""
+def save_company_defaults(
+    incoming: dict | None,
+    *,
+    mode: str = "replace",
+    overwrite: bool = True,
+) -> dict:
+    """Store whitelisted values.
+
+    In 'replace' mode (default), an empty value forgets that key.
+    In 'merge' mode, missing or empty values never erase existing keys, and
+    existing keys are only overwritten when overwrite=True.
+    """
     directory = load_directory()
     current = dict(directory.get("defaults") or {})
     allowed = set(_stored_keys())
+    is_merge = (mode or "replace").strip().lower() == "merge"
     for key, value in (incoming or {}).items():
         if key not in allowed:
             continue
         text = clean(value)
         if key == VEHICLE_RULES_KEY:
             if text in {"1", "да", "yes", "true"}:
-                current[key] = "1"
-            else:
+                if overwrite or key not in current:
+                    current[key] = "1"
+            elif not is_merge:
                 current.pop(key, None)
             continue
         if text:
-            current[key] = text
-        else:
+            if not is_merge or overwrite or not clean(current.get(key)):
+                current[key] = text
+        elif not is_merge:
             current.pop(key, None)
     directory["defaults"] = {key: current[key] for key in _stored_keys() if key in current}
     save_directory(directory)

@@ -360,3 +360,58 @@ def test_validation_error_stays_422_json(client):
     assert response.headers["content-type"].startswith("application/json")
     assert response.headers["access-control-allow-origin"] == "*"
     assert isinstance(response.json()["detail"], list)
+
+
+
+def test_excel_signer_overrides_apply_without_mutating_stored_card(client):
+    from epd_service.api.main import shipments
+    from tests.test_xsd_documents import _card
+
+    card = _card().model_copy(deep=True)
+    card.forwarder.signer = None
+    card.forwarder.signer_position = None
+    card.shipper.signer = None
+    card.shipper.signer_position = None
+    card.customer.signer = None
+    card.customer.signer_position = None
+
+    sid = "test-signer-override"
+    shipments[sid] = card
+    try:
+        before = client.post(f"/shipments/{sid}/documents/readiness")
+        assert before.status_code == 200
+        assert before.json()["ezz"]["ready"] is False
+        assert before.json()["etrn"]["ready"] is False
+
+        overrides = {
+            "signer_fio": "Иванов Иван Иванович",
+            "signer_position": "Генеральный директор",
+        }
+        after = client.post(f"/shipments/{sid}/documents/readiness", json=overrides)
+        assert after.status_code == 200, after.text
+        assert after.json()["ezz"]["ready"] is True, after.json()
+        assert after.json()["etrn"]["ready"] is True, after.json()
+        assert after.json()["pe1"]["ready"] is True, after.json()
+
+        ezz = client.post(f"/shipments/{sid}/documents/ezz", json=overrides)
+        assert ezz.status_code == 200
+        assert "Иванов" in ezz.content.decode("windows-1251")
+
+        etrn = client.post(f"/shipments/{sid}/documents/etrn", json=overrides)
+        assert etrn.status_code == 200
+        assert "Иванов" in etrn.content.decode("windows-1251")
+
+        pe1_draft = client.post(f"/shipments/{sid}/documents/pe1", json=overrides)
+        assert pe1_draft.status_code == 200
+        pe1_signed = client.post(
+            f"/shipments/{sid}/documents/pe1",
+            json={**overrides, "client_signer_fio": "Петров Пётр Петрович"},
+        )
+        assert pe1_signed.status_code == 200
+        assert "Петров" in pe1_signed.text
+
+        assert shipments[sid].forwarder.signer is None
+        assert shipments[sid].shipper.signer is None
+        assert shipments[sid].customer.signer is None
+    finally:
+        shipments.pop(sid, None)

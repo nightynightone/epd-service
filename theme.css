@@ -1414,7 +1414,7 @@ body.epd-linear.page-intake .trip-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px 14px;
-  align-items: end;
+  align-items: start;
 }
 
 body.epd-linear.page-intake .trip-grid > div {
@@ -1781,4 +1781,76 @@ body.epd-linear.page-intake #login-password {
     flex: 1 1 auto;
     width: auto;
   }
+}
+
+/* Phase 3 UX: auth status, field hints, defaults confirmation modal, /excel signers panel */
+body.epd-linear.page-intake #access-note.ok,
+body.epd-linear.page-intake #access-note.err {
+  margin: 0;
+  padding: 6px 10px;
+}
+
+body.epd-linear.page-intake .field-hint {
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+body.epd-linear.page-intake #defaults-confirm-box {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.35);
+  display: none;
+  align-items: flex-start;
+  justify-content: center;
+  z-index: 55;
+  padding: 24px 16px;
+  overflow: auto;
+}
+
+body.epd-linear.page-intake #defaults-confirm-box.open {
+  display: flex;
+}
+
+body.epd-linear.page-intake #defaults-confirm-box .card {
+  max-width: 540px;
+  width: 100%;
+}
+
+body.epd-linear.page-intake .confirm-diff-list {
+  margin: 8px 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+body.epd-linear.page-intake .confirm-diff-list li {
+  margin: 5px 0;
+}
+
+body.epd-linear.page-excel #signers-panel {
+  margin: 12px 0;
+  padding: 14px;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+body.epd-linear.page-excel #signers-panel.needs-attention {
+  background-color: var(--warning-bg);
+  border-color: var(--warning-border);
+}
+
+body.epd-linear.page-excel #signers-panel h3 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+}
+
+body.epd-linear.page-excel #signers-panel .grid-3 {
+  margin-top: 10px;
+}
+
+body.epd-linear.page-excel #signers-panel label {
+  margin: 0 0 4px;
 }

@@ -39,7 +39,7 @@ def issue_session(password: str) -> str:
         )
     offered = password or ""
     if not hmac.compare_digest(offered.encode("utf-8"), token.encode("utf-8")):
-        raise HTTPException(status_code=401, detail="Неверный пароль.")
+        raise HTTPException(status_code=401, detail="Неверный ключ доступа.")
     expiry = int(time.time()) + MAX_AGE
     payload = f"v1.{expiry}"
     signature = hmac.new(token.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()

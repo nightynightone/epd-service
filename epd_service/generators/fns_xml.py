@@ -152,12 +152,12 @@ def phone(value: str | None, limit: int) -> str:
 def fio_of(party: Party | None):
     if party is None:
         return None
+    parts = [part for part in (party.signer or "").split() if part]
+    if len(parts) >= 2:
+        return parts[0], parts[1], " ".join(parts[2:])
     if party.last_name and party.first_name:
         return party.last_name.strip(), party.first_name.strip(), (party.middle_name or "").strip()
-    parts = [part for part in (party.signer or "").split() if part]
-    if len(parts) < 2:
-        return None
-    return parts[0], parts[1], " ".join(parts[2:])
+    return None
 
 
 def signer_party(card: ShipmentCard) -> Party | None:

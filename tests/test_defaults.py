@@ -185,3 +185,50 @@ def test_saved_company_values_do_not_leak_to_anonymous_requests(tmp_path, monkey
         assert page.status_code == 200
         assert contract not in page.text
         assert position not in page.text
+
+
+def test_defaults_merge_mode_preserves_existing_keys_and_respects_overwrite(tmp_path, monkeypatch):
+    monkeypatch.setenv("EPD_DIRECTORY_PATH", str(tmp_path / "directory.json"))
+    with TestClient(app) as work:
+        login_work(work, monkeypatch)
+        r1 = work.put("/intake/defaults", json={
+            "values": {
+                "contract.name": "Договор ТЭО-ПРИМЕР",
+                "cargo.packaging": "паллеты",
+            },
+            "mode": "replace",
+        })
+        assert r1.status_code == 200, r1.text
+        assert r1.json()["saved"]["contract.name"] == "Договор ТЭО-ПРИМЕР"
+        assert r1.json()["saved"]["cargo.packaging"] == "паллеты"
+
+        # Merge with overwrite=False: must NOT erase empty keys or overwrite existing
+        r2 = work.put("/intake/defaults", json={
+            "values": {
+                "contract.name": "Другой договор",
+                "cargo.packaging": "",
+                "address.country_name": "Россия",
+            },
+            "mode": "merge",
+            "overwrite": False,
+        })
+        assert r2.status_code == 200, r2.text
+        saved2 = r2.json()["saved"]
+        assert saved2["contract.name"] == "Договор ТЭО-ПРИМЕР"
+        assert saved2["cargo.packaging"] == "паллеты"
+        assert saved2["address.country_name"] == "Россия"
+
+        # Merge with overwrite=True: updates specified key, preserves others
+        r3 = work.put("/intake/defaults", json={
+            "values": {"contract.name": "Обновлённый договор"},
+            "mode": "merge",
+            "overwrite": True,
+        })
+        assert r3.status_code == 200, r3.text
+        saved3 = r3.json()["saved"]
+        assert saved3["contract.name"] == "Обновлённый договор"
+        assert saved3["cargo.packaging"] == "паллеты"
+        assert saved3["address.country_name"] == "Россия"
+
+        bad = work.put("/intake/defaults", json={"values": {}, "mode": "unknown"})
+        assert bad.status_code == 400

@@ -36,7 +36,7 @@
   <section class="card">
     <h2>Как пользоваться</h2>
     <ol>
-      <li>Войдите. Без входа заявка не читается и документы не скачиваются.</li>
+      <li>Войдите по ключу доступа. Без входа заявка не читается и документы не скачиваются.</li>
       <li>Выберите файл заявки и нажмите «Прочитать заявку».</li>
       <li>Скачайте готовые документы. Если полей не хватает, список будет в строке документа.</li>
     </ol>
@@ -83,6 +83,28 @@
   <section class="card" id="results" hidden>
     <h2>3. Что получите</h2>
     <p class="hint">Заполненный УФЗ (Excel) эта страница не собирает. Его скачивают на <a href="/intake">странице сборки заявки</a>.</p>
+        <div id="signers-panel" hidden>
+      <h3>Быстрое дозаполнение подписантов</h3>
+      <p id="signers-hint" class="hint">Значения применяются поверх загруженного Excel при проверке и скачивании XML — сам файл не изменяется.</p>
+      <p id="signers-auth-hint" class="warn" hidden>Войдите по ключу доступа на <a href="/intake">странице сборки заявки</a>, чтобы подписант подставлялся автоматически из профиля компании.</p>
+      <div class="grid-3">
+        <div>
+          <label for="override-signer-fio">ФИО подписанта (для ЭЗЗ / ЭТрН)</label>
+          <input id="override-signer-fio" type="text" autocomplete="off" placeholder="Иванов Иван Иванович">
+        </div>
+        <div>
+          <label for="override-signer-position">Должность подписанта</label>
+          <input id="override-signer-position" type="text" autocomplete="off" placeholder="Генеральный директор">
+        </div>
+        <div>
+          <label for="override-client-signer-fio">Подписант заказчика (для ПЭ, опц.)</label>
+          <input id="override-client-signer-fio" type="text" autocomplete="off" placeholder="Оставьте пустым для черновика ПЭ">
+        </div>
+      </div>
+      <div class="row">
+        <button id="apply-signers" type="button" class="secondary">Перепроверить документы</button>
+      </div>
+    </div>
     <div id="docs"></div>
     <div class="row">
       <button id="download-all" type="button" class="secondary" disabled>Скачать все</button>
@@ -228,7 +250,7 @@ function showLoginBanner(text) {
   accessNote.append(document.createTextNode(text + " "));
   const link = document.createElement("a");
   link.href = "/intake";
-  link.textContent = "Войти на странице сборки заявки";
+  link.textContent = "Войти по ключу на странице сборки заявки";
   accessNote.append(link);
   accessNote.append(document.createTextNode("."));
   setUploadEnabled(false);
@@ -244,14 +266,14 @@ async function refreshAccess() {
   if (data.mode === "work") {
     signedIn = true;
     accessNote.className = "ok";
-    accessNote.textContent = "Вы вошли. Можно загружать заявку и скачивать документы.";
+    accessNote.textContent = "✓ Вход выполнен. Можно загружать заявку и скачивать документы.";
     setUploadEnabled(true);
     return;
   }
   signedIn = false;
   const text = data.configured
-    ? "Вход не выполнен. Заявку можно прочитать только после входа, иначе сервер ответит отказом."
-    : "Вход на сервере не настроен. Без него заявка не читается.";
+    ? "Вход по ключу не выполнен. Заявку можно прочитать только после входа по ключу доступа, иначе сервер ответит отказом."
+    : "Вход по ключу на сервере не настроен. Без него заявка не читается.";
   showLoginBanner(text);
 }
 
@@ -281,9 +303,55 @@ function filenameFrom(response, fallback) {
   return (plain && plain[1]) || fallback;
 }
 
+const signersPanel = document.getElementById("signers-panel");
+const signersAuthHint = document.getElementById("signers-auth-hint");
+const overrideSignerFio = document.getElementById("override-signer-fio");
+const overrideSignerPos = document.getElementById("override-signer-position");
+const overrideClientSignerFio = document.getElementById("override-client-signer-fio");
+const applySignersBtn = document.getElementById("apply-signers");
+
+function signerOverridesBody() {
+  const fio = overrideSignerFio ? overrideSignerFio.value.trim() : "";
+  const pos = overrideSignerPos ? overrideSignerPos.value.trim() : "";
+  const clientFio = overrideClientSignerFio ? overrideClientSignerFio.value.trim() : "";
+  if (!fio && !pos && !clientFio) return null;
+  return JSON.stringify({
+    signer_fio: fio,
+    signer_position: pos,
+    client_signer_fio: clientFio
+  });
+}
+
+function postJsonOptions() {
+  const body = signerOverridesBody();
+  if (!body) return { method: "POST" };
+  return {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body
+  };
+}
+
+function hasSignerGap(report) {
+  return DOCS.some((doc) => {
+    const item = (report && report[doc.kind]) || {};
+    if (item.ready) return false;
+    const text = String(item.detail || "").toLowerCase();
+    return text.includes("подписант") || text.includes("должност");
+  });
+}
+
 function renderDocuments(report) {
   docsNode.textContent = "";
   let anyReady = false;
+  const signerMissing = hasSignerGap(report);
+  if (signersPanel) {
+    signersPanel.hidden = false;
+    signersPanel.classList.toggle("needs-attention", signerMissing);
+  }
+  if (signersAuthHint) {
+    signersAuthHint.hidden = signedIn || !signerMissing;
+  }
   DOCS.forEach((doc) => {
     const item = (report && report[doc.kind]) || { ready: false, detail: "Статус не получен." };
     if (item.ready) anyReady = true;
@@ -310,9 +378,10 @@ function renderDocuments(report) {
 }
 
 async function loadReadiness() {
-  const response = await fetch(apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/readiness", {
-    method: "POST"
-  });
+  const response = await fetch(
+    apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/readiness",
+    postJsonOptions()
+  );
   if (response.status === 401 || response.status === 503) {
     showLoginBanner("Сессия не действует. Войдите заново, затем прочитайте заявку ещё раз.");
     throw new Error(await readError(response));
@@ -388,9 +457,10 @@ async function downloadDocument(kind, button) {
   if (!shipmentId) return;
   button.disabled = true;
   try {
-    const response = await fetch(apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/" + kind, {
-      method: "POST"
-    });
+    const response = await fetch(
+      apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/" + kind,
+      postJsonOptions()
+    );
     if (!response.ok) throw new Error(await readError(response));
     const blob = await response.blob();
     saveBlob(blob, filenameFrom(response, kind + ".xml"));
@@ -406,9 +476,10 @@ downloadAll.addEventListener("click", async () => {
   if (!shipmentId) return;
   downloadAll.disabled = true;
   try {
-    const response = await fetch(apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/archive", {
-      method: "POST"
-    });
+    const response = await fetch(
+      apiBase() + "/shipments/" + encodeURIComponent(shipmentId) + "/documents/archive",
+      postJsonOptions()
+    );
     if (!response.ok) throw new Error(await readError(response));
     const blob = await response.blob();
     saveBlob(blob, filenameFrom(response, "dokumenty.zip"));
@@ -419,6 +490,21 @@ downloadAll.addEventListener("click", async () => {
     downloadAll.disabled = false;
   }
 });
+
+if (applySignersBtn) {
+  applySignersBtn.addEventListener("click", async () => {
+    if (!shipmentId) return;
+    applySignersBtn.disabled = true;
+    try {
+      await loadReadiness();
+      setStatus("Готовность документов перепроверена с учётом введённых подписантов.", "ok");
+    } catch (error) {
+      setStatus(errorFromThrown(error, apiBase()), "err");
+    } finally {
+      applySignersBtn.disabled = false;
+    }
+  });
+}
 
 apiInput.addEventListener("input", showApi);
 showApi();
