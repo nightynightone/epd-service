@@ -100,6 +100,10 @@ def prepare(
         if role == "shipper" and not incoming.get("inn") and not incoming.get("name"):
             incoming = dict(incoming_parties.get("client") or resolved.get("client") or {})
             incoming.pop("short_name", None)
+            if incoming.get("inn") or incoming.get("name"):
+                note = "Грузоотправитель не указан — подставлен заказчик, проверьте"
+                if note not in warnings:
+                    warnings.append(note)
         _detach_mismatched_edo(role, incoming, warnings)
         if not incoming.get("name") and not incoming.get("inn"):
             matches[role] = _match_info("empty", "не указан", "", [])

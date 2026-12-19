@@ -776,7 +776,7 @@ def test_ip_fio_has_no_guillemets():
     from epd_service.intake.common import parse_enterprise_card
 
     parsed_ip = parse_enterprise_card(
-        "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ ОБРАЗЦОВА АННА УЧЕБНОВНА; ИНН: 969600040912; ОГРНИП: 323960000000001"
+        "ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ ОБРАЗЦОВА АННА УЧЕБНОВНА; ИНН: 969600040967; ОГРНИП: 323960000000001"
     )
     assert parsed_ip is not None
     assert parsed_ip["name"] == "ИП ОБРАЗЦОВА АННА УЧЕБНОВНА"
@@ -788,7 +788,7 @@ def test_ip_fio_has_no_guillemets():
     assert parsed_org is not None
     assert parsed_org["name"] == "ООО «ОБРАЗЕЦ»"
 
-    party = _parse_party("ИП «ОБРАЗЦОВА АННА УЧЕБНОВНА»", "969600040912", is_ip=True)
+    party = _parse_party("ИП «ОБРАЗЦОВА АННА УЧЕБНОВНА»", "969600040967", is_ip=True)
     assert (party.last_name, party.first_name, party.middle_name) == ("ОБРАЗЦОВА", "АННА", "УЧЕБНОВНА")
 
 
@@ -911,3 +911,179 @@ def test_empty_contract_name_defaults_to_dogovor_teo(tmp_path, monkeypatch):
     )
     pe1_missing = {item["key"] for item in prepared["missing"]["pe1"]["fields"]}
     assert "contract.name" not in pe1_missing
+
+
+def test_old_xls_with_row6_customer_and_te_sheet_generates_three_xmls(tmp_path, monkeypatch):
+    import xlwt
+
+    monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
+    path = tmp_path / "old-row6.xls"
+    book = xlwt.Workbook()
+
+    p1 = book.add_sheet("1. Поручение")
+    p1.write(0, 4, 4400001)
+    p1.write(2, 0, "ПОРУЧЕНИЕ ЭКСПЕДИТОРУ №4400001")
+    p1.write(3, 1, "Договор ТЭО №/от")
+    p1.write(3, 2, 47)
+    p1.write(3, 3, "24.05.2021")
+    p1.write(4, 0, "17.12.2026")
+    p1.write(4, 3, "г. Образцов")
+    p1.write(5, 0, "Заказчик:")
+    p1.write(
+        5,
+        1,
+        'ООО "Образец-заказчик", Юридический адрес: 101000, г. Примерск, ул. Образцовая, д. 8 '
+        'ИНН 9696000254, КПП 969602001, ОГРН 1217800052029',
+    )
+    p1.write(5, 2, "Исполнитель (Экспедитор):")
+    p1.write(
+        5,
+        3,
+        'ООО "Образец-экспедитор", ИНН 9696000180, 101000, г. Образцов, ул. Учебная, д. 1 '
+        'Телефон: +7-000-000-00-09',
+    )
+    p1.write(10, 0, "Особые условия:")
+    p1.write(10, 1, "нет")
+    p1.write(11, 0, "1. Грузоотправитель")
+    p1.write(11, 2, "2. Грузополучатель")
+    p1.write(12, 0, "Наименование:")
+    p1.write(
+        12,
+        1,
+        'ООО "Образец-заказчик", Юридический адрес: 101000, г. Примерск, ул. Образцовая, д. 8 '
+        'ИНН 9696000254, КПП 969602001',
+    )
+    p1.write(12, 2, "Наименование:")
+    p1.write(
+        12,
+        3,
+        'ООО «Образец-получатель» 101000, Примерная область, г. Примерск, ул. Учебная, д. 2\n'
+        'ИНН 9696000328 КПП 969603001',
+    )
+    p1.write(14, 0, "Конт.лицо:")
+    p1.write(14, 1, "Образцов Иван Учебнович")
+    p1.write(15, 0, "Телефон:")
+    p1.write(15, 1, "+7-000-000-00-02")
+    p1.write(15, 2, "Телефон:")
+    p1.write(15, 3, "+7-000-000-00-04")
+    p1.write(16, 0, "Адрес погрузки:")
+    p1.write(16, 1, "101000, г. Примерск, ул. Образцовая, д. 8")
+    p1.write(16, 2, "Адрес разгрузки:")
+    p1.write(16, 3, "101000, Примерная область, г. Примерск, ул. Учебная, д. 2")
+    p1.write(17, 0, "Дата/время погрузки:")
+    p1.write(17, 1, "18.12.2026 с 11,00 до 17,00")
+    p1.write(17, 2, "Дата/время разгрузки:")
+    p1.write(17, 3, "23.12.2026 Режим 9-17")
+    p1.write(18, 0, "3. Параметры груза")
+    p1.write(19, 0, "Наименование:")
+    p1.write(19, 1, "Оборудование")
+    p1.write(19, 2, "Габариты и вес (по местам):")
+    p1.write(19, 3, "101*87*180см-200кг")
+    p1.write(20, 0, "Общий вес/объем:")
+    p1.write(20, 1, "580 кг / 4 м.куб.")
+    p1.write(21, 0, "Вид упаковки:")
+    p1.write(21, 1, "паллеты")
+    p1.write(22, 0, "Кол-во мест:")
+    p1.write(22, 1, 5)
+    p1.write(32, 0, "5. Транспорт")
+    p1.write(33, 0, "Машина:")
+    p1.write(33, 1, "КАМАЗ гос.№: А000АА77")
+    p1.write(33, 6, "КАМАЗ")
+    p1.write(34, 0, "Водитель:")
+    p1.write(34, 1, "Образцов Дмитрий Учебнович")
+    p1.write(37, 0, "Телефон:")
+    p1.write(37, 1, "+7-000-000-00-03")
+
+    te = book.add_sheet("Договор-заявка ТЭ")
+    te.write(4, 2, "Исполнитель:")
+    te.write(
+        4,
+        3,
+        "ИП Образцова Анна Учебновна; ИНН: 969600040967; ОГРНИП: 319960000000001; "
+        "Адрес: 101000, г. Образцов, ул. Учебная, д. 3; Телефон: +7-000-000-00-05",
+    )
+    te.write(6, 2, "Код в АТИ:")
+    te.write(6, 3, 12345)
+    book.save(str(path))
+
+    card = excel_to_card(str(path))
+    assert card.number == "4400001"
+    assert card.contract_name == "Договор ТЭО"
+    assert card.contract_number == "47"
+    assert card.contract_date == date(2021, 5, 24)
+    assert card.loading_time_from == "11:00"
+    assert card.unloading_time_from == "09:00"
+    assert card.unloading_time_to == "17:00"
+    assert card.consignee.name == "ООО «Образец-получатель»"
+    assert card.carrier is not None and card.carrier.inn == "969600040967"
+    assert card.vehicle_make == "КАМАЗ"
+
+    ezz = generate_ezz(card)
+    assert 'ДатВрОпер="23.12.2026T09:00:00+03:00"' in ezz
+    assert validate_xml("ezz", ezz, "windows-1251")["ok"] is True
+
+    etrn = generate_etrn(card)
+    assert 'ДатВрДостГр="23.12.2026T09:00:00+03:00"' in etrn
+    assert "<СвЗак>" in etrn
+    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
+
+
+def test_party_from_blob_trims_glued_address_without_inn_separator():
+    from epd_service.intake.common import party_from_blob
+
+    with_postal = party_from_blob(
+        "ООО «Образец» 101000, Примерная область, г. Примерск, ул. Учебная, д. 1\n"
+        "ИНН 9696000328 КПП 969603001"
+    )
+    assert with_postal["name"] == "ООО «Образец»"
+    assert with_postal["address"].startswith("101000, Примерная область")
+    assert with_postal["inn"] == "9696000328"
+
+    with_region = party_from_blob(
+        "ООО «Образец» Московская область, г. Примерск, д. 2, ИНН 9696000328"
+    )
+    assert with_region["name"] == "ООО «Образец»"
+    assert with_region["address"].startswith("Московская область")
+
+
+def test_order_text_parses_gross_weight_massa_brutto():
+    from epd_service.intake.order_parser import parse_order_text
+
+    parsed = parse_order_text(
+        "Заказчик: ООО «ПРИМЕР»\n"
+        "Адрес погрузки: Москва, ул. Тестовая, д. 1\n"
+        "Адрес выгрузки: Тверь, ул. Примерная, д. 2\n"
+        "Дата погрузки: 21.12.2026\n"
+        "Наименование груза: Картон\n"
+        "Количество мест: 18\n"
+        "Масса брутто: 12000 кг\n"
+    )
+    assert parsed["shipment"]["cargo.name"] == "Картон"
+    assert parsed["shipment"]["cargo.places"] == 18
+    assert parsed["shipment"]["cargo.weight_gross_kg"] == 12000.0
+
+
+def test_intake_warns_when_shipper_copied_from_client():
+    from epd_service.intake.assemble import prepare
+
+    copied = prepare(
+        {"parties": {"client": {"name": "ООО «ПРИМЕР»", "inn": "9696000254"}}, "shipment": {}},
+        {"counterparties": [], "drivers": []},
+        use_profile=False,
+        saved={},
+    )
+    assert "Грузоотправитель не указан — подставлен заказчик, проверьте" in copied["warnings"]
+
+    explicit = prepare(
+        {
+            "parties": {
+                "client": {"name": "ООО «ПРИМЕР»", "inn": "9696000254"},
+                "shipper": {"name": "ООО «Образец-склад»", "inn": "9696000575"},
+            },
+            "shipment": {},
+        },
+        {"counterparties": [], "drivers": []},
+        use_profile=False,
+        saved={},
+    )
+    assert "Грузоотправитель не указан — подставлен заказчик, проверьте" not in explicit["warnings"]

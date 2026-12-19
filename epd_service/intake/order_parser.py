@@ -147,7 +147,18 @@ def parse_order_text(text: str) -> dict:
     )
     shipment["cargo.name"] = _labeled_value(raw, ("груз", "наименование груза"))
     shipment["cargo.dimensions"] = _labeled_value(raw, ("габариты", "габариты груза", "размеры груза", "д×ш×в", "дхшхв"))
-    weight_text = _labeled_value(raw, ("вес/объем", "вес/объём", "общий вес", "общий вес/объем"))
+    weight_text = _labeled_value(
+        raw,
+        (
+            "вес/объем",
+            "вес/объём",
+            "общий вес",
+            "общий вес/объем",
+            "масса брутто",
+            "вес брутто",
+            "брутто",
+        ),
+    )
     weight, volume = weight_and_volume(weight_text)
     if weight is not None:
         shipment["cargo.weight_gross_kg"] = weight
@@ -250,6 +261,8 @@ def _parse_order_sheet(sheet) -> dict:
                 [f"{left}: {_as_text(left_value)}", f"{right}: {_as_text(right_value)}"]
                 + [_cell_text(sheet, row, col) for col in range(1, 6)]
             ))
+            if row == 4:
+                _apply_contract_row4(sheet, result["shipment"])
             if "кол-во" in left_fold and "тс" in left_fold:
                 count = whole_number(left_value)
                 if count:
@@ -689,6 +702,32 @@ def _apply_contact(party: dict, contact: str, phone: str = "") -> None:
         party["contact_person"] = name
     if phone or inline_phone:
         party["phone"] = phone or inline_phone
+
+
+def _apply_contract_row4(sheet, shipment: dict) -> None:
+    """Read «1. Поручение»!B4/C4/D4 when the contract sits across separate cells."""
+    from ..company_rules import junk_contract_number
+
+    b4 = _cell_text(sheet, 4, 2)
+    if not b4 or "договор" not in b4.lower():
+        return
+    c4 = sheet.cell(4, 3).value
+    d4 = sheet.cell(4, 4).value
+    if not shipment.get("contract.name"):
+        cleaned = re.sub(r"\s*№\s*/\s*от\s*$", "", b4, flags=re.IGNORECASE).strip(" ,;:")
+        if cleaned:
+            shipment["contract.name"] = cleaned
+    if c4 is not None and not shipment.get("contract.number"):
+        if isinstance(c4, float) and c4.is_integer():
+            num = str(int(c4))
+        else:
+            num = str(c4).strip()
+        if num and not junk_contract_number(num):
+            shipment["contract.number"] = num
+    if d4 is not None and not shipment.get("contract.date"):
+        parsed = parse_iso_date(d4)
+        if parsed:
+            shipment["contract.date"] = parsed.isoformat()
 
 
 def _apply_contract(shipment: dict, raw: str) -> None:

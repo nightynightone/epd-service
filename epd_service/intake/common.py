@@ -434,6 +434,16 @@ def party_from_blob(text: str) -> dict:
     )[0]
     name = re.sub(r"^для\s+оплаты\s+(?:без|с)\s+ндс\s*:?\s*", "", name, flags=re.IGNORECASE)
     name = name.strip(" ,;")
+    glued = re.search(
+        r"(?:,\s*|\s+)(?=\d{6}\b|[А-ЯЁа-яё\-]+\s+область\b)",
+        name,
+        flags=re.IGNORECASE,
+    )
+    if glued and name[: glued.start()].strip(" ,;"):
+        tail_addr = name[glued.end():].strip(" ,;")
+        name = name[: glued.start()].strip(" ,;")
+        if not address and tail_addr:
+            address = clean_party_address(tail_addr)
     inn_text = combined.group(1) if combined else (inn.group(1) if inn else "")
     kpp_text = combined.group(2) if combined else (kpp.group(1) if kpp else "")
     if not address:
