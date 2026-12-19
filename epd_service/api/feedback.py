@@ -55,6 +55,27 @@ def version_script():
     return _version_script()
 
 
+def _theme_stylesheet():
+    candidates = [
+        "/app/theme.css",
+        os.path.join(os.getcwd(), "theme.css"),
+        os.path.join(os.path.dirname(__file__), "..", "..", "theme.css"),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return FileResponse(
+                path,
+                media_type="text/css; charset=utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+    raise HTTPException(status_code=404, detail="theme stylesheet not found")
+
+
+@router.get("/theme.css", include_in_schema=False)
+def theme_stylesheet():
+    return _theme_stylesheet()
+
+
 def _public_feedback_allowed(request: Request) -> bool:
     """Work mode does not publish client data unless the operator turns the flag on."""
     if os.environ.get("EPD_ALLOW_PUBLIC_FEEDBACK", "").strip() == "1":

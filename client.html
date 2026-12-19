@@ -3,287 +3,603 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Заявка экспедитору</title>
-<style>
-  :root { color-scheme: light; }
-  body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #1c1c1c; }
-  header, main { max-width: 980px; margin: 0 auto; padding: 1rem; }
-  header { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
-  h1 { font-size: 1.35rem; margin: 0.2rem 0; }
-  h2 { font-size: 1.05rem; margin: 0 0 0.4rem; }
-  a { color: #2F5496; }
-  .card, fieldset { background: #fff; border: 1px solid #d9dee7; border-radius: 10px; padding: 0.9rem 1rem 1rem; margin: 0 0 0.9rem; }
-  legend { font-weight: 650; padding: 0 0.3rem; }
-  label { display: block; font-size: 0.86rem; margin: 0.55rem 0 0.2rem; }
-  input, select, textarea { width: 100%; box-sizing: border-box; padding: 0.45rem 0.5rem; border: 1px solid #c5c9d2; border-radius: 6px; font: inherit; background: #fff; }
-  textarea { min-height: 8rem; }
-  .row { display: flex; gap: 0.8rem; flex-wrap: wrap; }
-  .row > * { flex: 1 1 180px; }
-  button, a.button { background: #2F5496; color: #fff; border: 0; border-radius: 6px; padding: 0.65rem 1rem; font: inherit; cursor: pointer; text-decoration: none; display: inline-block; }
-  button.secondary, a.button.secondary { background: #fff; color: #2F5496; border: 1px solid #2F5496; }
-  button:disabled { opacity: 0.55; cursor: not-allowed; }
-  .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
-  .warn, .miss, .ok, .err { white-space: pre-wrap; border-radius: 8px; padding: 0.7rem 0.8rem; margin: 0.5rem 0; }
-  #download-status { flex: 1 1 100%; }
-  #download-status:empty { display: none; margin: 0; padding: 0; }
-  .warn { background: #fff8e8; color: #6d4c00; }
-  .ok { background: #e6f4ea; color: #137333; }
-  .err, .miss { background: #fdecea; color: #9b1c1c; }
-  ol { margin: 0.3rem 0 0; padding-left: 1.2rem; }
-  li { margin: 0.35rem 0; }
-  small, .hint { color: #5c6570; }
-  dl { display: grid; grid-template-columns: 11rem 1fr; gap: 0.25rem 0.8rem; margin: 0.4rem 0 0; }
-  dt { color: #5c6570; }
-  dd { margin: 0; }
-  .locked { background: #f7f8fa; }
-  @media (max-width: 640px) {
-    dl { grid-template-columns: 1fr; }
-    header, main { padding: 0.75rem; }
-  }
-</style>
+<title>Заявка экспедитору — EPD Service</title>
+<link rel="stylesheet" href="/theme.css">
 </head>
-<body>
-<header>
-  <div>
-    <h1>Заявка экспедитору</h1>
-    <small>Реквизиты и данные рейса → заявка и черновик поручения экспедитору.</small>
+<body class="epd-linear">
+<header class="app-bar">
+  <div class="app-bar-inner">
+    <div class="app-bar-left">
+      <a class="app-brand" href="/client">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect width="24" height="24" rx="6" fill="#2563EB"/>
+          <path d="M7 8.5H17M7 12H14M7 15.5H11" stroke="white" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span class="app-brand-text">EPD Service</span>
+      </a>
+      <nav class="app-nav" aria-label="Основная навигация">
+        <a class="nav-tab" href="/intake">Сборка УФЗ</a>
+        <a class="nav-tab" href="/excel">Документы из Excel</a>
+        <a class="nav-tab active" href="/client" aria-current="page">Заявка для клиента</a>
+      </nav>
+    </div>
+    <div class="app-bar-right">
+      <button type="button" class="app-bar-feedback" data-feedback>Сообщить о проблеме</button>
+    </div>
   </div>
-  <div><a class="button secondary" href="/client/sample">Скачать образец</a> <a class="button secondary" href="/client/blank">Скачать чистый бланк Excel</a></div>
 </header>
-<main>
-  <section class="card">
-    <h2>Как пользоваться</h2>
-    <ol>
+
+<main class="l-main">
+  <div class="page-header">
+    <div class="page-title-wrap">
+      <h1 class="page-title">Заявка экспедитору</h1>
+      <p class="page-subtitle">Реквизиты и данные рейса → заявка Excel и черновик поручения экспедитору (ПЭ 5.01).</p>
+    </div>
+    <div class="page-header-actions">
+      <a class="btn btn-ghost btn-sm" href="/client/sample">Скачать образец</a>
+      <a class="btn btn-ghost btn-sm" href="/client/blank">Скачать чистый бланк Excel</a>
+      <button id="howto-toggle" class="btn btn-secondary btn-sm" type="button" aria-expanded="false" aria-controls="howto-panel">Как пользоваться</button>
+    </div>
+  </div>
+
+  <section id="howto-panel" class="l-card l-card-padded howto-panel" hidden>
+    <h2 class="l-card-title">Как пользоваться</h2>
+    <ol class="howto-list">
       <li>Вставьте текст заявки или загрузите файл Excel, PDF, Word (.docx) или текст. Нажмите «Распознать» и проверьте карточку: название, ИНН, КПП, адрес, телефон, адреса и окна погрузки и выгрузки, груз, вес, объём, места, упаковку, габариты и особые условия. Реквизиты экспедитора берутся из профиля компании на сервере.</li>
       <li>Скачайте Excel и отправьте его экспедитору по вашей обычной почте. В файле лист «Заявка» для чтения и лист «ДАННЫЕ» для программы экспедитора. Лист «ДАННЫЕ» не удаляйте.</li>
-      <li>Когда у кнопки XML нет красного списка, скачайте черновик поручения экспедитору (ПЭ, форма 5.01, КНД 1110486). В Контур.Диадок загрузите этот XML как новый документ и подпишите его своей электронной подписью. Если Контур не примет файл, красная строка рядом с кнопкой показывает, каких полей не хватает.</li>
+      <li>Когда у кнопки XML нет красного списка, скачайте черновик поручения экспедитору (ПЭ, форма 5.01, КНД 1110486). В Контур.Диадок загрузите этот XML как новый документ и подпишите его своей электронной подписью. Если Контур не примет файл, список рядом с кнопкой показывает, каких полей не хватает.</li>
     </ol>
-    <p class="hint">Данные нужны только чтобы собрать файл в ответ и на сервере не хранятся. Образец заполнен вымышленными данными со словом «ПРИМЕР» — его не отправляйте.</p>
+    <p class="hint-text">Данные нужны только чтобы собрать файл в ответ и на сервере не хранятся. Образец заполнен вымышленными данными со словом «ПРИМЕР» — его не отправляйте.</p>
   </section>
 
-  <section class="card">
-    <h2>Текст или файл</h2>
-    <label for="source-text">Текст с реквизитами и данными рейса</label>
-    <textarea id="source-text" placeholder="Заказчик: …&#10;Грузоотправитель: …&#10;Грузополучатель: …&#10;Адрес погрузки: …&#10;Адрес разгрузки: …&#10;Груз: …"></textarea>
-    <div class="row">
-      <div>
-        <label for="source-file">Файл .xls, .xlsx, .pdf, .docx или .txt</label>
-        <input id="source-file" type="file" accept=".xls,.xlsx,.xlsm,.pdf,.docx,.txt,.text">
-      </div>
+  <div class="client-layout">
+    <div class="client-main-col">
+
+      <!-- Quick Fill Card -->
+      <section class="l-card">
+        <div class="l-card-header">
+          <h2 class="l-card-title">Быстрое заполнение</h2>
+          <div class="segmented-control" role="tablist" aria-label="Способ ввода заявки">
+            <button id="tab-text" class="segmented-btn active" type="button" role="tab" aria-selected="true">Текст заявки</button>
+            <button id="tab-file" class="segmented-btn" type="button" role="tab" aria-selected="false">Файл .xls / .xlsx / .pdf / .docx</button>
+          </div>
+        </div>
+        <div class="l-card-body stack-sm">
+          <div id="panel-text" class="field">
+            <label class="l-label" for="source-text">Текст с реквизитами и данными рейса</label>
+            <textarea id="source-text" class="l-textarea" placeholder="Заказчик: …&#10;Грузоотправитель: …&#10;Грузополучатель: …&#10;Адрес погрузки: …&#10;Адрес разгрузки: …&#10;Груз: …&#10;Масса брутто: …"></textarea>
+          </div>
+          <div id="panel-file" class="field is-hidden">
+            <label class="dropzone" for="source-file" id="source-dropzone">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6B7280" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span class="dropzone-title">Перетащите файл сюда или нажмите, чтобы выбрать</span>
+              <span class="dropzone-sub">Поддерживаются .xls, .xlsx, .xlsm, .pdf, .docx, .txt</span>
+              <span id="source-file-name" class="dropzone-file-name"></span>
+            </label>
+            <input id="source-file" class="sr-only-input" type="file" accept=".xls,.xlsx,.xlsm,.pdf,.docx,.txt,.text">
+          </div>
+          <div class="actions-bar">
+            <button id="clear-form" class="btn btn-ghost btn-sm" type="button">Очистить</button>
+            <div class="actions-group">
+              <button id="fill-sample" class="btn btn-secondary btn-sm" type="button">Заполнить примером</button>
+              <button id="recognize" class="btn btn-primary btn-sm" type="button">Распознать</button>
+            </div>
+          </div>
+          <div id="status"></div>
+        </div>
+      </section>
+
+      <form id="card" class="stack-md">
+        <p class="hint-text">Проверьте распознанные поля перед скачиванием. После входа пустые постоянные поля подставляются из «Значения по умолчанию» на странице сборки; здесь их можно изменить вручную.</p>
+
+        <!-- 1. Заявка и договор ТЭО -->
+        <section id="sec-order" class="l-card">
+          <div class="l-card-header">
+            <h2 class="l-card-title">1. Заявка и договор ТЭО</h2>
+          </div>
+          <div class="l-card-body stack-md">
+            <div class="grid-3">
+              <div class="field">
+                <label class="l-label" for="order-number">Номер заявки</label>
+                <input id="order-number" class="l-input tabular-nums" data-field-key="doc.number" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="l-label" for="order-date">Дата документа</label>
+                <input id="order-date" class="l-input tabular-nums" data-field-key="doc.date" type="date">
+              </div>
+              <div class="field">
+                <label class="l-label" for="route">Маршрут</label>
+                <input id="route" class="l-input" data-field-key="doc.route" autocomplete="off">
+              </div>
+            </div>
+            <div class="sub-card">
+              <h3 class="sub-card-title">Договор ТЭО</h3>
+              <div class="grid-3">
+                <div class="field">
+                  <label class="l-label" for="contract-name">Наименование</label>
+                  <input id="contract-name" class="l-input" data-field-key="contract.name" type="text" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="contract-number">Номер</label>
+                  <input id="contract-number" class="l-input tabular-nums" data-field-key="contract.number" type="text" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="contract-date">Дата</label>
+                  <input id="contract-date" class="l-input tabular-nums" data-field-key="contract.date" type="date" autocomplete="off">
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. Маршрут: Погрузка и Выгрузка -->
+        <section id="sec-route" class="l-card">
+          <div class="l-card-header">
+            <h2 class="l-card-title">2. Маршрут: Погрузка и Выгрузка</h2>
+          </div>
+          <div class="l-card-body">
+            <div class="grid-2">
+              <div class="sub-card stack-sm">
+                <h3 class="sub-card-title">Погрузка</h3>
+                <div class="field">
+                  <label class="l-label" for="load-address"><span>Адрес погрузки<span class="req-star">*</span></span></label>
+                  <input id="load-address" class="l-input" data-field-key="load.address" autocomplete="off">
+                </div>
+                <div class="grid-datetime">
+                  <div class="field">
+                    <label class="l-label" for="load-date">Дата</label>
+                    <input id="load-date" class="l-input tabular-nums" data-field-key="load.date_from" type="date">
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="load-time-from">Время с</label>
+                    <input id="load-time-from" class="l-input tabular-nums" data-field-key="load.time_from" type="time">
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="load-time-to">Время по</label>
+                    <input id="load-time-to" class="l-input tabular-nums" data-field-key="load.time_to" type="time">
+                  </div>
+                </div>
+              </div>
+
+              <div class="sub-card stack-sm">
+                <h3 class="sub-card-title">Выгрузка</h3>
+                <div class="field">
+                  <label class="l-label" for="unload-address"><span>Адрес выгрузки<span class="req-star">*</span></span></label>
+                  <input id="unload-address" class="l-input" data-field-key="unload.address" autocomplete="off">
+                </div>
+                <div class="grid-datetime">
+                  <div class="field">
+                    <label class="l-label" for="unload-date">Дата</label>
+                    <input id="unload-date" class="l-input tabular-nums" data-field-key="unload.date_from" type="date">
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="unload-time-from">Время с</label>
+                    <input id="unload-time-from" class="l-input tabular-nums" data-field-key="unload.time_from" type="time">
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="unload-time-to">Время по</label>
+                    <input id="unload-time-to" class="l-input tabular-nums" data-field-key="unload.time_to" type="time">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. Груз -->
+        <section id="sec-cargo" class="l-card">
+          <div class="l-card-header">
+            <h2 class="l-card-title">3. Груз</h2>
+          </div>
+          <div class="l-card-body stack-md">
+            <div class="field">
+              <label class="l-label" for="cargo-name"><span>Наименование груза<span class="req-star">*</span></span></label>
+              <input id="cargo-name" class="l-input" data-field-key="cargo.name" autocomplete="off">
+            </div>
+            <div class="grid-4">
+              <div class="field">
+                <label class="l-label" for="cargo-weight">Масса брутто</label>
+                <div class="input-with-suffix">
+                  <input id="cargo-weight" class="l-input tabular-nums" data-field-key="cargo.weight_gross_kg" inputmode="decimal" autocomplete="off">
+                  <span class="input-suffix">кг</span>
+                </div>
+              </div>
+              <div class="field">
+                <label class="l-label" for="cargo-weight-net">Масса нетто</label>
+                <div class="input-with-suffix">
+                  <input id="cargo-weight-net" class="l-input tabular-nums" data-field-key="cargo.weight_net_kg" type="text" autocomplete="off">
+                  <span class="input-suffix">кг</span>
+                </div>
+              </div>
+              <div class="field">
+                <label class="l-label" for="cargo-volume">Объём</label>
+                <div class="input-with-suffix">
+                  <input id="cargo-volume" class="l-input tabular-nums" data-field-key="cargo.volume_m3" inputmode="decimal" autocomplete="off">
+                  <span class="input-suffix">м³</span>
+                </div>
+              </div>
+              <div class="field">
+                <label class="l-label" for="cargo-places">Мест</label>
+                <div class="input-with-suffix">
+                  <input id="cargo-places" class="l-input tabular-nums" data-field-key="cargo.places" inputmode="numeric" autocomplete="off">
+                  <span class="input-suffix">шт</span>
+                </div>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label class="l-label" for="cargo-packaging">Упаковка</label>
+                <input id="cargo-packaging" class="l-input" data-field-key="cargo.packaging" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="l-label" for="cargo-dimensions">Габариты</label>
+                <input id="cargo-dimensions" class="l-input" data-field-key="cargo.dimensions" autocomplete="off">
+              </div>
+            </div>
+            <div class="field">
+              <label class="l-label" for="cargo-special">Особые условия</label>
+              <textarea id="cargo-special" class="l-textarea compact" data-field-key="cargo.special_conditions"></textarea>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. Участники перевозки -->
+        <section id="sec-parties" class="l-card">
+          <div class="l-card-header">
+            <h2 class="l-card-title">4. Участники перевозки</h2>
+          </div>
+          <div class="l-card-body stack-lg">
+
+            <!-- 4.1 Заказчик -->
+            <div class="stack-sm">
+              <div class="party-header">
+                <h3 class="party-title">Заказчик (плательщик)</h3>
+                <span class="badge badge-neutral">Обязательно для ПЭ</span>
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label class="l-label" for="client-name"><span>Наименование<span class="req-star">*</span></span></label>
+                  <input id="client-name" class="l-input" data-field-key="client.name" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="client-inn"><span>ИНН<span class="req-star">*</span></span></label>
+                  <input id="client-inn" class="l-input tabular-nums" data-field-key="client.inn" inputmode="numeric" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="client-kpp">КПП</label>
+                  <input id="client-kpp" class="l-input tabular-nums" data-field-key="client.kpp" inputmode="numeric" autocomplete="off">
+                </div>
+              </div>
+              <div class="field">
+                <label class="l-label" for="client-address">Адрес</label>
+                <input id="client-address" class="l-input" data-field-key="client.address" autocomplete="off">
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label class="l-label" for="client-phone">Телефон</label>
+                  <input id="client-phone" class="l-input tabular-nums" data-field-key="client.phone" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="client-email">E-mail</label>
+                  <input id="client-email" class="l-input" data-field-key="client.email" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="client-contact">Контакт</label>
+                  <input id="client-contact" class="l-input" data-field-key="client.contact_person" autocomplete="off">
+                </div>
+              </div>
+              <div class="sub-card stack-sm">
+                <h4 class="sub-card-title">ЭДО и подписант заказчика</h4>
+                <div class="grid-3">
+                  <div class="field">
+                    <label class="l-label" for="client-edo_id">ID участника ЭДО</label>
+                    <input id="client-edo_id" class="l-input font-mono-code" data-field-key="client.edo_id" type="text" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="client-signatory_fio">ФИО подписанта</label>
+                    <input id="client-signatory_fio" class="l-input" data-field-key="client.signatory_fio" type="text" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="client-signatory_position">Должность подписанта</label>
+                    <input id="client-signatory_position" class="l-input" data-field-key="client.signatory_position" type="text" autocomplete="off">
+                  </div>
+                </div>
+                <div class="grid-3">
+                  <div class="field">
+                    <label class="l-label" for="client-signatory_basis">Основание полномочий</label>
+                    <input id="client-signatory_basis" class="l-input" data-field-key="client.signatory_basis" type="text" autocomplete="off">
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="signer-status">Статус подписанта</label>
+                    <select id="signer-status" class="l-select" data-field-key="signer.status"><option value="">Выберите</option><option value="1">Без доверенности</option><option value="2">По электронной доверенности в пакете</option><option value="3">По электронной доверенности в информационной системе</option><option value="4">Реквизиты электронной доверенности переданы иначе</option><option value="5">По бумажной доверенности</option><option value="6">Иное</option></select>
+                  </div>
+                  <div class="field">
+                    <label class="l-label" for="signer-authority">Полномочия подписанта</label>
+                    <select id="signer-authority" class="l-select" data-field-key="signer.authority"><option value="">Выберите</option><option value="1">По данным электронной подписи</option><option value="2">Электронная доверенность в пакете документов</option><option value="3">Электронная доверенность в информационной системе</option><option value="4">Реквизиты электронной доверенности переданы иначе</option><option value="5">Бумажная доверенность</option><option value="6">Иное</option></select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <hr class="section-divider">
+
+            <!-- 4.2 Грузоотправитель -->
+            <div class="stack-sm">
+              <div class="party-header">
+                <h3 class="party-title">Грузоотправитель</h3>
+                <label class="toggle-row" for="copy-shipper">
+                  <span class="l-switch">
+                    <input id="copy-shipper" type="checkbox">
+                    <span class="l-slider"></span>
+                  </span>
+                  <span>Совпадает с заказчиком</span>
+                </label>
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label class="l-label" for="shipper-name"><span>Наименование<span class="req-star">*</span></span></label>
+                  <input id="shipper-name" class="l-input" data-field-key="shipper.name" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="shipper-inn"><span>ИНН<span class="req-star">*</span></span></label>
+                  <input id="shipper-inn" class="l-input tabular-nums" data-field-key="shipper.inn" inputmode="numeric" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="shipper-kpp">КПП</label>
+                  <input id="shipper-kpp" class="l-input tabular-nums" data-field-key="shipper.kpp" inputmode="numeric" autocomplete="off">
+                </div>
+              </div>
+              <div class="field">
+                <label class="l-label" for="shipper-address">Адрес</label>
+                <input id="shipper-address" class="l-input" data-field-key="shipper.address" autocomplete="off">
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label class="l-label" for="shipper-phone">Телефон</label>
+                  <input id="shipper-phone" class="l-input tabular-nums" data-field-key="shipper.phone" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="shipper-contact">Контакт</label>
+                  <input id="shipper-contact" class="l-input" data-field-key="shipper.contact_person" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="shipper-edo_id">ID участника ЭДО</label>
+                  <input id="shipper-edo_id" class="l-input font-mono-code" data-field-key="shipper.edo_id" type="text" autocomplete="off">
+                </div>
+              </div>
+            </div>
+
+            <hr class="section-divider">
+
+            <!-- 4.3 Грузополучатель -->
+            <div class="stack-sm">
+              <div class="party-header">
+                <h3 class="party-title">Грузополучатель</h3>
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label class="l-label" for="consignee-name"><span>Наименование<span class="req-star">*</span></span></label>
+                  <input id="consignee-name" class="l-input" data-field-key="consignee.name" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="consignee-inn"><span>ИНН<span class="req-star">*</span></span></label>
+                  <input id="consignee-inn" class="l-input tabular-nums" data-field-key="consignee.inn" inputmode="numeric" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="consignee-kpp">КПП</label>
+                  <input id="consignee-kpp" class="l-input tabular-nums" data-field-key="consignee.kpp" inputmode="numeric" autocomplete="off">
+                </div>
+              </div>
+              <div class="field">
+                <label class="l-label" for="consignee-address">Адрес</label>
+                <input id="consignee-address" class="l-input" data-field-key="consignee.address" autocomplete="off">
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label class="l-label" for="consignee-phone">Телефон</label>
+                  <input id="consignee-phone" class="l-input tabular-nums" data-field-key="consignee.phone" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="consignee-contact">Контакт</label>
+                  <input id="consignee-contact" class="l-input" data-field-key="consignee.contact_person" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label class="l-label" for="consignee-edo_id">ID участника ЭДО</label>
+                  <input id="consignee-edo_id" class="l-input font-mono-code" data-field-key="consignee.edo_id" type="text" autocomplete="off">
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </section>
+
+        <!-- 5. Экспедитор (collapsible) -->
+        <details id="sec-forwarder" class="l-card l-accordion">
+          <summary>
+            <div class="accordion-summary-left">
+              <span class="l-card-title">5. Экспедитор</span>
+              <span id="forwarder-badge" class="badge badge-neutral">из профиля</span>
+            </div>
+            <svg class="accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </summary>
+          <div class="accordion-body stack-sm">
+            <div class="grid-3">
+              <div class="field">
+                <label class="l-label" for="forwarder-name">Наименование</label>
+                <input id="forwarder-name" class="l-input" data-field-key="forwarder.name" type="text" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="l-label" for="forwarder-inn">ИНН</label>
+                <input id="forwarder-inn" class="l-input tabular-nums" data-field-key="forwarder.inn" type="text" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="l-label" for="forwarder-kpp">КПП</label>
+                <input id="forwarder-kpp" class="l-input tabular-nums" data-field-key="forwarder.kpp" type="text" autocomplete="off">
+              </div>
+            </div>
+            <div class="field">
+              <label class="l-label" for="forwarder-address">Адрес</label>
+              <input id="forwarder-address" class="l-input" data-field-key="forwarder.address" type="text" autocomplete="off">
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label class="l-label" for="forwarder-phone">Телефон</label>
+                <input id="forwarder-phone" class="l-input tabular-nums" data-field-key="forwarder.phone" type="text" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="l-label" for="forwarder-edo_id">ID участника ЭДО</label>
+                <input id="forwarder-edo_id" class="l-input font-mono-code" data-field-key="forwarder.edo_id" type="text" autocomplete="off">
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label class="l-label" for="forwarder-signatory_fio">ФИО представителя</label>
+                <input id="forwarder-signatory_fio" class="l-input" data-field-key="forwarder.signatory_fio" type="text" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="l-label" for="forwarder-signatory_position">Должность представителя</label>
+                <input id="forwarder-signatory_position" class="l-input" data-field-key="forwarder.signatory_position" type="text" autocomplete="off">
+              </div>
+              <div class="field">
+                <label class="l-label" for="forwarder-signatory_basis">Основание полномочий</label>
+                <input id="forwarder-signatory_basis" class="l-input" data-field-key="forwarder.signatory_basis" type="text" autocomplete="off">
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- 6. Дополнительные реквизиты ПЭ (collapsible) -->
+        <details id="sec-extra" class="l-card l-accordion">
+          <summary>
+            <div class="accordion-summary-left">
+              <span class="l-card-title">6. Дополнительные реквизиты ПЭ</span>
+              <span class="badge badge-neutral">Для XML 5.01</span>
+            </div>
+            <svg class="accordion-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"/>
+            </svg>
+          </summary>
+          <div class="accordion-body stack-sm">
+            <div class="grid-3">
+              <div class="field"><label class="l-label" for="vehicle-kind">Вид транспорта</label><select id="vehicle-kind" class="l-select" data-field-key="vehicle.kind"><option value="">Выберите</option><option value="1">Автомобильный</option><option value="2">Железнодорожный</option><option value="3">Морской</option><option value="4">Воздушный</option><option value="5">Иной</option></select></div>
+              <div class="field"><label class="l-label" for="address-country-code">Код страны адреса</label><input id="address-country-code" class="l-input font-mono-code" data-field-key="address.country_code" autocomplete="off"></div>
+              <div class="field"><label class="l-label" for="address-country-name">Страна адреса</label><input id="address-country-name" class="l-input" data-field-key="address.country_name" autocomplete="off"></div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label class="l-label" for="cargo-marking">Маркировка груза</label><input id="cargo-marking" class="l-input" data-field-key="cargo.marking" autocomplete="off"></div>
+              <div class="field"><label class="l-label" for="cargo-origin-country">Код страны происхождения</label><input id="cargo-origin-country" class="l-input font-mono-code" data-field-key="cargo.origin_country" autocomplete="off"></div>
+              <div class="field"><label class="l-label" for="cargo-origin-country-name">Страна происхождения груза</label><input id="cargo-origin-country-name" class="l-input" data-field-key="cargo.origin_country_name" autocomplete="off"></div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label class="l-label" for="doc-cargo-docs">Есть документы на груз</label><select id="doc-cargo-docs" class="l-select" data-field-key="doc.cargo_docs"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+              <div class="field"><label class="l-label" for="roles-notify-on-arrival">Уведомить о прибытии</label><select id="roles-notify-on-arrival" class="l-select" data-field-key="roles.notify_on_arrival"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+              <div class="field"><label class="l-label" for="cargo-transport-sign">Признак контейнера</label><select id="cargo-transport-sign" class="l-select" data-field-key="cargo.transport_sign"><option value="">Выберите</option><option value="0">Без контейнера</option><option value="1">В контейнере</option><option value="2">Порожний контейнер</option></select></div>
+            </div>
+            <div class="grid-3">
+              <div class="field"><label class="l-label" for="cargo-dangerous">Опасный груз</label><select id="cargo-dangerous" class="l-select" data-field-key="cargo.dangerous"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+              <div class="field"><label class="l-label" for="cargo-restricted">Изъятые или ограниченные вещества</label><select id="cargo-restricted" class="l-select" data-field-key="cargo.restricted"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+              <div class="field"><label class="l-label" for="cargo-state-system">Учет в государственной системе</label><select id="cargo-state-system" class="l-select" data-field-key="cargo.state_system"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option><option value="2">Не подлежит учету</option></select></div>
+            </div>
+            <div class="grid-2">
+              <div class="field"><label class="l-label" for="cargo-has-packaging">Есть упаковка</label><select id="cargo-has-packaging" class="l-select" data-field-key="cargo.has_packaging"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+              <div class="field"><label class="l-label" for="cargo-has-hs-code">Есть код ТН ВЭД</label><select id="cargo-has-hs-code" class="l-select" data-field-key="cargo.has_hs_code"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
+            </div>
+          </div>
+        </details>
+      </form>
     </div>
-    <div class="actions">
-      <button id="recognize" type="button">Распознать</button>
-    </div>
-    <div id="status"></div>
-  </section>
 
-  <form id="card" class="card">
-    <h2>Проверьте заявку</h2>
-    <p class="hint">После входа пустые постоянные поля, например упаковка, подставляются из «Значения по умолчанию» на странице сборки. В демонстрации сохранённые значения не подставляются. Их можно изменить здесь.</p>
-    <div class="row">
-      <div>
-        <label for="order-number">Номер заявки</label>
-        <input id="order-number" data-field-key="doc.number" autocomplete="off">
+    <!-- Sticky Right Sidebar (collapses cleanly below on mobile/tablet) -->
+    <aside class="client-side-col" aria-label="Статус и скачивание документов">
+      <div class="l-card l-card-padded stack-sm">
+        <div class="party-header" style="margin-bottom:0">
+          <h3 class="party-title">Заявка Excel (.xlsx)</h3>
+          <span class="badge badge-success">Готово</span>
+        </div>
+        <p class="hint-text">Листы «Заявка» и «ДАННЫЕ» — можно скачать сразу и отправить экспедитору.</p>
+        <button id="excel" class="btn btn-secondary btn-full" type="button">Скачать заявку Excel</button>
       </div>
-      <div>
-        <label for="order-date">Дата документа</label>
-        <input id="order-date" data-field-key="doc.date" type="date">
-      </div>
-      <div>
-        <label for="route">Маршрут</label>
-        <input id="route" data-field-key="doc.route" autocomplete="off">
-      </div>
-    </div>
 
-    <fieldset>
-      <legend>Договор ТЭО</legend>
-      <div class="row">
-        <div><label for="contract-name">Наименование</label><input id="contract-name" data-field-key="contract.name" type="text" autocomplete="off"></div>
-        <div><label for="contract-number">Номер</label><input id="contract-number" data-field-key="contract.number" type="text" autocomplete="off"></div>
-        <div><label for="contract-date">Дата</label><input id="contract-date" data-field-key="contract.date" type="date" autocomplete="off"></div>
+      <div class="l-card l-card-padded stack-sm">
+        <div class="party-header" style="margin-bottom:0">
+          <h3 class="party-title">Черновик ПЭ (XML 5.01)</h3>
+          <span id="pe-badge" class="badge badge-warning tabular-nums">Проверьте поля</span>
+        </div>
+        <p class="hint-text">ПЭ скачивается после заполнения обязательных полей. Кликните по полю, чтобы перейти к нему.</p>
+        <div id="download-status"></div>
+        <div id="doc-ready" class="hint-text"></div>
+        <button id="xml" class="btn btn-primary btn-full" type="button">Скачать ПЭ</button>
       </div>
-    </fieldset>
 
-    <fieldset>
-      <legend>Заказчик (плательщик)</legend>
-      <div class="row">
-        <div><label for="client-name">Наименование</label><input id="client-name" data-field-key="client.name" autocomplete="off"></div>
-        <div><label for="client-inn">ИНН</label><input id="client-inn" data-field-key="client.inn" inputmode="numeric" autocomplete="off"></div>
-        <div><label for="client-kpp">КПП</label><input id="client-kpp" data-field-key="client.kpp" inputmode="numeric" autocomplete="off"></div>
+      <div class="l-card l-card-padded stack-sm">
+        <span class="l-label" style="text-transform:uppercase;letter-spacing:.04em">Быстрый переход</span>
+        <div class="quick-nav-list">
+          <a class="quick-nav-link" href="#sec-order">1. Заявка</a>
+          <a class="quick-nav-link" href="#sec-route">2. Маршрут</a>
+          <a class="quick-nav-link" href="#sec-cargo">3. Груз</a>
+          <a class="quick-nav-link" href="#sec-parties">4. Участники</a>
+          <a class="quick-nav-link" href="#sec-forwarder">5. Экспедитор</a>
+          <a class="quick-nav-link" href="#sec-extra">6. Доп. реквизиты</a>
+        </div>
+        <div class="sidebar-note">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          <span>Данные не хранятся на сервере</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm btn-full" data-feedback>Сообщить о проблеме</button>
       </div>
-      <label for="client-address">Адрес</label>
-      <input id="client-address" data-field-key="client.address" autocomplete="off">
-      <div class="row">
-        <div><label for="client-phone">Телефон</label><input id="client-phone" data-field-key="client.phone" autocomplete="off"></div>
-        <div><label for="client-email">E-mail</label><input id="client-email" data-field-key="client.email" autocomplete="off"></div>
-        <div><label for="client-contact">Контакт</label><input id="client-contact" data-field-key="client.contact_person" autocomplete="off"></div>
-      </div>
-      <div class="row">
-        <div><label for="client-edo_id">ID участника ЭДО</label><input id="client-edo_id" data-field-key="client.edo_id" type="text" autocomplete="off"></div>
-        <div><label for="client-signatory_fio">ФИО подписанта</label><input id="client-signatory_fio" data-field-key="client.signatory_fio" type="text" autocomplete="off"></div>
-        <div><label for="client-signatory_position">Должность подписанта</label><input id="client-signatory_position" data-field-key="client.signatory_position" type="text" autocomplete="off"></div>
-        <div><label for="client-signatory_basis">Основание полномочий</label><input id="client-signatory_basis" data-field-key="client.signatory_basis" type="text" autocomplete="off"></div>
-        <div><label for="signer-status">Статус подписанта</label><select id="signer-status" data-field-key="signer.status"><option value="">Выберите</option><option value="1">Без доверенности</option><option value="2">По электронной доверенности в пакете</option><option value="3">По электронной доверенности в информационной системе</option><option value="4">Реквизиты электронной доверенности переданы иначе</option><option value="5">По бумажной доверенности</option><option value="6">Иное</option></select></div>
-        <div><label for="signer-authority">Полномочия подписанта</label><select id="signer-authority" data-field-key="signer.authority"><option value="">Выберите</option><option value="1">По данным электронной подписи</option><option value="2">Электронная доверенность в пакете документов</option><option value="3">Электронная доверенность в информационной системе</option><option value="4">Реквизиты электронной доверенности переданы иначе</option><option value="5">Бумажная доверенность</option><option value="6">Иное</option></select></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Грузоотправитель</legend>
-      <button id="copy-shipper" class="secondary" type="button">Совпадает с заказчиком</button>
-      <div class="row">
-        <div><label for="shipper-name">Наименование</label><input id="shipper-name" data-field-key="shipper.name" autocomplete="off"></div>
-        <div><label for="shipper-inn">ИНН</label><input id="shipper-inn" data-field-key="shipper.inn" inputmode="numeric" autocomplete="off"></div>
-        <div><label for="shipper-kpp">КПП</label><input id="shipper-kpp" data-field-key="shipper.kpp" inputmode="numeric" autocomplete="off"></div>
-      </div>
-      <label for="shipper-address">Адрес</label>
-      <input id="shipper-address" data-field-key="shipper.address" autocomplete="off">
-      <div class="row">
-        <div><label for="shipper-phone">Телефон</label><input id="shipper-phone" data-field-key="shipper.phone" autocomplete="off"></div>
-        <div><label for="shipper-contact">Контакт</label><input id="shipper-contact" data-field-key="shipper.contact_person" autocomplete="off"></div>
-      </div>
-      <div class="row">
-        <div><label for="shipper-edo_id">ID участника ЭДО</label><input id="shipper-edo_id" data-field-key="shipper.edo_id" type="text" autocomplete="off"></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Грузополучатель</legend>
-      <div class="row">
-        <div><label for="consignee-name">Наименование</label><input id="consignee-name" data-field-key="consignee.name" autocomplete="off"></div>
-        <div><label for="consignee-inn">ИНН</label><input id="consignee-inn" data-field-key="consignee.inn" inputmode="numeric" autocomplete="off"></div>
-        <div><label for="consignee-kpp">КПП</label><input id="consignee-kpp" data-field-key="consignee.kpp" inputmode="numeric" autocomplete="off"></div>
-      </div>
-      <label for="consignee-address">Адрес</label>
-      <input id="consignee-address" data-field-key="consignee.address" autocomplete="off">
-      <div class="row">
-        <div><label for="consignee-phone">Телефон</label><input id="consignee-phone" data-field-key="consignee.phone" autocomplete="off"></div>
-        <div><label for="consignee-contact">Контакт</label><input id="consignee-contact" data-field-key="consignee.contact_person" autocomplete="off"></div>
-      </div>
-      <div class="row">
-        <div><label for="consignee-edo_id">ID участника ЭДО</label><input id="consignee-edo_id" data-field-key="consignee.edo_id" type="text" autocomplete="off"></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Экспедитор</legend>
-      <div class="row">
-        <div><label for="forwarder-name">Наименование</label><input id="forwarder-name" data-field-key="forwarder.name" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-inn">ИНН</label><input id="forwarder-inn" data-field-key="forwarder.inn" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-kpp">КПП</label><input id="forwarder-kpp" data-field-key="forwarder.kpp" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-address">Адрес</label><input id="forwarder-address" data-field-key="forwarder.address" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-phone">Телефон</label><input id="forwarder-phone" data-field-key="forwarder.phone" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-edo_id">ID участника ЭДО</label><input id="forwarder-edo_id" data-field-key="forwarder.edo_id" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-signatory_fio">ФИО представителя</label><input id="forwarder-signatory_fio" data-field-key="forwarder.signatory_fio" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-signatory_position">Должность представителя</label><input id="forwarder-signatory_position" data-field-key="forwarder.signatory_position" type="text" autocomplete="off"></div>
-        <div><label for="forwarder-signatory_basis">Основание полномочий</label><input id="forwarder-signatory_basis" data-field-key="forwarder.signatory_basis" type="text" autocomplete="off"></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Погрузка</legend>
-      <label for="load-address">Адрес погрузки</label>
-      <input id="load-address" data-field-key="load.address" autocomplete="off">
-      <div class="row">
-        <div><label for="load-date">Дата</label><input id="load-date" data-field-key="load.date_from" type="date"></div>
-        <div><label for="load-time-from">Время с</label><input id="load-time-from" data-field-key="load.time_from" type="time"></div>
-        <div><label for="load-time-to">Время по</label><input id="load-time-to" data-field-key="load.time_to" type="time"></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Выгрузка</legend>
-      <label for="unload-address">Адрес выгрузки</label>
-      <input id="unload-address" data-field-key="unload.address" autocomplete="off">
-      <div class="row">
-        <div><label for="unload-date">Дата</label><input id="unload-date" data-field-key="unload.date_from" type="date"></div>
-        <div><label for="unload-time-from">Время с</label><input id="unload-time-from" data-field-key="unload.time_from" type="time"></div>
-        <div><label for="unload-time-to">Время по</label><input id="unload-time-to" data-field-key="unload.time_to" type="time"></div>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Груз</legend>
-      <label for="cargo-name">Наименование</label>
-      <input id="cargo-name" data-field-key="cargo.name" autocomplete="off">
-      <div class="row">
-        <div><label for="cargo-weight">Масса брутто, кг</label><input id="cargo-weight" data-field-key="cargo.weight_gross_kg" inputmode="decimal" autocomplete="off"></div>
-        <div><label for="cargo-weight-net">Масса нетто, кг</label><input id="cargo-weight-net" data-field-key="cargo.weight_net_kg" type="text" autocomplete="off"></div>
-        <div><label for="cargo-volume">Объём, м³</label><input id="cargo-volume" data-field-key="cargo.volume_m3" inputmode="decimal" autocomplete="off"></div>
-        <div><label for="cargo-places">Мест</label><input id="cargo-places" data-field-key="cargo.places" inputmode="numeric" autocomplete="off"></div>
-      </div>
-      <div class="row">
-        <div><label for="cargo-packaging">Упаковка</label><input id="cargo-packaging" data-field-key="cargo.packaging" autocomplete="off"></div>
-        <div><label for="cargo-dimensions">Габариты</label><input id="cargo-dimensions" data-field-key="cargo.dimensions" autocomplete="off"></div>
-      </div>
-      <label for="cargo-special">Особые условия</label>
-      <textarea id="cargo-special" data-field-key="cargo.special_conditions" style="min-height:3.2rem"></textarea>
-    </fieldset>
-
-    <fieldset>
-      <legend>Дополнительные реквизиты ПЭ</legend>
-      <div class="row">
-        <div><label for="vehicle-kind">Вид транспорта</label><select id="vehicle-kind" data-field-key="vehicle.kind"><option value="">Выберите</option><option value="1">Автомобильный</option><option value="2">Железнодорожный</option><option value="3">Морской</option><option value="4">Воздушный</option><option value="5">Иной</option></select></div>
-        <div><label for="address-country-code">Код страны адреса</label><input id="address-country-code" data-field-key="address.country_code" autocomplete="off"></div>
-        <div><label for="address-country-name">Страна адреса</label><input id="address-country-name" data-field-key="address.country_name" autocomplete="off"></div>
-      </div>
-      <div class="row">
-        <div><label for="cargo-marking">Маркировка груза</label><input id="cargo-marking" data-field-key="cargo.marking" autocomplete="off"></div>
-        <div><label for="cargo-origin-country">Код страны происхождения</label><input id="cargo-origin-country" data-field-key="cargo.origin_country" autocomplete="off"></div>
-        <div><label for="cargo-origin-country-name">Страна происхождения груза</label><input id="cargo-origin-country-name" data-field-key="cargo.origin_country_name" autocomplete="off"></div>
-      </div>
-      <div class="row">
-        <div><label for="doc-cargo-docs">Есть документы на груз</label><select id="doc-cargo-docs" data-field-key="doc.cargo_docs"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
-        <div><label for="roles-notify-on-arrival">Уведомить о прибытии</label><select id="roles-notify-on-arrival" data-field-key="roles.notify_on_arrival"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
-        <div><label for="cargo-transport-sign">Признак контейнера</label><select id="cargo-transport-sign" data-field-key="cargo.transport_sign"><option value="">Выберите</option><option value="0">Без контейнера</option><option value="1">В контейнере</option><option value="2">Порожний контейнер</option></select></div>
-      </div>
-      <div class="row">
-        <div><label for="cargo-dangerous">Опасный груз</label><select id="cargo-dangerous" data-field-key="cargo.dangerous"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
-        <div><label for="cargo-restricted">Изъятые или ограниченные вещества</label><select id="cargo-restricted" data-field-key="cargo.restricted"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
-        <div><label for="cargo-state-system">Учет в государственной системе</label><select id="cargo-state-system" data-field-key="cargo.state_system"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option><option value="2">Не подлежит учету</option></select></div>
-      </div>
-      <div class="row">
-        <div><label for="cargo-has-packaging">Есть упаковка</label><select id="cargo-has-packaging" data-field-key="cargo.has_packaging"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
-        <div><label for="cargo-has-hs-code">Есть код ТН ВЭД</label><select id="cargo-has-hs-code" data-field-key="cargo.has_hs_code"><option value="">Выберите</option><option value="0">Нет</option><option value="1">Да</option></select></div>
-      </div>
-    </fieldset>
-
-    <div class="actions">
-      <button id="excel" type="button">Скачать заявку Excel</button>
-      <button id="xml" class="secondary" type="button">Скачать ПЭ</button>
-      <button type="button" class="secondary" data-feedback>Сообщить о проблеме</button>
-      <div id="download-status"></div>
-    </div>
-    <div id="doc-ready" class="hint"></div>
-    <p class="hint">Excel можно скачать сразу и отправить экспедитору. ПЭ скачивается после проверки обязательных полей.</p>
-  </form>
+    </aside>
+  </div>
 </main>
+
 <script>
 const PARTY_INPUTS = ["name", "inn", "kpp", "address", "phone", "email", "contact_person", "edo_id", "signatory_fio", "signatory_position", "signatory_basis"];
 const ROLES = ["client", "shipper", "consignee", "forwarder"];
 const SHIPMENT_FIELDS = Array.from(document.querySelectorAll("#card [data-field-key]"))
   .filter((node) => !ROLES.includes(node.dataset.fieldKey.split(".")[0])
-    && node.id !== "order-number" && node.id !== "order-date")
+    && node.dataset.fieldKey !== "doc.number"
+    && node.dataset.fieldKey !== "doc.date")
   .map((node) => [node.dataset.fieldKey, node.id]);
+
 const REQUIRED = [
-  ["doc.number", "Номер поручения / заявки", () => valueOf("order-number")],
-  ["doc.date", "Дата документа", () => valueOf("order-date")],
-  ["client.name", "Заказчик: Наименование", () => valueOf("client-name")],
+  ["client.name", "Заказчик: наименование", () => valueOf("client-name")],
   ["client.inn", "Заказчик: ИНН", () => valueOf("client-inn")],
   ["client.kpp", "Заказчик: КПП", () => valueOf("client-kpp"), () => kppNeeded("client")],
-  ["forwarder.name", "Экспедитор: Наименование", () => valueOf("forwarder-name")],
-  ["forwarder.inn", "Экспедитор: ИНН", () => valueOf("forwarder-inn")],
-  ["forwarder.kpp", "Экспедитор: КПП", () => valueOf("forwarder-kpp"), () => kppNeeded("forwarder")],
-  ["shipper.name", "Грузоотправитель: Наименование", () => valueOf("shipper-name")],
+  ["shipper.name", "Грузоотправитель: наименование", () => valueOf("shipper-name")],
   ["shipper.inn", "Грузоотправитель: ИНН", () => valueOf("shipper-inn")],
   ["shipper.kpp", "Грузоотправитель: КПП", () => valueOf("shipper-kpp"), () => kppNeeded("shipper")],
-  ["consignee.name", "Грузополучатель: Наименование", () => valueOf("consignee-name")],
+  ["consignee.name", "Грузополучатель: наименование", () => valueOf("consignee-name")],
   ["consignee.inn", "Грузополучатель: ИНН", () => valueOf("consignee-inn")],
   ["consignee.kpp", "Грузополучатель: КПП", () => valueOf("consignee-kpp"), () => kppNeeded("consignee")],
+  ["forwarder.name", "Экспедитор: наименование", () => valueOf("forwarder-name")],
+  ["forwarder.inn", "Экспедитор: ИНН", () => valueOf("forwarder-inn")],
+  ["forwarder.kpp", "Экспедитор: КПП", () => valueOf("forwarder-kpp"), () => kppNeeded("forwarder")],
   ["load.address", "Адрес погрузки", () => valueOf("load-address")],
   ["unload.address", "Адрес выгрузки", () => valueOf("unload-address")],
   ["cargo.name", "Наименование груза", () => valueOf("cargo-name")]
 ];
+
+const SAMPLE_TEXT = [
+  "Номер заявки: ПРИМЕР-101",
+  "Дата документа: 19.12.2026",
+  "Заказчик: ООО «ПРИМЕР-ЗАКАЗЧИК», адрес: г. Примерск, ул. Образцовая, д. 1",
+  "Грузополучатель: ООО «ПРИМЕР-ПОЛУЧАТЕЛЬ», адрес: г. Образцов, ул. Учебная, д. 5",
+  "Адрес погрузки: г. Примерск, склад № 1, 20.12.2026, с 09:00 до 17:00",
+  "Адрес разгрузки: г. Образцов, ул. Учебная, д. 5, 22.12.2026, с 10:00 до 18:00",
+  "Груз: оборудование промышленное в ящиках",
+  "Масса брутто: 12000 кг",
+  "Объём: 40 м3",
+  "Мест: 12",
+  "Упаковка: деревянные ящики"
+].join("\n");
 
 const state = {
   extra: {},
@@ -353,8 +669,16 @@ function isoDate(value) {
 
 function lockForwarder(locked) {
   ["name", "inn", "kpp", "address", "phone"].forEach((field) => {
-    document.getElementById("forwarder-" + field).readOnly = Boolean(locked);
+    const node = document.getElementById("forwarder-" + field);
+    if (node) node.readOnly = Boolean(locked);
   });
+}
+
+function updateForwarderBadge() {
+  const badge = document.getElementById("forwarder-badge");
+  if (!badge) return;
+  const name = valueOf("forwarder-name");
+  badge.textContent = name ? (name + " · из профиля") : "из профиля";
 }
 
 function fill(order) {
@@ -373,6 +697,7 @@ function fill(order) {
   SHIPMENT_FIELDS.forEach(([key, id]) => {
     setInput(id, key.endsWith(".date") || key.endsWith(".date_from") ? isoDate(state.extra[key]) : state.extra[key]);
   });
+  updateForwarderBadge();
   renderWarnings(order.warnings || []);
   renderDocumentStatus(order);
   applyCompanyDefaults();
@@ -425,6 +750,18 @@ function renderDocumentStatus(order) {
   });
 }
 
+function updatePeBadge(count) {
+  const badge = document.getElementById("pe-badge");
+  if (!badge) return;
+  if (!count) {
+    badge.className = "badge badge-success tabular-nums";
+    badge.textContent = "Готово";
+  } else {
+    badge.className = "badge badge-warning tabular-nums";
+    badge.textContent = "Не хватает: " + count;
+  }
+}
+
 function showDownload(kind, text, file, missing) {
   const box = document.getElementById("download-status");
   if (kind === "err") window.epdLastProblem = text;
@@ -451,9 +788,10 @@ function showDownload(kind, text, file, missing) {
 }
 
 function refreshMissing() {
+  const items = missingItems();
+  updatePeBadge(items.length);
   const box = document.getElementById("download-status");
   if (box.dataset.auto === "0") return;
-  const items = missingItems();
   if (!items.length) {
     if (box.dataset.auto === "1") {
       box.textContent = "";
@@ -464,7 +802,7 @@ function refreshMissing() {
   }
   box.className = "err";
   box.textContent = "";
-  box.appendChild(document.createTextNode("Для поручения экспедитору (ПЭ) не хватает. XML пока не собрать."));
+  const heading = document.createElement("span"); heading.className = "missing-heading"; heading.textContent = "Для поручения экспедитору (ПЭ) не хватает:"; box.appendChild(heading);
   items.forEach((item) => box.appendChild(placeButton(item[1].replace(": ", " → "), item[0])));
   box.dataset.auto = "1";
 }
@@ -514,6 +852,99 @@ async function download(url, fallbackName) {
   return { name: filename, url: objectUrl };
 }
 
+function copyClientToShipper() {
+  PARTY_INPUTS.forEach((field) => {
+    const source = document.getElementById("client-" + (field === "contact_person" ? "contact" : field));
+    const target = document.getElementById("shipper-" + (field === "contact_person" ? "contact" : field));
+    if (source && target) target.value = source.value;
+  });
+  state.partyExtra.shipper = Object.assign({}, state.partyExtra.client || {});
+  document.getElementById("download-status").dataset.auto = "1";
+  refreshMissing();
+}
+
+// UI tabs & collapsible "Как пользоваться"
+const tabText = document.getElementById("tab-text");
+const tabFile = document.getElementById("tab-file");
+const panelText = document.getElementById("panel-text");
+const panelFile = document.getElementById("panel-file");
+
+function selectInputTab(mode) {
+  const isText = mode === "text";
+  tabText.classList.toggle("active", isText);
+  tabText.setAttribute("aria-selected", String(isText));
+  tabFile.classList.toggle("active", !isText);
+  tabFile.setAttribute("aria-selected", String(!isText));
+  panelText.classList.toggle("is-hidden", !isText);
+  panelFile.classList.toggle("is-hidden", isText);
+}
+
+tabText.addEventListener("click", () => selectInputTab("text"));
+tabFile.addEventListener("click", () => selectInputTab("file"));
+
+const howtoToggle = document.getElementById("howto-toggle");
+const howtoPanel = document.getElementById("howto-panel");
+howtoToggle.addEventListener("click", () => {
+  const open = howtoPanel.hasAttribute("hidden");
+  if (open) howtoPanel.removeAttribute("hidden");
+  else howtoPanel.setAttribute("hidden", "");
+  howtoToggle.setAttribute("aria-expanded", String(open));
+});
+
+// File dropzone indicator & drag-n-drop
+const fileInput = document.getElementById("source-file");
+const fileNameLabel = document.getElementById("source-file-name");
+const dropzone = document.getElementById("source-dropzone");
+
+function showSelectedFile() {
+  const file = fileInput.files && fileInput.files[0];
+  fileNameLabel.textContent = file ? ("Выбран файл: " + file.name) : "";
+}
+
+fileInput.addEventListener("change", showSelectedFile);
+dropzone.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  dropzone.classList.add("dragover");
+});
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (event) => {
+  event.preventDefault();
+  dropzone.classList.remove("dragover");
+  if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+    fileInput.files = event.dataTransfer.files;
+    showSelectedFile();
+  }
+});
+
+// Quick Fill buttons: Очистить / Заполнить примером / Распознать
+document.getElementById("clear-form").addEventListener("click", () => {
+  setInput("source-text", "");
+  fileInput.value = "";
+  showSelectedFile();
+  document.getElementById("card").reset();
+  state.extra = {};
+  Object.keys(state.partyExtra).forEach((role) => {
+    if (role !== "forwarder") delete state.partyExtra[role];
+  });
+  const fw = state.partyExtra.forwarder;
+  if (fw) {
+    PARTY_INPUTS.forEach((field) => setInput("forwarder-" + field, fw[field] || ""));
+  }
+  const st = document.getElementById("status");
+  st.textContent = "";
+  st.className = "";
+  document.getElementById("doc-ready").textContent = "";
+  const box = document.getElementById("download-status");
+  box.dataset.auto = "1";
+  refreshMissing();
+});
+
+document.getElementById("fill-sample").addEventListener("click", () => {
+  selectInputTab("text");
+  setInput("source-text", SAMPLE_TEXT);
+  document.getElementById("source-text").focus();
+});
+
 document.getElementById("recognize").addEventListener("click", async () => {
   const button = document.getElementById("recognize");
   button.disabled = true;
@@ -533,7 +964,7 @@ document.getElementById("recognize").addEventListener("click", async () => {
       status.className = "ok";
       status.textContent = "Проверьте поля.";
     }
-    document.getElementById("card").scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("sec-order").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     status.className = "err";
     status.textContent = error.message || String(error);
@@ -542,18 +973,18 @@ document.getElementById("recognize").addEventListener("click", async () => {
   }
 });
 
-document.getElementById("copy-shipper").addEventListener("click", () => {
-  PARTY_INPUTS.forEach((field) => {
-    const source = document.getElementById("client-" + (field === "contact_person" ? "contact" : field));
-    const target = document.getElementById("shipper-" + (field === "contact_person" ? "contact" : field));
-    if (source && target) target.value = source.value;
-  });
-  state.partyExtra.shipper = Object.assign({}, state.partyExtra.client || {});
-  document.getElementById("download-status").dataset.auto = "1";
-  refreshMissing();
+const copyShipperNode = document.getElementById("copy-shipper");
+copyShipperNode.addEventListener("change", () => {
+  if (copyShipperNode.checked) copyClientToShipper();
 });
 
-document.getElementById("card").addEventListener("input", () => {
+document.getElementById("card").addEventListener("input", (event) => {
+  if (copyShipperNode.checked && event.target && String(event.target.id || "").startsWith("client-")) {
+    copyClientToShipper();
+  }
+  if (event.target && event.target.id === "forwarder-name") {
+    updateForwarderBadge();
+  }
   document.getElementById("download-status").dataset.auto = "1";
   document.getElementById("doc-ready").textContent = "";
   refreshMissing();
@@ -614,9 +1045,12 @@ fetch("/client/forwarder")
     state.partyExtra.forwarder = data.party;
     lockForwarder(!data.demo);
     PARTY_INPUTS.forEach((field) => setInput("forwarder-" + field, data.party[field]));
+    updateForwarderBadge();
     refreshMissing();
   })
   .catch(() => {});
+
+refreshMissing();
 </script>
 <script src="/feedback.js"></script>
 <script src="/version.js"></script>

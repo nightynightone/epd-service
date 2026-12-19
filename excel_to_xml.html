@@ -37,8 +37,27 @@
   summary { cursor: pointer; color: #5c6570; }
   code { font-size: 13px; }
 </style>
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
+<div class="app-bar">
+  <div class="app-bar-inner">
+    <div class="app-bar-left">
+      <a class="app-brand" href="/excel">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect width="24" height="24" rx="6" fill="#2563EB"/>
+          <path d="M7 8.5H17M7 12H14M7 15.5H11" stroke="white" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <span class="app-brand-text">EPD Service</span>
+      </a>
+      <nav class="app-nav" aria-label="Основная навигация">
+        <a class="nav-tab" href="/intake">Сборка УФЗ</a>
+        <a class="nav-tab active" href="/excel" aria-current="page">Документы из Excel</a>
+        <a class="nav-tab" href="/client">Заявка для клиента</a>
+      </nav>
+    </div>
+  </div>
+</div>
 <header>
   <div>
     <h1>Документы из Excel-заявки</h1>
