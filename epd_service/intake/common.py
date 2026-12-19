@@ -349,7 +349,10 @@ def format_forwarder_requisites(party: dict | None) -> str:
         parts.append(name)
     if inn:
         parts.append(f"ИНН {inn}")
-    place = ", ".join(item for item in (index, address) if item)
+    if index and address and re.match(rf"^\s*{re.escape(index)}(?:\D|$)", address):
+        place = address
+    else:
+        place = ", ".join(item for item in (index, address) if item)
     if place:
         parts.append(place)
     line = ", ".join(parts)

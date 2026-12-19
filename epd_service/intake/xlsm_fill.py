@@ -10,6 +10,7 @@ Excel having to calculate the book.
 from __future__ import annotations
 
 import io
+import math
 import re
 import zipfile
 from datetime import date, datetime
@@ -99,6 +100,7 @@ _SAMPLE_LITERALS = (
     ("Договор-заявка ТЭ", "B5"),
     ("Договор-заявка ТЭ", "B6"),
     ("Договор-заявка ТЭ", "B7"),
+    ("Договор-заявка ТЭ", "D7"),
     ("Договор-заявка ТЭ", "B11"),
     ("Договор-заявка ТЭ", "D4"),
     ("Договор-заявка ТЭ", "D43"),
@@ -192,7 +194,7 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
     files[paths["ДАННЫЕ"]] = data_xml.encode("utf-8")
 
     files[paths["Контрагенты"]] = _write_directory(
-        files[paths["Контрагенты"]].decode("utf-8"),
+        _ensure_counterparty_ati_column(files[paths["Контрагенты"]].decode("utf-8")),
         spec.get("parties") or [],
         COUNTERPARTY_COLUMNS,
     ).encode("utf-8")
@@ -222,8 +224,10 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
         ).encode("utf-8")
 
     # Sample literals first, so formulas that point at them cache the new text.
+    _patch_template_sheets(files, paths)
     _write_sample_literals(files, paths, values, spec.get("parties") or [])
     _write_print_caches(files, paths, layout)
+    _fit_carrier_header_rows(files, paths)
     _scrub_texts(files, spec.get("drop_texts") or [])
 
     buffer = io.BytesIO()
@@ -426,6 +430,7 @@ def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, par
         ("4. ТН стр.1-2", "B13"): format_client_requisites(shipper),
         ("Договор-заявка ТЭ", "B5"): forwarder_line,
         ("Договор-заявка ТЭ", "B7"): forwarder.get("ati_code") or "",
+        ("Договор-заявка ТЭ", "D7"): carrier.get("ati_code") or "",
         ("Договор-заявка ТЭ", "D4"): city,
         ("Договор-заявка ТЭ", "D43"): carrier_signer,
         ("Договор-заявка ИПК", "B5"): forwarder_line,
@@ -570,9 +575,12 @@ def _xml_text(value) -> str:
 
 def _write_directory(xml: str, records: list[dict], columns) -> str:
     for index, record in enumerate(records, start=2):
+        fallback_style = _style_of(xml, f"W{index}") or _style_of(xml, f"A{index}")
         for letter, field in columns:
             coord = f"{letter}{index}"
-            xml = _replace_cell(xml, coord, _literal_element(coord, _style_of(xml, coord), _directory_value(field, record.get(field))))
+            style = _style_of(xml, coord) or fallback_style
+            element = _literal_element(coord, style, _directory_value(field, record.get(field)))
+            xml = _upsert_cell_in_row(xml, index, coord, element)
     return _clear_directory_tail(xml, columns, len(records) + 2)
 
 
@@ -641,3 +649,143 @@ def _style_of(xml: str, coord: str) -> str:
 def _style_of_element(element: str) -> str:
     match = re.search(r'\ss="(\d+)"', element)
     return match.group(1) if match else ""
+
+
+def _ensure_counterparty_ati_column(xml: str) -> str:
+    """Add column Y («Код АТИ») to «Контрагенты» when the template stops at X."""
+    if _cell_xml(xml, "Y1") is None:
+        header_style = _style_of(xml, "X1")
+        xml = _upsert_cell_in_row(xml, 1, "Y1", _literal_element("Y1", header_style, "Код АТИ"))
+    xml = re.sub(r'(<dimension ref="A1:)X(\d+"/>)', r'\g<1>Y\2"/>', xml, count=1)
+    return xml
+
+
+def _upsert_cell_in_row(xml: str, row: int, coord: str, element: str) -> str:
+    if _cell_xml(xml, coord) is not None:
+        return _replace_cell(xml, coord, element)
+    pattern = re.compile(rf'(<row r="{row}"[^>]*>)(.*?)(</row>)', re.DOTALL)
+    updated, count = pattern.subn(lambda m: m.group(1) + m.group(2) + element + m.group(3), xml, count=1)
+    if count != 1:
+        raise ValueError(f"В шаблоне нет строки {row} для ячейки {coord}")
+    return updated
+
+
+def _patch_template_sheets(files: dict, paths: dict[str, str]) -> None:
+    """Fix template quirks in memory without re-saving the .xlsm through openpyxl."""
+    style_top_wrap: set[str] = set()
+    style_numfmt: set[str] = set()
+
+    if "1. Поручение" in paths:
+        order_xml = files[paths["1. Поручение"]].decode("utf-8")
+        if _cell_xml(order_xml, "A17") is None:
+            label_style = _style_of(order_xml, "A16") or _style_of(order_xml, "A15")
+            label = _literal_element("A17", label_style, "Адрес погрузки:")
+            order_xml = re.sub(r'(<row r="17"[^>]*>)', lambda m: m.group(1) + label, order_xml, count=1)
+            files[paths["1. Поручение"]] = order_xml.encode("utf-8")
+        for coord in ("A30", "A46"):
+            s_idx = _style_of(order_xml, coord)
+            if s_idx:
+                style_numfmt.add(s_idx)
+
+    if "Договор-заявка ТЭ" in paths:
+        tz_xml = files[paths["Договор-заявка ТЭ"]].decode("utf-8")
+        if 'ref="B5:B6"' not in tz_xml:
+            def _add_merge(match: re.Match) -> str:
+                count = int(match.group(1)) + 1
+                return f'<mergeCells count="{count}"><mergeCell ref="B5:B6"/>'
+            tz_xml = re.sub(r'<mergeCells count="(\d+)">', _add_merge, tz_xml, count=1)
+            files[paths["Договор-заявка ТЭ"]] = tz_xml.encode("utf-8")
+        for coord in ("B5", "B6", "D5"):
+            s_idx = _style_of(tz_xml, coord)
+            if s_idx:
+                style_top_wrap.add(s_idx)
+
+    if "xl/styles.xml" in files and (style_top_wrap or style_numfmt):
+        styles_xml = files["xl/styles.xml"].decode("utf-8")
+        files["xl/styles.xml"] = _patch_styles_xml(styles_xml, style_top_wrap, style_numfmt).encode("utf-8")
+
+
+def _patch_styles_xml(styles_xml: str, top_wrap_indices: set[str], numfmt_indices: set[str]) -> str:
+    """Update specific cellXfs entries in xl/styles.xml in place."""
+    match = re.search(r'(<cellXfs[^>]*>)(.*?)(</cellXfs>)', styles_xml, re.DOTALL)
+    if not match:
+        return styles_xml
+    xf_pattern = re.compile(r'<xf\b[^>]*(?:/>|>.*?</xf>)', re.DOTALL)
+    counter = {"i": 0}
+
+    def _rewrite_xf(m: re.Match) -> str:
+        idx = str(counter["i"])
+        counter["i"] += 1
+        tag = m.group(0)
+        if idx in top_wrap_indices:
+            if "<alignment" in tag:
+                tag = re.sub(r'vertical="[^"]*"', 'vertical="top"', tag)
+                if 'vertical=' not in tag:
+                    tag = tag.replace("<alignment ", '<alignment vertical="top" ', 1)
+                tag = re.sub(r'wrapText="[^"]*"', 'wrapText="true"', tag)
+                if 'wrapText=' not in tag:
+                    tag = tag.replace("<alignment ", '<alignment wrapText="true" ', 1)
+            elif tag.endswith("/>"):
+                tag = tag[:-2] + ' applyAlignment="1"><alignment vertical="top" wrapText="true"/></xf>'
+            else:
+                tag = tag.replace("</xf>", '<alignment vertical="top" wrapText="true"/></xf>', 1)
+        if idx in numfmt_indices and "applyNumberFormat=" not in tag:
+            tag = tag.replace("<xf ", '<xf applyNumberFormat="1" ', 1)
+        return tag
+
+    rewritten = xf_pattern.sub(_rewrite_xf, match.group(2))
+    return styles_xml[: match.start(2)] + rewritten + styles_xml[match.end(2) :]
+
+
+def _fit_carrier_header_rows(files: dict, paths: dict[str, str]) -> None:
+    """Size rows 5-6 on «Договор-заявка ТЭ» so both B5:B6 and D5:D6 fit without clipping."""
+    sheet_name = "Договор-заявка ТЭ"
+    if sheet_name not in paths:
+        return
+    xml = files[paths[sheet_name]].decode("utf-8")
+    text_b5 = _cell_plain_text(_cell_xml(xml, "B5") or "")
+    text_d5 = _cell_plain_text(_cell_xml(xml, "D5") or "")
+    lines = max(_wrapped_lines(text_b5, 45), _wrapped_lines(text_d5, 45))
+    total_ht = max(62.25, lines * 15.0 + 6.0)
+    if total_ht <= 62.25:
+        return
+    half = f"{total_ht / 2:.2f}"
+    for row in (5, 6):
+        xml = _set_row_height(xml, row, half)
+    files[paths[sheet_name]] = xml.encode("utf-8")
+
+
+def _cell_plain_text(cell_xml: str) -> str:
+    if not cell_xml:
+        return ""
+    texts = re.findall(r'<t(?:\s[^>]*)?>(.*?)</t>', cell_xml, re.DOTALL)
+    if texts:
+        return "".join(texts).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+    match = re.search(r'<v>(.*?)</v>', cell_xml, re.DOTALL)
+    if match:
+        return match.group(1).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
+    return ""
+
+
+def _wrapped_lines(text: str, width: int) -> int:
+    if not text:
+        return 1
+    return sum(max(1, math.ceil(len(part) / width)) for part in text.splitlines())
+
+
+def _set_row_height(xml: str, row: int, height: str) -> str:
+    pattern = re.compile(rf'<row r="{row}"([^>]*)>')
+
+    def _replace(match: re.Match) -> str:
+        attrs = match.group(1)
+        if re.search(r'\bht="[^"]*"', attrs):
+            attrs = re.sub(r'\bht="[^"]*"', f'ht="{height}"', attrs)
+        else:
+            attrs += f' ht="{height}"'
+        if re.search(r'\bcustomHeight="[^"]*"', attrs):
+            attrs = re.sub(r'\bcustomHeight="[^"]*"', 'customHeight="1"', attrs)
+        else:
+            attrs += ' customHeight="1"'
+        return f'<row r="{row}"{attrs}>'
+
+    return pattern.sub(_replace, xml, count=1)

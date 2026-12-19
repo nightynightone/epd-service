@@ -49,6 +49,7 @@ COUNTERPARTY_COLUMNS = (
     ("V", "signatory_position"),
     ("W", "signatory_basis"),
     ("X", "note"),
+    ("Y", "ati_code"),
 )
 DRIVER_COLUMNS = (
     ("A", "key"),
@@ -113,7 +114,7 @@ UPDATE_FIELDS = frozenset({
     "name", "short_name", "type", "inn", "kpp", "ogrn", "address", "index",
     "edo_id", "signatory_fio", "signatory_position", "signatory_basis",
     "bank_name", "bank_bik", "bank_account", "bank_corr", "email",
-    "contract_number", "contract_date",
+    "contract_number", "contract_date", "ati_code",
 })
 
 
