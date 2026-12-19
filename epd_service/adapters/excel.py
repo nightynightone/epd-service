@@ -192,6 +192,13 @@ def _find_contract_sheet(names: list[str]) -> Optional[str]:
     return exact[0] if exact else matches[0]
 
 
+def _find_te_contract_sheet(names: list[str]) -> Optional[str]:
+    for name in names:
+        if _fold(name) == "договор-заявка тэ":
+            return name
+    return _find_contract_sheet(names)
+
+
 def _party_from_requisites(text: str) -> Party:
     raw = re.sub(r"\s+", " ", text or "").strip()
     if not raw:
@@ -317,11 +324,12 @@ def _apply_phone(party: Party, phone: str) -> None:
 
 
 def _is_labeled_poruchenie(sh) -> bool:
-    """The older print layout: «Заказчик» in A5 and «Грузоотправитель» down the sheet.
+    """The older print layout: «Заказчик» in A4..A8 and «Грузоотправитель» down the sheet.
 
     The flat template keeps its values in column B and must not take this path.
     """
-    if "заказчик" not in _fold(_cell(sh, 5, 1)):
+    has_customer = any("заказчик" in _fold(_cell(sh, row, 1)) for row in range(4, 9))
+    if not has_customer:
         return False
     for row in range(1, (sh.max_row or 0) + 1):
         if "грузоотправитель" in _fold(_cell(sh, row, 1)):
@@ -329,13 +337,15 @@ def _is_labeled_poruchenie(sh) -> bool:
     return False
 
 
-def _card_from_labeled(sh) -> ShipmentCard:
+def _card_from_labeled(sh, contract_sheet=None) -> ShipmentCard:
     """Old УФЗ: labels instead of fixed rows. The ПЭ date is the order date."""
     from ..intake.common import party_from_blob
     from ..intake.order_parser import _parse_order_sheet
 
     parsed = _parse_order_sheet(sh)
     _supplement_labeled(sh, parsed, party_from_blob)
+    if contract_sheet is not None and not parsed["parties"].get("carrier"):
+        _supplement_carrier_from_contract(contract_sheet, parsed, party_from_blob)
     parties = parsed["parties"]
     shipment = parsed["shipment"]
     number = _labeled_number(sh) or parsed.get("order_number") or "Без номера"
@@ -365,18 +375,24 @@ def _card_from_labeled(sh) -> ShipmentCard:
         unloading_date=unloading_date,
         loading_time_from=shipment.get("load.time_from") or None,
         loading_time_to=shipment.get("load.time_to") or None,
+        unloading_time_from=shipment.get("unload.time_from") or None,
+        unloading_time_to=shipment.get("unload.time_to") or None,
         cargo_items=[CargoItem(
             name=shipment.get("cargo.name") or "Груз",
             places=int(places),
             weight_gross=shipment.get("cargo.weight_gross_kg"),
             weight_net=shipment.get("cargo.weight_net_kg"),
             volume=shipment.get("cargo.volume_m3"),
+            packaging=shipment.get("cargo.packaging") or None,
             dimensions=shipment.get("cargo.dimensions") or None,
         )],
+        contract_name=shipment.get("contract.name") or None,
         contract_number=shipment.get("contract.number") or None,
         contract_date=_parse_date(shipment.get("contract.date")),
+        special_conditions=shipment.get("cargo.special_conditions") or None,
         freight_rate=shipment.get("rate.amount"),
         vehicle=vehicle_text or None,
+        vehicle_make=_vehicle_make_from_text(sh, vehicle_text) or None,
         vehicle_plate=_plate_from_text(vehicle_text) or None,
         driver_name=parsed.get("driver_name") or None,
         driver_last_name=driver[0] or None,
@@ -440,8 +456,39 @@ def _party_record(record: dict, fallback: str) -> Party:
     party.ogrn = record.get("ogrn") or None
     party.contact_person = record.get("contact_person") or None
     party.signer = record.get("signatory_fio") or None
+    party.edo_id = record.get("edo_id") or None
     party.ati_code = record.get("ati_code") or None
     return party
+
+
+def _vehicle_make_from_text(sh, text: str) -> str:
+    g34 = _cell(sh, 34, 7)
+    if g34 and not g34.startswith("="):
+        return g34.split(",", 1)[0].strip()
+    if not text:
+        return ""
+    cut = re.split(r"\bгос\.?\s*№|\bгосномер", text, maxsplit=1, flags=re.IGNORECASE)[0]
+    plate = _plate_from_text(cut)
+    if plate:
+        cut = cut.replace(plate, "")
+    return cut.strip(" ,;:-")
+
+
+def _supplement_carrier_from_contract(sh, parsed: dict, party_from_blob) -> None:
+    """Read carrier requisites and ATI code from a sibling «Договор-заявка» sheet."""
+    sign_header = _find_label(sh, "подписи", 1) or 40
+    carrier_row = _find_label(sh, "исполнитель", 3, end=sign_header - 1)
+    carrier_text = _text_right(sh, carrier_row, 3)
+    if not carrier_text:
+        carrier_text = _cell(sh, 5, 4)
+    if carrier_text:
+        blob = party_from_blob(carrier_text)
+        if blob.get("name") or blob.get("inn"):
+            parsed["parties"]["carrier"] = blob
+    ati_row = _find_label(sh, "ати", 3, end=sign_header - 1)
+    ati_text = _text_right(sh, ati_row, 3)
+    if ati_text and parsed["parties"].get("carrier"):
+        parsed["parties"]["carrier"].setdefault("ati_code", ati_text)
 
 
 def _split_driver(text: str) -> tuple[str, str, str]:
@@ -549,12 +596,14 @@ def _card_from_contract(sh) -> ShipmentCard:
 
     loading_address = _text_right(sh, _find_label(sh, "адрес погрузки", 1, start=shipper_header, end=cargo_header), 1)
     unloading_address = _text_right(sh, _find_label(sh, "адрес разгрузки", 3, start=shipper_header, end=cargo_header), 3)
-    loading_date, loading_window = _split_schedule(
-        _raw_right(sh, _find_label(sh, "дата", 1, start=shipper_header, end=cargo_header), 1)
-    )
-    unloading_date, unloading_window = _split_schedule(
-        _raw_right(sh, _find_label(sh, "дата", 3, start=shipper_header, end=cargo_header), 3)
-    )
+    from ..intake.common import parse_schedule
+
+    load_raw = _raw_right(sh, _find_label(sh, "дата", 1, start=shipper_header, end=cargo_header), 1)
+    unload_raw = _raw_right(sh, _find_label(sh, "дата", 3, start=shipper_header, end=cargo_header), 3)
+    loading_date, loading_window = _split_schedule(load_raw)
+    unloading_date, unloading_window = _split_schedule(unload_raw)
+    load_sched = parse_schedule(_stringify(load_raw))
+    unload_sched = parse_schedule(_stringify(unload_raw))
 
     cargo_name = _text_right(sh, _find_label(sh, "наименование", 1, start=cargo_header, end=payment_header), 1) or "Груз"
     dimensions = _text_right(sh, _find_label(sh, "габарит", 3, start=cargo_header, end=payment_header), 3)
@@ -599,6 +648,10 @@ def _card_from_contract(sh) -> ShipmentCard:
         unloading_date=unloading_date,
         loading_window=loading_window,
         unloading_window=unloading_window,
+        loading_time_from=load_sched.get("time_from") or None,
+        loading_time_to=load_sched.get("time_to") or None,
+        unloading_time_from=unload_sched.get("time_from") or None,
+        unloading_time_to=unload_sched.get("time_to") or None,
         cargo_items=[CargoItem(
             name=cargo_name,
             places=places,
@@ -677,17 +730,22 @@ def excel_to_card(
 
     by_title = {sheet.title: sheet for sheet in sheets}
     poruchenie = _find_poruchenie(names)
+    contract = _find_contract_sheet(names)
     card = None
     if poruchenie:
         sheet = by_title[poruchenie]
         if _is_labeled_poruchenie(sheet):
-            card = _card_from_labeled(sheet)
+            te_sheet = _find_te_contract_sheet(names)
+            card = _card_from_labeled(sheet, contract_sheet=by_title.get(te_sheet) if te_sheet else None)
         else:
             card = _card_from_poruchenie(sheet)
-    else:
-        contract = _find_contract_sheet(names)
-        if contract:
-            card = _card_from_contract(by_title[contract])
+            no_inns = not (card.customer and card.customer.inn) and not (card.forwarder and card.forwarder.inn)
+            no_number = not (card.number or "").strip() or card.number == "Без номера" or "договор" in _fold(card.number)
+            te_sheet = _find_te_contract_sheet(names)
+            if no_inns and no_number and te_sheet:
+                card = _card_from_contract(by_title[te_sheet])
+    elif contract:
+        card = _card_from_contract(by_title[contract])
     if card is None:
         raise ExcelTemplateError(_unrecognized_workbook_message(names), sheets=names)
     if saved or vehicle_rules:
