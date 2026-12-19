@@ -149,7 +149,10 @@ def _build(card: ShipmentCard, carrier_box_id: str, forwarder_box_id: str, signe
         submission, "АдрПунктПод", card.pickup_address or card.loading_address, chosen["country"]
     )
     _operation_point(body, "Погрузка", card.loading_address, card.shipper, chosen["country"])
-    _operation_point(body, "Выгрузка", card.unloading_address, None, chosen["country"])
+    delivery = zone_datetime(None, card.unloading_date, card.unloading_time_from)
+    _operation_point(
+        body, "Выгрузка", card.unloading_address, None, chosen["country"], when=delivery
+    )
     for item in card.cargo_items:
         option = SubElement(body, "ОпГруз", {
             "НаимГруз": item.name.strip(),
@@ -186,8 +189,14 @@ def _user_address(parent, tag: str, address: str, country: str) -> None:
     SubElement(holder, "АдрИнф", {"КодСтр": country, "АдрТекст": address.strip()})
 
 
-def _operation_point(parent, operation: str, address: str, owner, country: str) -> None:
-    point = SubElement(parent, "АдрПункт", {"Опер": operation})
+def _operation_point(
+    parent, operation: str, address: str, owner, country: str, *, when: str = ""
+) -> None:
+    attrs = {"Опер": operation}
+    if when:
+        attrs["ДатВрОпер"] = when
+        attrs["НалКоорТочВрОпер"] = "0"
+    point = SubElement(parent, "АдрПункт", attrs)
     _user_address(point, "АдресПункт", address, country)
     if owner is None:
         return

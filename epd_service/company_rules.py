@@ -12,7 +12,7 @@ import re
 
 from .company import company_profile
 from .generators.fns_xml import clock, shown_date, signer_party, zone_datetime
-from .intake.common import digits
+from .intake.common import clean_party_address, digits
 from .models.shipment import ShipmentCard
 
 _EDO_KPP = re.compile(r"2BM-(\d{10}|\d{12})-(\d{9})(?:-|$)", re.IGNORECASE)
@@ -60,7 +60,10 @@ def apply_company_rules(card: ShipmentCard) -> None:
     _overlay_profile(card)
     for party in (card.customer, card.forwarder, card.shipper, card.consignee, card.carrier):
         _kpp_from_edo(party)
+        if party is not None and (party.address or "").strip():
+            party.address = clean_party_address(party.address) or party.address
     _copy_signatory_position(card)
+    _copy_client_phone(card)
     _copy_carrier_phone(card)
     _fill_flags(card)
     _fill_format_defaults(card)
@@ -130,8 +133,15 @@ def fill_check_values(values: dict | None) -> dict:
         put("address.country_code", RUSSIA_CODE)
     if str(filled.get("address.country_code") or "").strip() == RUSSIA_CODE:
         put("address.country_name", RUSSIA_NAME)
+    put("contract.name", CONTRACT_NAME_DEFAULT)
     put("pickup.address", filled.get("load.address"))
+    put("shipper.signatory_fio", filled.get("forwarder.signatory_fio"))
     put("shipper.signatory_position", filled.get("forwarder.signatory_position"))
+    if empty("client.phone") and not empty("shipper.phone"):
+        client_inn = digits(str(filled.get("client.inn") or ""))
+        shipper_inn = digits(str(filled.get("shipper.inn") or ""))
+        if client_inn and client_inn == shipper_inn:
+            put("client.phone", filled.get("shipper.phone"))
     put("carrier.phone", filled.get("driver.phone"))
     if empty("cargo.weight_net_kg"):
         net = _net_from_gross(filled.get("cargo.weight_gross_kg"))
@@ -178,6 +188,19 @@ def _copy_signatory_position(card: ShipmentCard) -> None:
         return
     if forwarder is not None and (forwarder.signer_position or "").strip():
         shipper.signer_position = forwarder.signer_position
+
+
+def _copy_client_phone(card: ShipmentCard) -> None:
+    customer = card.customer
+    shipper = card.shipper
+    if customer is None or shipper is None:
+        return
+    if (customer.phone or "").strip() or not (shipper.phone or "").strip():
+        return
+    client_inn = digits(customer.inn or "")
+    shipper_inn = digits(shipper.inn or "")
+    if client_inn and client_inn == shipper_inn:
+        customer.phone = shipper.phone
 
 
 def _copy_carrier_phone(card: ShipmentCard) -> None:
@@ -285,6 +308,7 @@ CONDITION_DEFAULT = "Без видимых повреждений"
 MASS_METHOD_DEFAULT = "03"
 REDIRECT_DEFAULT = "Грузоотправитель"
 BODY_DEFAULT = "грузовой"
+CONTRACT_NAME_DEFAULT = "Договор ТЭО"
 
 
 def _tonnes(kg) -> float | None:
@@ -305,6 +329,9 @@ def _fill_approved_defaults(card: ShipmentCard) -> list[str]:
             if label not in applied:
                 applied.append(label)
 
+    if _empty(card.contract_name):
+        card.contract_name = CONTRACT_NAME_DEFAULT
+        applied.append("наименование договора «Договор ТЭО»")
     if _empty(card.redirect_party):
         card.redirect_party = REDIRECT_DEFAULT
         applied.append("переадресовка — грузоотправитель")
@@ -387,6 +414,7 @@ def _mirror_source(card: ShipmentCard) -> None:
         "load.arrived_at": card.loading_arrived_at,
         "load.departed_at": card.loading_departed_at,
         "shipper.signatory_position": card.shipper.signer_position if card.shipper else "",
+        "client.phone": card.customer.phone if card.customer else "",
         "carrier.phone": card.carrier.phone if card.carrier else "",
         "forwarder.kpp": card.forwarder.kpp if card.forwarder else "",
         "forwarder.ogrn": card.forwarder.ogrn if card.forwarder else "",

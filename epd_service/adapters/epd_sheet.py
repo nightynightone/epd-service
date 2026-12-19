@@ -1128,7 +1128,7 @@ def _party(prefix: str, norm) -> Party:
     def text(suffix: str) -> str:
         return _text_value(norm.get(f"{prefix}.{suffix}"))
 
-    from ..intake.common import clean_partner_card_name
+    from ..intake.common import clean_partner_card_name, clean_party_address
 
     type_text = text("type")
     name = clean_partner_card_name(text("name"))
@@ -1136,7 +1136,7 @@ def _party(prefix: str, norm) -> Party:
     party = _parse_party(name, inn, is_ip=_is_individual(type_text, name, inn))
     party.kpp = text("kpp") or None
     party.ogrn = text("ogrn") or None
-    party.address = text("address") or None
+    party.address = clean_party_address(text("address")) or None
     party.phone = text("phone") or None
     party.edo_id = text("edo_id") or None
     party.email = text("email") or None
