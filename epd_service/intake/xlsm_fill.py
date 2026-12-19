@@ -115,14 +115,9 @@ _SAMPLE_LITERALS = (
     ("1. Поручение", "A44"),
     ("1. Поручение", "A48"),
     ("1. Поручение", "A49"),
+    ("1. Поручение", "A50"),
     ("1. Поручение", "A51"),
     ("1. Поручение", "A52"),
-    ("форма ЭПЭ", "C19"),
-    ("форма ЭПЭ", "C21"),
-    ("форма ЭПЭ", "C25"),
-    ("форма ЭПЭ", "C31"),
-    ("форма ЭПЭ", "E31"),
-    ("форма ЭПЭ", "C39"),
     ("2. Эксп.расписка", "B8"),
     ("Договор-заявка ТЭ", "B27"),
     ("Договор-заявка ИПК", "B26"),
@@ -159,6 +154,7 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
     with zipfile.ZipFile(source, "r") as archive:
         files = {name: archive.read(name) for name in archive.namelist()}
         infos = archive.infolist()
+    infos = _remove_sheet(files, infos, "форма ЭПЭ")
     paths = _sheet_paths(files["xl/workbook.xml"], files["xl/_rels/workbook.xml.rels"])
     data_xml = files[paths["ДАННЫЕ"]].decode("utf-8")
     values = dict(spec.get("values") or {})
@@ -225,7 +221,7 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
 
     # Sample literals first, so formulas that point at them cache the new text.
     _patch_template_sheets(files, paths)
-    _write_sample_literals(files, paths, values, spec.get("parties") or [])
+    _write_sample_literals(files, paths, values, spec.get("parties") or [], spec.get("letter_profile"))
     _write_print_caches(files, paths, layout)
     _fit_carrier_header_rows(files, paths)
     _scrub_texts(files, spec.get("drop_texts") or [])
@@ -235,6 +231,86 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
         for info in infos:
             archive.writestr(info, files[info.filename])
     return buffer.getvalue()
+
+
+def _remove_sheet(files: dict[str, bytes], infos: list[zipfile.ZipInfo], sheet_name: str) -> list[zipfile.ZipInfo]:
+    """Remove a worksheet from the zip package via XML edits (without openpyxl) and shift localSheetId."""
+    wb_xml = files["xl/workbook.xml"].decode("utf-8")
+    wb_root = ET.fromstring(wb_xml.encode('utf-8'))
+    ns = {"s": _MAIN}
+    sheets = wb_root.findall(".//s:sheets/s:sheet", ns)
+    removed_idx: int | None = None
+    removed_rid: str | None = None
+    for idx, elem in enumerate(sheets):
+        if elem.attrib.get("name") == sheet_name:
+            removed_idx = idx
+            removed_rid = elem.attrib.get(f"{{{_REL}}}id")
+            break
+    if removed_idx is None or not removed_rid:
+        return infos
+
+    rels_xml = files["xl/_rels/workbook.xml.rels"].decode("utf-8")
+    rels_root = ET.fromstring(rels_xml.encode('utf-8'))
+    target = None
+    for rel in rels_root:
+        if rel.attrib.get("Id") == removed_rid:
+            target = rel.attrib.get("Target")
+            break
+
+    drop_paths: set[str] = set()
+    if target:
+        norm_target = target.lstrip("/")
+        if not norm_target.startswith("xl/"):
+            norm_target = "xl/" + norm_target
+        drop_paths.add(norm_target)
+        parent, _, fname = norm_target.rpartition("/")
+        rel_part = f"{parent}/_rels/{fname}.rels" if parent else f"_rels/{fname}.rels"
+        if rel_part in files:
+            drop_paths.add(rel_part)
+
+    # Update xl/workbook.xml: drop <sheet>, shift localSheetId and activeTab
+    wb_xml = re.sub(rf'<sheet\b[^>]*\bname="{re.escape(sheet_name)}"[^>]*/>', "", wb_xml, count=1)
+
+    def _shift_defined_name(match: re.Match) -> str:
+        tag = match.group(0)
+        m_id = re.search(r'\blocalSheetId="(\d+)"', tag)
+        if not m_id:
+            return tag
+        idx_val = int(m_id.group(1))
+        if idx_val == removed_idx:
+            return ""
+        if idx_val > removed_idx:
+            return tag[:m_id.start()] + f'localSheetId="{idx_val - 1}"' + tag[m_id.end():]
+        return tag
+
+    wb_xml = re.sub(r"<definedName\b[^>]*>.*?</definedName>|<definedName\b[^>]*/>", _shift_defined_name, wb_xml, flags=re.DOTALL)
+
+    def _shift_active_tab(match: re.Match) -> str:
+        val = int(match.group(1))
+        if val > removed_idx:
+            val -= 1
+        elif val == removed_idx:
+            val = max(0, removed_idx - 1)
+        return f'activeTab="{val}"'
+
+    wb_xml = re.sub(r'activeTab="(\d+)"', _shift_active_tab, wb_xml)
+    files["xl/workbook.xml"] = wb_xml.encode("utf-8")
+
+    # Update xl/_rels/workbook.xml.rels
+    rels_xml = re.sub(rf'<Relationship\b[^>]*\bId="{re.escape(removed_rid)}"[^>]*/>', "", rels_xml, count=1)
+    files["xl/_rels/workbook.xml.rels"] = rels_xml.encode("utf-8")
+
+    # Update [Content_Types].xml
+    if "[Content_Types].xml" in files and drop_paths:
+        ct_xml = files["[Content_Types].xml"].decode("utf-8")
+        for p in drop_paths:
+            part_name = "/" + p.lstrip("/")
+            ct_xml = re.sub(rf'<Override\b[^>]*\bPartName="{re.escape(part_name)}"[^>]*/>', "", ct_xml)
+        files["[Content_Types].xml"] = ct_xml.encode("utf-8")
+
+    for p in drop_paths:
+        files.pop(p, None)
+    return [info for info in infos if info.filename not in drop_paths]
 
 
 def _layout(path: str) -> dict:
@@ -413,7 +489,7 @@ def _literal_element(coord: str, style, value) -> str:
     return f'<c r="{coord}"{style_attr} t="inlineStr"><is><t{space}>{text}</t></is></c>'
 
 
-def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, parties: list) -> None:
+def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, parties: list, letter_profile: dict | None = None) -> None:
     """Replace the template's sample company. An unknown value stays blank."""
     forwarder = _find(parties, "short_name", values.get("sel.forwarder")) or {}
     shipper = _find(parties, "short_name", values.get("sel.shipper")) or {}
@@ -423,6 +499,7 @@ def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, par
     insurer = values.get("insurance.insurer") or ""
     forwarder_line = format_forwarder_requisites(forwarder)
     signatory = format_signatory_line(forwarder)
+    letter_cells = _format_letter_signature(letter_profile, signatory, forwarder.get("phone") or "")
     filled = {
         ("3. Доверенность", "A11"): forwarder_line,
         ("3. Доверенность", "A27"): signatory,
@@ -437,11 +514,12 @@ def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, par
         ("Договор-заявка ИПК", "B6"): forwarder.get("ati_code") or "",
         ("Договор-заявка ИПК", "D4"): city,
         ("Договор-заявка ИПК", "D42"): carrier_signer,
-        ("1. Поручение", "A44"): "Добрый день!",
+        ("1. Поручение", "A44"): letter_cells["A44"],
         ("1. Поручение", "A48"): "Спасибо!",
-        ("1. Поручение", "A49"): "С уважением,",
-        ("1. Поручение", "A51"): signatory,
-        ("1. Поручение", "A52"): forwarder.get("phone") or "",
+        ("1. Поручение", "A49"): letter_cells["A49"],
+        ("1. Поручение", "A50"): letter_cells["A50"],
+        ("1. Поручение", "A51"): letter_cells["A51"],
+        ("1. Поручение", "A52"): letter_cells["A52"],
         ("Заявление", "G2"): insurer,
         ("Заявление", "D7"): forwarder.get("name") or "",
         ("Заявление", "J7"): forwarder.get("phone") or "",
@@ -459,6 +537,33 @@ def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, par
         files[paths[sheet]] = _replace_cell(
             xml, coord, _literal_element(coord, _style_of(xml, coord), value or "")
         ).encode("utf-8")
+
+
+def _format_letter_signature(profile: dict | None, fallback_signatory: str, fallback_phone: str) -> dict[str, str]:
+    """Build accountant letter greeting (A44) and signature (A49-A52) from a user profile."""
+    cleaned = {
+        key: str((profile or {}).get(key) or "").strip()
+        for key in ("greeting_name", "sender_name", "sender_position", "company", "phone", "email")
+    }
+    if not any(cleaned.values()):
+        return {
+            "A44": "Добрый день!",
+            "A49": "С уважением,",
+            "A50": "",
+            "A51": fallback_signatory,
+            "A52": fallback_phone,
+        }
+    greeting = f"Добрый день, {cleaned['greeting_name']}!" if cleaned["greeting_name"] else "Добрый день!"
+    role_line = ", ".join(part for part in (cleaned["sender_position"], cleaned["company"]) if part)
+    name_line = cleaned["sender_name"] or fallback_signatory
+    contact_line = ", ".join(part for part in (cleaned["phone"], cleaned["email"]) if part)
+    return {
+        "A44": greeting,
+        "A49": "С уважением,",
+        "A50": role_line,
+        "A51": name_line,
+        "A52": contact_line,
+    }
 
 
 def _payment_clause(vat, window: str, forwarder: dict, vat_label: str = "") -> str:

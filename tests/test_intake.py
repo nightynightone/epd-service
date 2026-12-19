@@ -302,10 +302,11 @@ def test_xlsm_keeps_workbook_and_round_trips_to_xml(tmp_path):
 
     template = zipfile.ZipFile(TEMPLATE)
     filled = zipfile.ZipFile(io.BytesIO(blob))
-    assert filled.namelist() == template.namelist()
+    assert "xl/worksheets/sheet3.xml" not in filled.namelist()
+    assert filled.namelist() == [n for n in template.namelist() if n != "xl/worksheets/sheet3.xml"]
     assert filled.read("xl/vbaProject.bin") == template.read("xl/vbaProject.bin")
     workbook_xml = filled.read("xl/workbook.xml")
-    assert workbook_xml == template.read("xl/workbook.xml")
+    assert "форма ЭПЭ" not in workbook_xml.decode("utf-8")
     text = workbook_xml.decode("utf-8")
     assert "<definedName></definedName>" not in text
     assert "<definedName/>" not in text
@@ -317,7 +318,7 @@ def test_xlsm_keeps_workbook_and_round_trips_to_xml(tmp_path):
 
     workbook = load_workbook(io.BytesIO(blob), keep_vba=True)
     assert workbook.sheetnames == [
-        "ДАННЫЕ", "1. Поручение", "форма ЭПЭ", "2. Эксп.расписка", "3. Доверенность",
+        "ДАННЫЕ", "1. Поручение", "2. Эксп.расписка", "3. Доверенность",
         "4. ТН стр.1-2", "Договор-заявка ТЭ", "Договор-заявка ИПК", "Заявление", ".",
         "Контрагенты", "Водители_и_ТС",
     ]

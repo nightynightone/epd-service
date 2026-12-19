@@ -16,7 +16,8 @@ from ..adapters.excel import ExcelTemplateError
 from ..generators.etrn import generate_etrn
 from ..generators.ezz import generate_ezz
 from ..generators.pe1 import generate_pe1
-from ..auth import is_work, require_work
+from ..auth import current_user, is_work, require_work
+from ..profiles import load_profile, profile_is_empty, save_profile
 from ..company import box_id
 from ..intake.assemble import prepare, render_xlsm
 from ..intake.carrier_parser import choose_entity, parse_carrier_file, parse_carrier_text
@@ -65,6 +66,15 @@ class DefaultsBody(BaseModel):
     overwrite: bool = True
 
 
+class ProfileBody(BaseModel):
+    greeting_name: str = ""
+    sender_name: str = ""
+    sender_position: str = ""
+    company: str = ""
+    phone: str = ""
+    email: str = ""
+
+
 def _intake_page():
     candidates = [
         "/app/intake.html",
@@ -85,7 +95,24 @@ def intake_page():
 
 @router.get("/intake/session")
 def intake_session(request: Request):
-    return {"mode": "work" if is_work(request) else "demo", "configured": _auth_configured()}
+    user_id = current_user(request)
+    if user_id:
+        return {"mode": "work", "configured": _auth_configured(), "user": user_id, "profile_empty": profile_is_empty(load_profile(user_id))}
+    return {"mode": "demo", "configured": _auth_configured(), "user": None, "profile_empty": False}
+
+
+@router.get("/intake/profile")
+def read_profile_endpoint(request: Request):
+    user_id = require_work(request)
+    profile = load_profile(user_id)
+    return {"user": user_id, "profile": profile, "empty": profile_is_empty(profile)}
+
+
+@router.put("/intake/profile")
+def write_profile_endpoint(body: ProfileBody, request: Request):
+    user_id = require_work(request)
+    saved = save_profile(user_id, body.model_dump())
+    return {"status": "saved", "user": user_id, "profile": saved, "empty": profile_is_empty(saved)}
 
 
 @router.get("/intake/demo")
@@ -239,11 +266,13 @@ def review_endpoint(body: IntakeBody, request: Request):
 
 @router.post("/intake/xlsm")
 def xlsm_endpoint(body: IntakeBody, request: Request):
+    user_id = current_user(request)
     prepared, blob = render_xlsm(
         body.model_dump(),
         _directory_for(request),
-        use_profile=is_work(request),
+        use_profile=user_id is not None,
         saved=_company_defaults(request),
+        letter_profile=load_profile(user_id) if user_id else None,
     )
     _finish_trial(request, body, "xlsm")
     number = prepared["values"].get("doc.number") or "ufz"

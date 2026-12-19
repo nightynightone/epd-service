@@ -13,7 +13,8 @@ from ..generators.ezz import generate_ezz
 from ..generators.etrn import generate_etrn
 from ..adapters.excel import excel_to_card, ExcelTemplateError
 from ..adapters.epd_sheet import ensure_document_ready
-from ..auth import COOKIE, MAX_AGE, issue_session, require_work
+from ..auth import COOKIE, MAX_AGE, authenticate, require_work
+from ..profiles import load_profile, profile_is_empty
 from ..buildinfo import VERSION, info as build_info
 import io
 import logging
@@ -120,8 +121,8 @@ def excel_page():
 
 @app.post("/login")
 def login(request: Request, password: str = Form("")):
-    value = issue_session(password)
-    response = JSONResponse({"mode": "work"})
+    user_id, value = authenticate(password)
+    response = JSONResponse({"mode": "work", "user": user_id, "profile_empty": profile_is_empty(load_profile(user_id))})
     response.set_cookie(
         COOKIE,
         value,
