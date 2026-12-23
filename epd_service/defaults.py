@@ -39,6 +39,7 @@ DEFAULT_KEYS = (
     "forwarder.signatory_position",
     "shipper.signatory_position",
     "forwarder.signatory_basis",
+    "forwarder.ati_code",
     "poa.number",
     "poa.date",
     "signer.authority",
@@ -90,6 +91,7 @@ _PANEL_SECTION = {
     "forwarder.signatory_position": "Экспедитор",
     "shipper.signatory_position": "Экспедитор",
     "forwarder.signatory_basis": "Экспедитор",
+    "forwarder.ati_code": "Экспедитор",
     "poa.number": "Доверенность",
     "poa.date": "Доверенность",
     "signer.authority": "Подписант",
@@ -168,6 +170,7 @@ _HINTS = {
     "forwarder.signatory_position": "Должность сотрудника, который подписывает и оформляет погрузку.",
     "shipper.signatory_position": "Должность подписанта грузоотправителя (для ЭЗЗ). Если пусто — берётся из должности экспедитора.",
     "forwarder.signatory_basis": "Основание полномочий этого сотрудника.",
+    "forwarder.ati_code": "Код экспедитора в АТИ. Используется в Договоре-заявке, если в карточке экспедитора код АТИ не заполнен.",
     "load.basis": "Можно указать правило с подстановкой: «Поручение экспедитору № {doc.number} от {doc.date}».",
 }
 
@@ -321,7 +324,7 @@ def field_catalog() -> list[dict]:
     catalog = []
     for key in DEFAULT_KEYS:
         options = _OPTION_LISTS.get(key) or {}
-        section, label = field_place(key, KEY_LABELS.get(key, key))
+        section, label = field_place(key, KEY_LABELS.get(key, "Код АТИ экспедитора" if key == "forwarder.ati_code" else key))
         section = _PANEL_SECTION.get(key, section)
         catalog.append({
             "key": key,

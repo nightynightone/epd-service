@@ -194,7 +194,7 @@ def fill_template(spec: dict, template: str | None = None) -> bytes:
         spec.get("parties") or [],
         COUNTERPARTY_COLUMNS,
     ).encode("utf-8")
-    files[paths["Водители_и_ТС"]] = _write_directory(
+    files[paths["Водители_и_ТС"]] = _write_drivers_with_vertical_block(
         files[paths["Водители_и_ТС"]].decode("utf-8"),
         spec.get("drivers") or [],
         DRIVER_COLUMNS,
@@ -485,7 +485,7 @@ def _literal_element(coord: str, style, value) -> str:
             rendered = str(value)
         return f'<c r="{coord}"{style_attr} t="n"><v>{rendered}</v></c>'
     text = escape(str(value))
-    space = ' xml:space="preserve"' if (str(value)[:1].isspace() or str(value)[-1:].isspace() or "\n" in str(value)) else ""
+    space = ' xml:space="preserve"' if (str(value)[:1].isspace() or str(value)[-1:].isspace() or "\n" in str(value) or "  " in str(value)) else ""
     return f'<c r="{coord}"{style_attr} t="inlineStr"><is><t{space}>{text}</t></is></c>'
 
 
@@ -498,20 +498,26 @@ def _write_sample_literals(files: dict, paths: dict[str, str], values: dict, par
     city = values.get("doc.city") or ""
     insurer = values.get("insurance.insurer") or ""
     forwarder_line = format_forwarder_requisites(forwarder)
-    signatory = format_signatory_line(forwarder)
+    forwarder_short = _format_forwarder_short(forwarder)
+    forwarder_for_sign = dict(forwarder)
+    if not forwarder_for_sign.get("signatory_position") and values.get("forwarder.signatory_position"):
+        forwarder_for_sign["signatory_position"] = str(values["forwarder.signatory_position"]).strip()
+    signatory = format_signatory_line(forwarder_for_sign)
+    doverennost_signatory = _format_doverennost_signatory(forwarder_for_sign)
+    forwarder_ati = str(forwarder.get("ati_code") or values.get("forwarder.ati_code") or "").strip()
     letter_cells = _format_letter_signature(letter_profile, signatory, forwarder.get("phone") or "")
     filled = {
-        ("3. Доверенность", "A11"): forwarder_line,
-        ("3. Доверенность", "A27"): signatory,
+        ("3. Доверенность", "A11"): forwarder_short,
+        ("3. Доверенность", "A27"): doverennost_signatory,
         ("3. Доверенность", "D4"): city,
         ("4. ТН стр.1-2", "B13"): format_client_requisites(shipper),
         ("Договор-заявка ТЭ", "B5"): forwarder_line,
-        ("Договор-заявка ТЭ", "B7"): forwarder.get("ati_code") or "",
+        ("Договор-заявка ТЭ", "B7"): forwarder_ati,
         ("Договор-заявка ТЭ", "D7"): carrier.get("ati_code") or "",
         ("Договор-заявка ТЭ", "D4"): city,
         ("Договор-заявка ТЭ", "D43"): carrier_signer,
         ("Договор-заявка ИПК", "B5"): forwarder_line,
-        ("Договор-заявка ИПК", "B6"): forwarder.get("ati_code") or "",
+        ("Договор-заявка ИПК", "B6"): forwarder_ati,
         ("Договор-заявка ИПК", "D4"): city,
         ("Договор-заявка ИПК", "D42"): carrier_signer,
         ("1. Поручение", "A44"): letter_cells["A44"],
@@ -564,6 +570,103 @@ def _format_letter_signature(profile: dict | None, fallback_signatory: str, fall
         "A51": name_line,
         "A52": contact_line,
     }
+
+
+def _format_forwarder_short(forwarder: dict) -> str:
+    """Short forwarder line for «3. Доверенность»!A11: Name (ИНН ..., КПП ..., ОГРН ...)."""
+    name = str(forwarder.get("name") or "").strip()
+    ids = []
+    inn = str(forwarder.get("inn") or "").strip()
+    kpp = str(forwarder.get("kpp") or "").strip()
+    ogrn = str(forwarder.get("ogrn") or "").strip()
+    if inn:
+        ids.append(f"ИНН {inn}")
+    if kpp:
+        ids.append(f"КПП {kpp}")
+    if ogrn:
+        label = "ОГРНИП" if str(forwarder.get("type") or "").upper() == "ИП" or len(ogrn) == 15 else "ОГРН"
+        ids.append(f"{label} {ogrn}")
+    if name and ids:
+        return f"{name} ({', '.join(ids)})"
+    return name or ", ".join(ids)
+
+
+def _format_doverennost_signatory(forwarder: dict) -> str:
+    """Align the signature line in «3. Доверенность»!A27 under the signature image anchor."""
+    position = str(forwarder.get("signatory_position") or "").strip()
+    name = str(forwarder.get("name") or "").strip()
+    short = str(forwarder.get("signatory_short") or forwarder.get("signatory_fio") or "").strip()
+    left = " ".join(item for item in (position, name) if item)
+    if not short:
+        return left
+    # Proportional width in space-units (Times New Roman 12pt): align underscores under Picture 3.
+    visual_width = sum(2.6 if ch.isupper() else (1.0 if ch.isspace() else 2.0) for ch in left)
+    pad = max(2, int(round(98 - visual_width)))
+    return f"{left}{' ' * pad}_____________  {short}"
+
+
+_DRIVER_VERTICAL_LABELS = (
+    ("key", "Ключ (ФИО + госномер)"),
+    ("last_name", "Фамилия"),
+    ("first_name", "Имя"),
+    ("middle_name", "Отчество"),
+    ("phone", "Телефон водителя"),
+    ("passport_series", "Паспорт: серия"),
+    ("passport_number", "Паспорт: номер"),
+    ("passport_issued_by", "Паспорт: кем выдан"),
+    ("passport_issued_date", "Паспорт: когда выдан"),
+    ("passport_dept_code", "Паспорт: код подразделения"),
+    ("license_series", "ВУ: серия"),
+    ("license_number", "ВУ: номер"),
+    ("license_date", "ВУ: дата выдачи"),
+    ("make", "Марка тягача"),
+    ("body_type", "Тип кузова"),
+    ("plate", "Госномер тягача"),
+    ("sts", "СТС тягача"),
+    ("ownership", "Тип владения тягача (1–5)"),
+    ("capacity_t", "Грузоподъёмность, т"),
+    ("volume_m3", "Объём кузова, м³"),
+    ("trailer_make", "Марка прицепа"),
+    ("trailer_plate", "Госномер прицепа"),
+    ("trailer_type", "Тип прицепа"),
+    ("trailer_sts", "СТС прицепа"),
+    ("trailer_ownership", "Тип владения прицепа (1–5)"),
+    ("note", "Откуда данные"),
+)
+
+
+def _write_drivers_with_vertical_block(xml: str, records: list[dict], columns) -> str:
+    """Write «Водители_и_ТС» with a vertical input block in AB2:AC27 linked into row 2."""
+    label_map = dict(_DRIVER_VERTICAL_LABELS)
+    header_style = _style_of(xml, "A1")
+    val_style = _style_of(xml, "B2") or _style_of(xml, "A2")
+    xml = _upsert_cell_in_row(xml, 1, "AB1", _literal_element("AB1", header_style, "Поле (вертикальный ввод)"))
+    xml = _upsert_cell_in_row(xml, 1, "AC1", _literal_element("AC1", header_style, "Значение (рейс)"))
+
+    first = records[0] if records else {}
+    fallback_style = _style_of(xml, "W2") or _style_of(xml, "A2")
+    for offset, (letter, field) in enumerate(columns):
+        vrow = offset + 2
+        val = _directory_value(field, first.get(field))
+        xml = _upsert_cell_in_row(xml, vrow, f"AB{vrow}", _literal_element(f"AB{vrow}", val_style, label_map.get(field, field)))
+        ac_style = (_style_of(xml, f"{letter}2") or val_style) if field in DATE_FIELDS else val_style
+        xml = _upsert_cell_in_row(xml, vrow, f"AC{vrow}", _literal_element(f"AC{vrow}", ac_style, val))
+        coord = f"{letter}2"
+        style = _style_of(xml, coord) or fallback_style
+        formula = f'IF(AC{vrow}="","",AC{vrow})'
+        xml = _upsert_cell_in_row(xml, 2, coord, _formula_element(coord, style, formula, val))
+
+    for index, record in enumerate(records[1:], start=3):
+        fb = _style_of(xml, f"W{index}") or _style_of(xml, f"A{index}")
+        for letter, field in columns:
+            coord = f"{letter}{index}"
+            style = _style_of(xml, coord) or fb
+            xml = _upsert_cell_in_row(xml, index, coord, _literal_element(coord, style, _directory_value(field, record.get(field))))
+
+    tail_start = max(3, len(records) + 2)
+    xml = _clear_directory_tail(xml, columns, tail_start)
+    xml = re.sub(r'(<dimension ref="A1:)Z(\d+"/>)', r'\g<1>AC\2"/>', xml, count=1)
+    return xml
 
 
 def _payment_clause(vat, window: str, forwarder: dict, vat_label: str = "") -> str:
@@ -804,6 +907,20 @@ def _patch_template_sheets(files: dict, paths: dict[str, str]) -> None:
             s_idx = _style_of(tz_xml, coord)
             if s_idx:
                 style_top_wrap.add(s_idx)
+
+    if "3. Доверенность" in paths:
+        dov_xml = files[paths["3. Доверенность"]].decode("utf-8")
+        if 'ref="A11:D11"' not in dov_xml:
+            def _add_dov_merge(match: re.Match) -> str:
+                count = int(match.group(1)) + 1
+                return f'<mergeCells count="{count}"><mergeCell ref="A11:D11"/>'
+            dov_xml = re.sub(r'<mergeCells count="(\d+)">', _add_dov_merge, dov_xml, count=1)
+        wrap_style = _style_of(dov_xml, "A12")
+        a11 = _cell_xml(dov_xml, "A11")
+        if wrap_style and a11:
+            updated_a11 = re.sub(r'\ss="\d+"', f' s="{wrap_style}"', a11, count=1)
+            dov_xml = _replace_cell(dov_xml, "A11", updated_a11)
+        files[paths["3. Доверенность"]] = dov_xml.encode("utf-8")
 
     if "xl/styles.xml" in files and (style_top_wrap or style_numfmt):
         styles_xml = files["xl/styles.xml"].decode("utf-8")

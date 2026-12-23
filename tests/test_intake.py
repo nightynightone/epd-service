@@ -330,8 +330,8 @@ def test_xlsm_keeps_workbook_and_round_trips_to_xml(tmp_path):
     assert workbook["Договор-заявка ТЭ"]["A27"].value == 15000
     inns = {str(row[4]) for row in workbook["Контрагенты"].iter_rows(min_row=2, max_col=5, values_only=True)}
     assert "0000000025" in inns and "000000000184" in inns
-    driver_keys = {row[0] for row in workbook["Водители_и_ТС"].iter_rows(min_row=2, max_col=1, values_only=True)}
-    assert "Образцов А.У. А000АА77" in driver_keys
+    assert workbook["Водители_и_ТС"]["A2"].value == '=IF(AC2="","",AC2)'
+    assert workbook["Водители_и_ТС"]["AC2"].value == "Образцов А.У. А000АА77"
     workbook.close()
 
     cached = load_workbook(io.BytesIO(blob), data_only=True)
