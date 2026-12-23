@@ -601,8 +601,8 @@ def _format_doverennost_signatory(forwarder: dict) -> str:
         return left
     # Proportional width in space-units (Times New Roman 12pt): align underscores under Picture 3.
     visual_width = sum(2.6 if ch.isupper() else (1.0 if ch.isspace() else 2.0) for ch in left)
-    pad = max(2, int(round(115 - visual_width)))
-    return f"{left}{' ' * pad}_________________   {short}"
+    pad = max(2, int(round(98 - visual_width)))
+    return f"{left}{' ' * pad}_____________  {short}"
 
 
 _DRIVER_VERTICAL_LABELS = (
@@ -649,7 +649,8 @@ def _write_drivers_with_vertical_block(xml: str, records: list[dict], columns) -
         vrow = offset + 2
         val = _directory_value(field, first.get(field))
         xml = _upsert_cell_in_row(xml, vrow, f"AB{vrow}", _literal_element(f"AB{vrow}", val_style, label_map.get(field, field)))
-        xml = _upsert_cell_in_row(xml, vrow, f"AC{vrow}", _literal_element(f"AC{vrow}", val_style, val))
+        ac_style = (_style_of(xml, f"{letter}2") or val_style) if field in DATE_FIELDS else val_style
+        xml = _upsert_cell_in_row(xml, vrow, f"AC{vrow}", _literal_element(f"AC{vrow}", ac_style, val))
         coord = f"{letter}2"
         style = _style_of(xml, coord) or fallback_style
         formula = f'IF(AC{vrow}="","",AC{vrow})'

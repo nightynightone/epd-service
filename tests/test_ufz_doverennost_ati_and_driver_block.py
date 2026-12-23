@@ -87,7 +87,7 @@ def test_doverennost_a11_short_merged_wrapped_and_a27_aligned_with_defaults():
 
         a27 = ws3["A27"].value
         assert "Генеральный директор" in a27
-        assert a27.index("_________________") >= 45
+        assert a27.index("_____________") >= 45
 
         ws_tz = wb["Договор-заявка ТЭ"]
         assert str(ws_tz["B7"].value) == "900001"
@@ -102,7 +102,7 @@ def test_doverennost_a27_pads_signature_line_even_without_position():
     wb = load_workbook(io.BytesIO(blob), data_only=False)
     try:
         a27 = wb["3. Доверенность"]["A27"].value
-        assert a27.index("_________________") >= 45
+        assert a27.index("_____________") >= 45
         assert "Образцов Пётр Учебнович" in a27
     finally:
         wb.close()
@@ -123,6 +123,8 @@ def test_vertical_driver_block_links_to_row2_and_recalculates_cleanly(tmp_path):
         assert ws_f["P2"].value == '=IF(AC17="","",AC17)'
         assert ws_v["B2"].value == "Примернов"
         assert ws_v["P2"].value == "А123ВС77"
+        assert ws_f["AC10"].number_format == ws_f["I2"].number_format
+        assert ws_f["AC10"].is_date
         # Column A below row 2 stays clean for ДАННЫЕ!C12 dropdown validation
         for r in range(3, 30):
             assert ws_f[f"A{r}"].value in (None, "")
