@@ -218,7 +218,7 @@ def test_work_ufz_uses_the_company_profile_and_drops_the_sample(monkeypatch):
         forwarder = str(workbook["Договор-заявка ТЭ"]["B5"].value)
         warrant = str(workbook["3. Доверенность"]["A11"].value)
         assert 'ООО «Рабочая-экспедиция», ИНН 9696000180, 000100, г. Примерск, ул. Учебная, д. 4 Телефон: +7-000-000-00-04' == forwarder
-        assert forwarder == warrant
+        assert warrant == 'ООО «Рабочая-экспедиция» (ИНН 9696000180, КПП 969601001, ОГРН 1234567890123)'
         assert workbook["Договор-заявка ТЭ"]["B6"].value in (None, "")
         assert "Рабочая-экспедиция" in str(workbook["3. Доверенность"]["A27"].value)
         assert "Образцов" not in str(workbook["3. Доверенность"]["A27"].value or "")
