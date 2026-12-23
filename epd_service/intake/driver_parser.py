@@ -17,7 +17,7 @@ from .common import (
 )
 
 _FIO_RE = re.compile(
-    r"(?:водитель|фио(?:[ \t]+водителя)?)\s*[:\-–]\s*"
+    r"(?:водитель|фио(?:[ \t]+водителя)?)(?:\s*[:\-–]\s*|\t+)"
     r"((?:[А-ЯЁ][а-яё\-]+|[А-ЯЁ]{2,})(?:[ \t]+(?:[А-ЯЁ][а-яё\-]+|[А-ЯЁ]{2,})){1,2})",
     re.IGNORECASE,
 )
@@ -37,7 +37,7 @@ _DOB_SUFFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _PASSPORT_ANCHOR_RE = re.compile(
-    r"(?:паспорт\w*|сери[яи])\s*[:\-–]?\s*(?:сери[яи]\s*)?(\d{4})\s*(?:номер|№)?\s*(\d{6})",
+    r"(?:паспорт\w*|сери[яи])\s*[:\-–]?\s*(?:сери[яи]\s*)?(\d{2}\s*\d{2})\s*(?:номер|№)?\s*(\d{6})",
     re.IGNORECASE,
 )
 _DEPT_RE = re.compile(
@@ -45,7 +45,7 @@ _DEPT_RE = re.compile(
     re.IGNORECASE,
 )
 _LICENSE_RE = re.compile(
-    r"(?:водительск\w*\s+удостоверени\w*|в\s*/\s*у|вод\.?\s*уд\.?|ву)\s*[:№\-–]?\s*"
+    r"(?:водительск\w*\s+удостоверени\w*|в\s*/\s*у|вод\.?\s*уд\.?|ву|права)\s*[:№\-–]?\s*"
     r"(?:серия\s*)?(\d{2}\s*\d{2}|\d{4})\s*(?:номер\s*)?(\d{6})",
     re.IGNORECASE,
 )
@@ -154,7 +154,7 @@ def parse_driver_text(text: str) -> dict:
             f"В тексте найдено несколько машин ({', '.join(truck_plates)}), взята первая. Разделите данные по рейсам."
         )
     driver = result["driver"]
-    fio = _FIO_RE.search(flat)
+    fio = _FIO_RE.search(raw) or _FIO_RE.search(flat)
     if fio:
         _split_fio(fio.group(1), driver)
     phone = _PHONE_RE.search(flat)
@@ -180,7 +180,9 @@ def parse_driver_text(text: str) -> dict:
             driver["license_date"] = parsed.isoformat()
     make = _MAKE_RE.search(flat)
     if make and make.group(1).strip(" :.-"):
-        driver["make"] = _cut_tail(make.group(1)).strip(" :.-")
+        cleaned_make = re.sub(r"^наименование\s+", "", _cut_tail(make.group(1)).strip(" :.-"), flags=re.IGNORECASE).strip(" :.-")
+        if cleaned_make:
+            driver["make"] = cleaned_make
     plate_match = _PLATE_RE.search(flat) or _BARE_PLATE_RE.search(flat)
     if plate_match:
         plate, plate_warnings = normalize_plate(plate_match.group(1))
@@ -226,7 +228,7 @@ def _apply_passport(flat: str, driver: dict) -> None:
     match = _PASSPORT_ANCHOR_RE.search(flat)
     if not match:
         return
-    driver["passport_series"] = match.group(1)
+    driver["passport_series"] = re.sub(r"\s+", "", match.group(1))
     driver["passport_number"] = match.group(2)
     tail = flat[match.end():]
     issued = re.match(

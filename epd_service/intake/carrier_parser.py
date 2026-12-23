@@ -23,9 +23,14 @@ from .common import (
 
 _SECTION_RE = re.compile(r"(?=Для\s+оплаты\s+(?:(?:БЕЗ|С)\s+НДС|(?:на\s+)?УСН))", re.IGNORECASE)
 _FIELD_RE = re.compile(
-    r"^(ИНН|КПП|ОРГНИП|ОГРНИП|ОГРН|Расч[её]тный\s+сч[её]т|Название\s+Банка|"
-    r"Банк|К/с|БИК(?:\s+банка)?|Адрес|Код\s+АТИ|Генеральный\s+директор|Директор|"
-    r"Телефон|тел)\b\s*[:.]?\s*(.*)$",
+    r"^(Полное\s+наименование(?:\s+(?:предприятия|организации))?|"
+    r"Сокращ[её]нное\s+наименование(?:\s+(?:предприятия|организации))?|"
+    r"ИНН|КПП|ОРГНИП|ОГРНИП|ОГРН|Номер\s+расч[её]тного\s+сч[её]та|Расч[её]тный\s+сч[её]т|"
+    r"Наименование\s+учреждения\s+банка|Название\s+Банка|Банк|"
+    r"Корр\.?\s*сч[её]т(?:\s+банка)?|К/с|БИК(?:\s+банка)?|"
+    r"Юридический\s+адрес|Фактический\s+адрес(?:\s*\([^)]*\))?|Адрес|"
+    r"Транспортный\s+ЭДО|ЭДО\s+СБИС|Код\s+АТИ|Генеральный\s+директор|Директор|"
+    r"Телефон(?:\s*\([^)]*\))?|тел)\b\s*[:.]?\s*(.*)$",
     re.IGNORECASE,
 )
 _FIELD_KEYS = {
@@ -46,6 +51,22 @@ _FIELD_KEYS = {
     "директор": "signatory",
     "телефон": "phone",
     "тел": "phone",
+    "полное наименование": "name",
+    "полное наименование предприятия": "name",
+    "полное наименование организации": "name",
+    "сокращенное наименование": "short_name",
+    "сокращенное наименование предприятия": "short_name",
+    "сокращенное наименование организации": "short_name",
+    "юридический адрес": "address",
+    "фактический адрес": "address_actual",
+    "номер расчетного счета": "bank_account",
+    "наименование учреждения банка": "bank_name",
+    "корр.счет": "bank_corr",
+    "корр.счет банка": "bank_corr",
+    "корр счет": "bank_corr",
+    "корр счет банка": "bank_corr",
+    "эдо сбис": "edo_id",
+    "транспортный эдо": "edo_id",
 }
 
 
@@ -220,7 +241,7 @@ def _parse_chunk(chunk: str) -> dict:
     for line in lines:
         match = _FIELD_RE.match(line)
         if match:
-            label = fold(match.group(1))
+            label = fold(re.sub(r"\s*\([^)]*\)\s*$", "", match.group(1)))
             current = _FIELD_KEYS.get(label, "")
             value = match.group(2).strip()
             if current == "signatory":
@@ -260,21 +281,22 @@ def _parse_chunk(chunk: str) -> dict:
     entity["address"] = re.sub(r"\s+", " ", entity["address"]).strip(" ,")
     _fill_inline_requisites(chunk, entity)
     entity["address"] = re.sub(r"\s+", " ", entity["address"]).strip(" ,")
+    from .structured_text import clean_phone_value, normalize_ip_entity
+
+    if entity.get("address_actual") and not entity["address"]:
+        entity["address"] = entity["address_actual"]
     if entity["phone"]:
-        entity["phone"] = re.sub(r"\s+", " ", entity["phone"]).strip(" ,;")
+        entity["phone"] = clean_phone_value(entity["phone"])
+    if entity.get("edo_id"):
+        entity["edo_id"] = compact_edo(re.sub(r"^\s*ID\s+", "", entity["edo_id"], flags=re.IGNORECASE))
     postal = re.search(r"\b(\d{6})\b", entity["address"])
     if postal:
         entity["index"] = postal.group(1)
     entity["bank_name"] = soften_caps(re.sub(r"\s+", " ", entity["bank_name"]).strip())
     entity["type"] = classify_party(entity["name"], entity["inn"])
-    if entity["type"] == "ИП":
-        entity["name"] = re.sub(r"(?:\s+|\s*[,;(]\s*)(?:на\s+)?УСН\)?$", "", entity["name"], flags=re.IGNORECASE)
+    normalize_ip_entity(entity, chunk)
     if not entity["vat_mode"]:
         entity["vat_mode"] = _vat_mode(chunk)
-    if entity["type"] == "ИП" and not entity["signatory_fio"]:
-        person = re.sub(r"^(?:ИП|Индивидуальный предприниматель)\s+", "", entity["name"], flags=re.IGNORECASE).strip()
-        entity["signatory_fio"] = person
-        entity["signatory_position"] = "Индивидуальный предприниматель"
     apply_edo_kpp(entity)
     if entity["ogrn"] and "оргнип" in fold(chunk):
         entity["ogrn_label_typo"] = True

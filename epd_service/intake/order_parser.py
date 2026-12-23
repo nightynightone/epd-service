@@ -11,6 +11,7 @@ from datetime import date, datetime
 
 from ..adapters.epd_sheet import load_sheets
 from .common import (
+    compact_edo,
     SCAN_WARNING,
     UNREADABLE_WARNING,
     apply_edo_kpp,
@@ -576,6 +577,38 @@ def _empty_order(warnings: list | None = None) -> dict:
     }
 
 
+def _norm_order_party_name(name: str) -> str:
+    cleaned = re.sub(r'[«»“”"\'„‟]', " ", str(name or ""))
+    cleaned = re.sub(r",\s*(?:россия|российская\s+федерация|рф)\s*$", "", cleaned, flags=re.IGNORECASE)
+    return fold(re.sub(r"\s+", " ", cleaned).strip(" ,;."))
+
+
+def _enrich_matching_order_parties(parties: dict) -> None:
+    """Share INN/KPP/OGRN across client/shipper/consignee when they are the same legal entity."""
+    roles = ("client", "shipper", "consignee")
+    donors = [parties.get(r) or {} for r in roles if (parties.get(r) or {}).get("inn")]
+    if not donors:
+        return
+    for role in roles:
+        target = parties.get(role)
+        if not isinstance(target, dict) or target.get("inn"):
+            continue
+        target_edo = compact_edo(target.get("edo_id") or "")
+        target_name = _norm_order_party_name(target.get("name") or "")
+        for donor in donors:
+            if donor is target:
+                continue
+            donor_edo = compact_edo(donor.get("edo_id") or "")
+            donor_name = _norm_order_party_name(donor.get("name") or "")
+            same_edo = bool(target_edo and donor_edo and target_edo == donor_edo)
+            same_name = bool(target_name and donor_name and target_name == donor_name)
+            if same_edo or same_name:
+                for field in ("inn", "kpp", "ogrn"):
+                    if not target.get(field) and donor.get(field):
+                        target[field] = donor[field]
+                break
+
+
 def _finish_parties(result: dict) -> None:
     role_labels = {"client": "заказчика", "forwarder": "экспедитора", "shipper": "грузоотправителя", "consignee": "грузополучателя"}
     for role, label in role_labels.items():
@@ -584,6 +617,7 @@ def _finish_parties(result: dict) -> None:
         for key, value in list(party.items()):
             if isinstance(value, str):
                 party[key] = value.strip()
+    _enrich_matching_order_parties(result["parties"])
 
 
 def _find_order_sheet(sheets):

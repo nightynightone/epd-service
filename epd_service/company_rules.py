@@ -127,8 +127,7 @@ def fill_check_values(values: dict | None) -> dict:
         put("signer.authority", "1")
     addresses = [filled.get(key) for key in ("load.address", "unload.address")]
     if all(str(text or "").strip() for text in addresses) and all(
-        _CYRILLIC.search(str(text)) and not _LATIN_WORD.search(_EMAIL.sub(" ", str(text)))
-        for text in addresses
+        _is_russian_address(str(text)) for text in addresses
     ):
         put("address.country_code", RUSSIA_CODE)
     if str(filled.get("address.country_code") or "").strip() == RUSSIA_CODE:
@@ -254,10 +253,32 @@ def _russian_addresses(card: ShipmentCard) -> bool:
     for party in (card.customer, card.forwarder, card.shipper, card.consignee, card.carrier):
         if party is not None:
             texts.append(party.address)
-    found = [_EMAIL.sub(" ", str(text)).strip() for text in texts if str(text or "").strip()]
-    return bool(found) and all(
-        _CYRILLIC.search(text) and not _LATIN_WORD.search(text) for text in found
-    )
+    found = [str(text).strip() for text in texts if str(text or "").strip()]
+    return bool(found) and all(_is_russian_address(text) for text in found)
+
+
+_FOREIGN_COUNTRY_RE = re.compile(
+    r"\b(?:казахстан\w*|беларус\w*|белорусс\w*|кита[йяюе]\w*|армени\w*|киргиз\w*|узбекистан\w*|"
+    r"germany|poland|finland|china|turkey|kazakhstan|belarus|lithuania|latvia|estonia|usa)\b",
+    re.IGNORECASE,
+)
+_RU_MARKER_RE = re.compile(
+    r"(?:российская\s+федерация|\bроссия\b|\bрф\b|\b\d{6}\b|\b(?:г|ул|наб|пр|пр-кт|пер|д|обл|край|респ)\.)",
+    re.IGNORECASE,
+)
+
+
+def _is_russian_address(text: str) -> bool:
+    cleaned = _EMAIL.sub(" ", str(text or "")).strip()
+    if not cleaned or not _CYRILLIC.search(cleaned):
+        return False
+    if _FOREIGN_COUNTRY_RE.search(cleaned):
+        return False
+    if not _LATIN_WORD.search(cleaned):
+        return True
+    cyr_count = len(re.findall(r"[А-Яа-яЁё]", cleaned))
+    lat_count = len(re.findall(r"[A-Za-z]", cleaned))
+    return bool(_RU_MARKER_RE.search(cleaned) or (cyr_count >= 6 and cyr_count >= lat_count * 2))
 
 
 def _fill_format_defaults(card: ShipmentCard) -> None:
