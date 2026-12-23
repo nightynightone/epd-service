@@ -72,7 +72,7 @@ _SECTION_MAP = {
 }
 
 _SECTION_RE = re.compile(r"^\s*#\s*([А-Яа-яЁёA-Za-z]+)\s*$")
-_LINE_RE = re.compile(r"^\s*([^:\n]{2,64}?)\s*:\s*(.*)$")
+_LINE_RE = re.compile(r"^\s*([^:\t\n]{2,64}?)(?:\s*:\s*|\t+)(.*)$")
 
 _CARRIER_LABELS = {
     "тип": "type",
@@ -84,6 +84,26 @@ _CARRIER_LABELS = {
     "компания": "name",
     "перевозчик": "name",
     "авто/фирма": "name",
+    "полное наименование": "name",
+    "полное наименование предприятия": "name",
+    "полное наименование организации": "name",
+    "сокращенное наименование": "short_name",
+    "сокращенное наименование предприятия": "short_name",
+    "сокращенное наименование организации": "short_name",
+    "короткое наименование": "short_name",
+    "короткое имя": "short_name",
+    "фактический адрес": "address_actual",
+    "почтовый адрес": "address_actual",
+    "номер расчетного счета": "bank_account",
+    "наименование учреждения банка": "bank_name",
+    "учреждение банка": "bank_name",
+    "корр.счет": "bank_corr",
+    "корр.счет банка": "bank_corr",
+    "корр счет": "bank_corr",
+    "корр счет банка": "bank_corr",
+    "эдо сбис": "edo_id",
+    "транспортный эдо": "edo_id",
+    "система налогообложение": "vat_mode",
     "инн": "inn",
     "инн фирмы": "inn",
     "инн перевозчика": "inn",
@@ -167,6 +187,11 @@ _VEHICLE_LABELS = {
     "рег номер": "plate",
     "рег. номер": "plate",
     "регистрационный номер": "plate",
+    "государственный регистрационный номер": "plate",
+    "гос. рег. номер": "plate",
+    "объем кузова": "volume_m3",
+    "объем кузова, м3": "volume_m3",
+    "объем кузова, м³": "volume_m3",
     "номер тс": "plate",
     "номер авто": "plate",
     "прицеп": "trailer_plate",
@@ -244,8 +269,14 @@ _OWNERSHIP_WORDS = {
 }
 
 
+_LABEL_PAREN_RE = re.compile(r"\s*\([^)]*\)\s*$")
+
 def _norm_label(text: str) -> str:
-    return fold(text).rstrip(".:;")
+    base = fold(text).rstrip(".:;")
+    if base in _ALL_LABELS:
+        return base
+    stripped = _LABEL_PAREN_RE.sub("", base).strip(".:; ")
+    return stripped if stripped in _ALL_LABELS else base
 
 
 def is_structured_text(text: str) -> bool:
@@ -328,6 +359,8 @@ def parse_structured_text(text: str, *, default_section: str = "carrier", edo_id
 
 
 def _resolve_label(label: str, section: str) -> tuple[str, str]:
+    if section in ("vehicle", "driver") and label == "наименование":
+        return "vehicle", "make"
     if section == "carrier" and label in _CARRIER_LABELS:
         return "carrier", _CARRIER_LABELS[label]
     if section == "vehicle" and label in _VEHICLE_LABELS:
@@ -377,7 +410,28 @@ def _set_carrier_field(carrier: dict, field: str, value: str, warnings: list[str
         carrier["ogrn"] = num[:15]
         return
     if field == "edo_id":
-        carrier["edo_id"] = compact_edo(value)
+        cleaned_edo = compact_edo(re.sub(r"^\s*ID\s+", "", value, flags=re.IGNORECASE))
+        if cleaned_edo:
+            prev = carrier.get("edo_id") or ""
+            if not prev or cleaned_edo.upper().startswith(("2MH", "2BM")):
+                carrier["edo_id"] = cleaned_edo
+        return
+    if field == "phone":
+        cleaned_phone = clean_phone_value(value)
+        if cleaned_phone and not carrier.get("phone"):
+            carrier["phone"] = cleaned_phone
+        return
+    if field == "short_name":
+        carrier["short_name"] = soften_caps(value)
+        return
+    if field == "address_actual":
+        addr = re.sub(r"\s+", " ", value).strip(" ,")
+        carrier["address_actual"] = addr
+        if not carrier.get("address"):
+            carrier["address"] = addr
+            postal = re.search(r"\b(\d{6})\b", addr)
+            if postal:
+                carrier["index"] = postal.group(1)
         return
     if field == "ati_code":
         carrier["ati_code"] = digits(value)
@@ -403,7 +457,63 @@ def _set_carrier_field(carrier: dict, field: str, value: str, warnings: list[str
     carrier[field] = value
 
 
+_PHONE_EXTRACT_RE = re.compile(r"(\+?[78]\s*\(?\d{3}\)?[\s\-]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2})")
+
+def clean_phone_value(value: str) -> str:
+    """Extract a clean Russian phone number without role prefixes or trailing notes."""
+    raw = re.sub(r"\s+", " ", str(value or "")).strip(" ,;")
+    raw = re.sub(r"^\([^)]{1,40}\)\s*", "", raw)
+    match = _PHONE_EXTRACT_RE.search(raw)
+    if match:
+        return re.sub(r"\s+", " ", match.group(1)).strip()
+    raw = re.sub(r"(?:индивидуальный\s+предприниматель\s+)?работает\s+без\s+печати.*$", "", raw, flags=re.IGNORECASE).strip(" ,;")
+    return raw
+
+
+def normalize_ip_entity(entity: dict, raw_text: str = "") -> None:
+    """Detect ИП confidently and normalize name / short_name / signatory_fio."""
+    name = re.sub(r"\s+", " ", str(entity.get("name") or "")).strip()
+    short = re.sub(r"\s+", " ", str(entity.get("short_name") or "")).strip()
+    # Strip leaked table label prefixes and duplicate short-name tails
+    name = re.sub(r"^(?:полное\s+наименование(?:\s+(?:предприятия|организации))?)\s*[:\t ]*", "", name, flags=re.IGNORECASE).strip()
+    tail = re.search(r"\bсокращ[её]нное\s+наименование(?:\s+(?:предприятия|организации))?\s*[:\t ]*(.+)$", name, flags=re.IGNORECASE)
+    if tail:
+        if not short:
+            short = tail.group(1).strip()
+        name = name[:tail.start()].strip()
+    short = re.sub(r"^(?:сокращ[её]нное\s+наименование(?:\s+(?:предприятия|организации))?)\s*[:\t ]*", "", short, flags=re.IGNORECASE).strip()
+    if name:
+        entity["name"] = name
+    if short:
+        entity["short_name"] = short
+    inn = digits(str(entity.get("inn") or ""))
+    ogrn = digits(str(entity.get("ogrn") or ""))
+    hay = fold(f"{name} {short} {raw_text}")
+    is_ip = entity.get("type") == "ИП" or classify_party(name, inn) == "ИП"
+    if not is_ip and len(inn) == 12 and (len(ogrn) == 15 or "индивидуальный предприниматель" in hay or re.search(r"\bип\b", hay)):
+        is_ip = True
+    if is_ip:
+        entity["type"] = "ИП"
+        cleaned = re.sub(r"(?:\s+|\s*[,;(]\s*)(?:на\s+)?УСН\)?$", "", name, flags=re.IGNORECASE).strip()
+        person = re.sub(r"^(?:ИП|Индивидуальный\s+предприниматель)\s+", "", cleaned, flags=re.IGNORECASE).strip()
+        if person:
+            entity["name"] = f"ИП {person}"
+            if not entity.get("signatory_fio") or "сокращ" in fold(str(entity.get("signatory_fio") or "")):
+                entity["signatory_fio"] = person
+            entity["signatory_position"] = "Индивидуальный предприниматель"
+            if not short:
+                parts = [p for p in person.split() if p]
+                if len(parts) >= 3 and not parts[1].endswith("."):
+                    entity["short_name"] = f"ИП {parts[0]} {parts[1][0]}.{parts[2][0]}."
+                else:
+                    entity["short_name"] = f"ИП {person}"
+            else:
+                short_person = re.sub(r"^(?:ИП|Индивидуальный\s+предприниматель)\s+", "", short, flags=re.IGNORECASE).strip()
+                entity["short_name"] = f"ИП {short_person}" if short_person else f"ИП {person}"
+
+
 def _finalize_carrier(carrier: dict, warnings: list[str]) -> None:
+    normalize_ip_entity(carrier)
     if not carrier.get("type"):
         carrier["type"] = classify_party(carrier.get("name", ""), carrier.get("inn", ""))
     code = compact_edo(carrier.get("edo_id") or "")
@@ -433,10 +543,17 @@ def _set_vehicle_field(driver: dict, field: str, value: str, warnings: list[str]
         driver["trailer_plate"] = plate
         warnings.extend(plate_warnings)
         return
+    if field == "make":
+        driver["make"] = re.sub(r"^наименование\s+", "", value, flags=re.IGNORECASE).strip()
+        return
     if field in ("capacity_t", "volume_m3"):
         match = re.search(r"\d+(?:[.,]\d+)?", value.replace(" ", ""))
         if match:
-            driver[field] = match.group(0).replace(",", ".")
+            num = float(match.group(0).replace(",", "."))
+            if field == "capacity_t" and re.search(r"\bкг\b", value, re.IGNORECASE) and not re.search(r"\bт(?:онн|\b)", value, re.IGNORECASE):
+                driver[field] = f"{num / 1000:g}"
+            else:
+                driver[field] = match.group(0).replace(",", ".")
         else:
             warnings.append(f"Не удалось прочитать число в поле «{field}»: {value}")
         return
@@ -465,7 +582,14 @@ def _set_vehicle_field(driver: dict, field: str, value: str, warnings: list[str]
 
 def _set_driver_field(driver: dict, field: str, value: str, warnings: list[str]) -> None:
     if field == "fio":
-        parts = [p for p in re.split(r"\s+", value.strip()) if p]
+        dob_m = re.search(r"[,;]?\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4})(?:\s*г\.?\s*р\.?)?\s*$", value, re.IGNORECASE)
+        clean_fio = value
+        if dob_m:
+            parsed_dob = parse_iso_date(dob_m.group(1))
+            if parsed_dob and not driver.get("birth_date"):
+                driver["birth_date"] = parsed_dob.isoformat()
+            clean_fio = value[:dob_m.start()].strip(" ,;")
+        parts = [p for p in re.split(r"\s+", clean_fio.strip()) if p]
         if len(parts) >= 2:
             driver["last_name"] = soften_caps(parts[0])
             driver["first_name"] = soften_caps(parts[1])
@@ -495,16 +619,31 @@ def _set_driver_field(driver: dict, field: str, value: str, warnings: list[str])
         else:
             warnings.append(f"Не удалось разобрать серию и номер паспорта: «{value}».")
         return
+    if field == "passport_issued_by":
+        lead_date = re.match(r"^(\d{1,2}[./]\d{1,2}[./]\d{2,4})\s*[,;]?\s*(.*)$", value)
+        if lead_date:
+            parsed_d = parse_iso_date(lead_date.group(1))
+            if parsed_d and not driver.get("passport_issued_date"):
+                driver["passport_issued_date"] = parsed_d.isoformat()
+            rest = lead_date.group(2).strip(" ,;")
+            if rest:
+                driver["passport_issued_by"] = rest
+            return
+        driver["passport_issued_by"] = value
+        return
     if field == "passport_dept_code":
         m = re.search(r"(\d{3})\s*[-–]?\s*(\d{3})", value)
         driver["passport_dept_code"] = f"{m.group(1)}-{m.group(2)}" if m else value
         return
     if field == "license":
-        match = re.search(r"(?:серия\s*)?([0-9A-Za-zА-Яа-я]{2}\s*[0-9A-Za-zА-Яа-я]{2})\s*(?:номер|№)?\s*(\d{6})", value, re.IGNORECASE)
+        match = re.search(r"(?:серия\s*|№\s*)?([0-9A-Za-zА-Яа-я]{2}\s*[0-9A-Za-zА-Яа-я]{2})\s*(?:номер|№)?\s*(\d{6})", value, re.IGNORECASE)
         if match:
             driver["license_series"] = re.sub(r"\s+", "", match.group(1))
             driver["license_number"] = match.group(2)
-            date_m = re.search(r"(\d{1,2}[./]\d{1,2}[./]\d{2,4})", value[match.end():])
+            tail_txt = value[match.end():]
+            date_m = re.search(r"(?:выдан[оа]?|от)\s*(\d{1,2}[./]\d{1,2}[./]\d{2,4})", tail_txt, re.IGNORECASE)
+            if not date_m and not re.search(r"\bдо\b", tail_txt, re.IGNORECASE):
+                date_m = re.search(r"(\d{1,2}[./]\d{1,2}[./]\d{2,4})", tail_txt)
             if date_m:
                 parsed_d = parse_iso_date(date_m.group(1))
                 if parsed_d:
