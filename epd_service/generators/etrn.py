@@ -14,6 +14,8 @@ from .fns_xml import (
     fio_of,
     file_id,
     mass_method,
+    observer_id,
+    participant_id,
     phone,
     prettify,
     quantity,
@@ -117,16 +119,39 @@ def generate_etrn(
         gaps, card.go_is_forwarder, "грузоотправитель является экспедитором"
     )
     customer_order = False
+    observer = ""
+    carrier_id = participant_id(carrier_box_id) or participant_id(
+        card.carrier.edo_id if card.carrier else ""
+    )
+    consignee_id = participant_id(consignee_box_id) or participant_id(
+        card.consignee.edo_id if card.consignee else ""
+    )
+    forwarder_id = participant_id(forwarder_box_id) or participant_id(
+        card.forwarder.edo_id if card.forwarder else ""
+    )
     if forwarder_flag == "1":
-        # СвЗак is minOccurs 0. Without the customer's phone its required
-        # Контакт/Тлф cannot be written, so the block is left out, not invented.
-        customer_order = bool(card.customer is not None and phone(card.customer.phone, 255))
-        if customer_order:
-            require_party(gaps, card.customer, "заказчика", kpp=False, phone_limit=255)
-            require_text(gaps, card.contract_number, "номер договора для блока СвЗак")
-            require_date(gaps, card.contract_date, "дата договора для блока СвЗак")
-        else:
-            note = "ЭТрН: блок СвЗак (заказчик) не выгружен — нет телефона заказчика."
+        # Schematron: СвГО/@ГОЭксп=1 requires СвЗак. Missing customer data is a gap,
+        # not a warning that still lets the incomplete XML download.
+        customer_order = True
+        require_party(gaps, card.customer, "заказчика", kpp=False, phone_limit=255)
+        require_text(gaps, card.contract_number, "номер договора для блока СвЗак")
+        require_date(gaps, card.contract_date, "дата договора для блока СвЗак")
+        observer = observer_id(card.customer.edo_id if card.customer else "")
+        named = {item for item in (carrier_id, consignee_id, forwarder_id) if item}
+        if observer and observer in named:
+            observer = ""
+        elif not observer:
+            raw = participant_id(card.customer.edo_id if card.customer else "")
+            if raw:
+                note = (
+                    "ЭТрН: заказчик не указан как иной получатель — "
+                    "идентификатор ЭДО заказчика не подходит для ИдПолИной."
+                )
+            else:
+                note = (
+                    "ЭТрН: заказчик не указан как иной получатель — "
+                    "нет идентификатора ЭДО заказчика."
+                )
             if note not in card.warnings:
                 card.warnings.append(note)
     if same_loader == "2" and not _loader_worker(card)[0]:
@@ -156,6 +181,10 @@ def generate_etrn(
         "country": country,
         "forwarder": forwarder_flag,
         "customer_order": customer_order,
+        "observer": observer,
+        "carrier_id": carrier_id,
+        "consignee_id": consignee_id,
+        "forwarder_id": forwarder_id,
         "loader": same_loader,
         "owner": same_owner,
         "ownership": ownership,
@@ -178,15 +207,19 @@ def _build(
 ) -> str:
     shown = shown_date(card.date)
     order_date = shown_date(card.contract_date or card.date)
+    observer = chosen.get("observer") or ""
     root = Element("Файл", {
         "ИдФайл": file_id(
             "ON_TRNACLGROT",
-            [carrier_box_id, consignee_box_id, forwarder_box_id],
+            [chosen["carrier_id"], chosen["consignee_id"], chosen["forwarder_id"]],
             stamp_date(card.date),
+            other_recipients=bool(observer),
         ),
         "ВерсПрог": PROGRAM,
         "ВерсФорм": "5.01",
     })
+    if observer:
+        SubElement(root, "ИдПолИной").text = observer
     document = SubElement(root, "Документ", {
         "КНД": "1110339",
         "ПоФактХЖ": card.fact_title.strip(),

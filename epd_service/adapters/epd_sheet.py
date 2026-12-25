@@ -181,6 +181,9 @@ def document_check_keys(document: str, values: dict | None = None) -> tuple:
         ownership = str((values or {}).get("vehicle.ownership") or "").strip()
         if ownership in {"3", "4", "5"}:
             required.extend(LEASE_KEYS)
+        flag = str((values or {}).get("roles.go_is_forwarder") or "").strip().casefold()
+        if flag not in {"0", "нет", "no"}:
+            required.append("client.phone")
     return tuple(dict.fromkeys(required))
 
 

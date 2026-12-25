@@ -493,15 +493,16 @@ def test_partner_card_caption_is_dropped_from_the_name(tmp_path):
         assert "Подтвердите тип" not in str(exc)
 
 
-def test_etrn_without_customer_phone_leaves_out_svzak(tmp_path, monkeypatch):
+def test_etrn_without_customer_phone_is_incomplete(tmp_path, monkeypatch):
+    from epd_service.generators.fns_xml import DocumentIncomplete
+
     monkeypatch.setenv("EPD_COMPANY_PROFILE", json.dumps(PROFILE, ensure_ascii=False))
     values = dict(HAND)
     values.pop("client.phone")
     card = excel_to_card(str(_fill(tmp_path / "nophone.xlsm", values)))
-    etrn = generate_etrn(card)
-    assert "СвЗак" not in etrn
-    assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
-    assert any("СвЗак" in warning for warning in card.warnings)
+    with pytest.raises(DocumentIncomplete) as caught:
+        generate_etrn(card)
+    assert "телефон заказчика" in str(caught.value)
 
 
 def test_missing_fields_name_the_ufz_cell(tmp_path):
@@ -809,7 +810,7 @@ def test_client_phone_inherited_from_shipper_when_inn_matches(tmp_path, monkeypa
     etrn = generate_etrn(card)
     assert "<СвЗак>" in etrn
     svzak = etrn.split("<СвЗак>", 1)[1].split("</СвЗак>", 1)[0]
-    assert HAND["shipper.phone"] in svzak
+    assert "+70000000002" in svzak
     assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
 
 
@@ -839,8 +840,8 @@ def test_etrn_redirect_contact_uses_go_party_phone(tmp_path, monkeypatch):
     etrn = generate_etrn(card)
     svpa = etrn.split("<СвПА ", 1)[1].split("</СвПА>", 1)[0]
     assert 'ЛицоПА="Грузоотправитель"' in svpa
-    assert HAND["forwarder.phone"] in svpa
-    assert HAND["shipper.phone"] not in svpa
+    assert "+70000000009" in svpa
+    assert "+70000000002" not in svpa
     assert validate_xml("etrn", etrn, "windows-1251")["ok"] is True
 
 
