@@ -53,17 +53,30 @@ def prettify(elem: Element, encoding: str) -> str:
     return parsed.toprettyxml(indent="  ", encoding=encoding).decode(encoding)
 
 
-def file_id(prefix: str, participants: list[str], stamp: str) -> str:
-    """FNS file id. An empty recipient is an empty segment, never ``000``."""
-    segments = "_".join(_participant(item) for item in participants)
-    return f"{prefix}_{segments}_0_{stamp}_{uuid.uuid4()}"
+def file_id(prefix: str, participants: list[str], stamp: str, *, other_recipients: bool = False) -> str:
+    """FNS file id. An empty recipient is an empty segment, never ``000``.
+
+    ``other_recipients`` is the ЭТрН ``W`` flag: ``1`` when the file names at
+    least one ``ИдПолИной``, otherwise ``0``. ПЭ and ЭЗЗ keep the historical ``0``.
+    """
+    segments = "_".join(participant_id(item) for item in participants)
+    flag = "1" if other_recipients else "0"
+    return f"{prefix}_{segments}_{flag}_{stamp}_{uuid.uuid4()}"
 
 
-def _participant(value: str | None) -> str:
-    text = (value or "").strip()
+def participant_id(value: str | None) -> str:
+    text = "".join((value or "").split())
     if text in {"", "000", "0"}:
         return ""
     return text
+
+
+def observer_id(value: str | None) -> str:
+    """``ИдПолИной`` is 4–46 characters. Anything else is left out, never written empty."""
+    text = participant_id(value)
+    if 4 <= len(text) <= 46:
+        return text
+    return ""
 
 
 def shown_date(value) -> str:
@@ -139,9 +152,26 @@ def quantity(value, fraction: int, total: int) -> str:
     return text
 
 
+_RU_PHONE = re.compile(r"^(?:\+?7|8)?(\d{10})$")
+
+
 def phone(value: str | None, limit: int) -> str:
+    """Write a Russian number as ``+7XXXXXXXXXX``. Other values stay as given.
+
+    Kontur accepts ``+7`` and ten digits, without spaces, brackets or hyphens.
+    A number that starts with ``8``, ``7`` or is ten local digits is rewritten.
+    A value that is not a Russian number is kept when it fits the XSD length.
+    """
     text = " ".join((value or "").split())
-    if len(text) <= limit and text:
+    if not text:
+        return ""
+    digits = re.sub(r"\D", "", text)
+    foreign = text.startswith("+") and not text.startswith("+7")
+    match = None if foreign else (_RU_PHONE.fullmatch(digits) if digits else None)
+    if match:
+        rendered = "+7" + match.group(1)
+        return rendered if len(rendered) <= limit else ""
+    if len(text) <= limit:
         return text
     compact = re.sub(r"[\s()\-]", "", text)
     if compact and len(compact) <= limit:
